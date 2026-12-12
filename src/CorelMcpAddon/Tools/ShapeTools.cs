@@ -181,7 +181,10 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "delete_shape",
-                "Delete a shape from the active layer, selected by 1-based index or by name.",
+                "Delete a shape from the active layer, selected by 1-based index or by name. To " +
+                "regroup, reorder or move an existing object, use group_shapes, order_shape or " +
+                "move_shapes_to_layer instead: deleting and recreating it changes the artwork and " +
+                "loses anything the new shape does not reproduce.",
                 Schema.Object(new JsonObject
                 {
                     ["index"] = Schema.Integer("1-based index on the active layer."),

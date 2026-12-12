@@ -103,6 +103,16 @@ forms on every fill and outline tool.
 Boolean and group tools take the same selector, including `indices`; with no selector they use the
 current selection. No `select_shapes` round trip is needed unless the user should see the highlight.
 
+**Restructure in place — never rebuild the artwork.** To group, ungroup, reorder, rename or move
+existing objects, call `group_shapes`, `ungroup_shapes`, `order_shape`, `move_shapes_to_layer` or
+`set_object_name`; the `set_*` tools edit fill, outline and position. Nothing needs deleting and
+recreating, and doing so changes the artwork: geometry, colours, effects, text, bitmaps and the undo
+history are lost. `delete_shape` is for an object the user wants gone.
+
+`group_shapes` needs at least two objects in one container. Objects on different layers cannot share
+a group — `move_shapes_to_layer` them onto one layer first. `ungroup_shapes` releases one level and
+keeps the children unchanged.
+
 A drop shadow inserts a **group** and shifts indices; `clear_effect`, `flatten_effects` and
 `separate_shape` undo or bake an effect.
 
@@ -112,12 +122,15 @@ by default, in one undo group (`undoGroup:false` for per-operation undo). Check 
 `skipped`: with `continueOnError:false` the first failure stops the rest. Indices still move after a
 create, so name the shapes you will refer to later.
 
-**Grouping is optional.** When a block should move or scale as one object, tag its create operations
-in the `batch` with `groupAs`, e.g. `{"tool": "create_text", "arguments": {...}, "groupAs": "Title"}`.
-When the batch finishes, those shapes are grouped and the group is named; the result lists each group
-under `groups` with its index. Without `groupAs` the batch leaves the shapes loose, exactly as before.
-For shapes created across separate calls, call `group_shapes` with `indices` and name the result. A
-group lives on one layer, and grouping shifts indices — refer to later objects by name.
+**Grouping shapes a batch creates.** When a block should move or scale as one object, tag its create
+operations in the `batch` with `groupAs`, e.g.
+`{"tool": "create_text", "arguments": {...}, "groupAs": "Title"}`. When the batch finishes, those
+shapes are grouped and the group is named; the result lists each group under `groups` with its index.
+Without `groupAs` the batch leaves the shapes loose, exactly as before. **`groupAs` only collects
+shapes created by that same batch** — it never picks up objects that already exist in the drawing.
+For pre-existing objects, or shapes created across separate calls, call `group_shapes` with the
+selector and name the result with `set_object_name`. A group lives on one layer, and grouping shifts
+indices — refer to later objects by name, not by a stale index.
 
 ### Step 8: Verify, then hand off to export
 
@@ -174,6 +187,7 @@ set_outline_width index=<i> width=2
 | Fill invisible | default hairline outline only, or white fill on white page | `set_outline_none`, check `get_shape_color` |
 | `place_text_inside` fails | artistic text passed | create paragraph text instead |
 | Boolean/group acts on one shape | plain `index` picks a single shape | pass `indices: [1,3]` |
+| Regrouping an existing drawing deleted and recreated its objects | the agent rebuilt the artwork instead of restructuring it | call `group_shapes` / `ungroup_shapes` / `move_shapes_to_layer` on the existing objects; never `delete_shape` + `create_*` |
 | Nothing happens on a page other than the first | tool follows the active page | `set_active_page` first |
 | Knife / eraser / mesh fill / Smart Drawing requested | no programmatic interface in VGCore | explain the limitation; offer `trim_shapes`, `combine`+`break_apart`, or a gradient |
 

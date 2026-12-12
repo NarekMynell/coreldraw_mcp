@@ -46,7 +46,7 @@ default `range:"page"` renders the whole active page.
 
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
-| `batch` | `operations` | `continueOnError`, `undoGroup`, `optimize` | Run several tools in one request, on one CorelDRAW UI-thread call and, by default, in one undo group. Use it for a sequence of edits instead of one call per shape. Optionally, give an operation 'groupAs' to group the shapes it creates under that name at the end of the batch; without it the shapes stay loose. Operations run in order and every one is reported; an unknown, disabled or nested 'batch' operation rejects the whole batch before anything is changed. |
+| `batch` | `operations` | `continueOnError`, `undoGroup`, `optimize` | Run several tools in one request, on one CorelDRAW UI-thread call and, by default, in one undo group. Use it for a sequence of edits instead of one call per shape. Optionally, give an operation 'groupAs' to group the shapes that operation creates under that name at the end of the batch; without it the shapes stay loose. 'groupAs' only collects shapes created inside the batch — to group objects that already exist, call group_shapes instead. Operations run in order and every one is reported; an unknown, disabled or nested 'batch' operation rejects the whole batch before anything is changed. |
 
 ## Drawing primitives, curves and imports
 
@@ -66,7 +66,7 @@ default `range:"page"` renders the whole active page.
 | `import_svg` | `path` | — | Import an SVG file into the active layer. |
 | `list_shapes` | — | — | List the shapes on the active layer in stacking order, 1-based from the top, with name, type and bounding box. |
 | `get_shape_info` | — | `index`, `name` | Get one shape's properties, selected by 1-based index or by name. |
-| `delete_shape` | — | `index`, `name` | Delete a shape from the active layer, selected by 1-based index or by name. |
+| `delete_shape` | — | `index`, `name` | Delete a shape from the active layer, selected by 1-based index or by name. To regroup, reorder or move an existing object, use group_shapes, order_shape or move_shapes_to_layer instead: deleting and recreating it changes the artwork and loses anything the new shape does not reproduce. |
 
 ## Text
 
@@ -125,8 +125,8 @@ default `range:"page"` renders the whole active page.
 | `select_shapes` | — | selector | Select shapes in CorelDRAW so that the user sees them highlighted. Most tools no longer need a prior selection: they take the same selector, including 'indices'. Give 'indices' to select several specific shapes at once, or index / name / type, or all=true for the whole active layer. |
 | `clear_selection` | — | — | Deselect everything in the document. Tools that take no shape selector then have nothing to act on until something is selected again. |
 | `get_selection` | — | — | List the shapes currently selected in CorelDRAW. |
-| `group_shapes` | — | selector | Group the shapes that match the selector into a single group. |
-| `ungroup_shapes` | — | selector | Break the selected groups apart into their child shapes, one level per call. |
+| `group_shapes` | — | selector | Group the shapes that match the selector into a single group. The existing shapes are moved into the group unchanged: nothing is deleted or recreated, and their geometry, fill, outline, effects and stacking order stay as they are. |
+| `ungroup_shapes` | — | selector | Break the selected groups apart into their child shapes, one level per call. The children are kept unchanged; nothing is deleted or recreated. |
 | `combine_shapes` | — | selector | Combine two or more shapes into a single curve. Use the selector, including 'indices', or select the shapes in CorelDRAW first. |
 | `break_apart_shapes` | — | selector | Break two or more shapes apart into their sub-paths. Use the selector, including 'indices', or select the shapes in CorelDRAW first. |
 | `weld_shapes` | — | selector | Weld two or more shapes together (the first shape receives the rest). Use the selector, including 'indices', or select the shapes in CorelDRAW first. |

@@ -18,10 +18,12 @@ namespace CorelMcp.Tools
                 "batch",
                 "Run several tools in one request, on one CorelDRAW UI-thread call and, by default, " +
                 "in one undo group. Use it for a sequence of edits instead of one call per shape. " +
-                "Optionally, give an operation 'groupAs' to group the shapes it creates under that " +
-                "name at the end of the batch; without it the shapes stay loose. Operations run in " +
-                "order and every one is reported; an unknown, disabled or nested 'batch' operation " +
-                "rejects the whole batch before anything is changed.",
+                "Optionally, give an operation 'groupAs' to group the shapes that operation creates " +
+                "under that name at the end of the batch; without it the shapes stay loose. 'groupAs' " +
+                "only collects shapes created inside the batch — to group objects that already exist, " +
+                "call group_shapes instead. Operations run in order and every one is reported; an " +
+                "unknown, disabled or nested 'batch' operation rejects the whole batch before anything " +
+                "is changed.",
                 Schema.Object(
                     new JsonObject
                     {
@@ -47,7 +49,8 @@ namespace CorelMcp.Tools
                                     ["groupAs"] = Schema.Str(
                                         "Optional group name. Shapes created by this operation are collected " +
                                         "and grouped under it after the batch. Tag the create operations of " +
-                                        "one logical block with the same name.")
+                                        "one logical block with the same name. For objects that already " +
+                                        "exist use group_shapes instead — groupAs only sees new shapes.")
                                 },
                                 ["required"] = new JsonArray(new JsonValue[] { "tool" })
                             }

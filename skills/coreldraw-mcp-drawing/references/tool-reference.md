@@ -49,6 +49,12 @@ a linear one needs exactly two.
   `intersect_shapes`) and `blend_shapes` take the standard selector, including `indices`; with no
   selector they act on the current selection. Boolean tools need at least two shapes, blend exactly
   two. `select_shapes` is only needed to show the user the highlight.
+- **`group_shapes` restructures, it does not rebuild.** The matched shapes are moved into the new
+  group with their geometry, fill, outline, effects and stacking order unchanged; nothing is
+  deleted or recreated. `ungroup_shapes` reverses exactly one level, again without touching the
+  children. Objects on different layers cannot share a group — `move_shapes_to_layer` them onto one
+  layer first, then group. `groupAs` in a `batch` is not a substitute: it only collects shapes that
+  the same batch creates.
 - `fillet_shape`, `chamfer_shape` and `scallop_shape` only work on **curves** — convert a rectangle
   or a text object to curves before rounding its corners.
 - `drop_shadow` inserts a **group**, which shifts every index below it: re-read `list_shapes`.
@@ -69,10 +75,11 @@ after a create, so a later operation must not reuse a stale index. Exports, `ope
 **Optional `groupAs` on an operation** collects the shapes that operation creates and groups them
 under that name when the batch finishes; the result lists each group under `groups`, with its index.
 Without `groupAs` the shapes stay loose and the batch behaves as it did before. To group a logical
-block, tag its create operations with the same name (`"Title"`, `"Background"`, `"Mask"`). A CorelDRAW
-group lives on one layer: if a tag would span layers, the shapes outside the first layer are left
-ungrouped and a warning is returned. Grouping happens after the operations, so the per-operation
-`index` values describe the state before grouping.
+block, tag its create operations with the same name (`"Title"`, `"Background"`, `"Mask"`). It only
+sees shapes created inside the batch — for objects that already exist, call `group_shapes`. A
+CorelDRAW group lives on one layer: if a tag would span layers, the shapes outside the first layer
+are left ungrouped and a warning is returned. Grouping happens after the operations, so the
+per-operation `index` values describe the state before grouping.
 
 ## Preview
 

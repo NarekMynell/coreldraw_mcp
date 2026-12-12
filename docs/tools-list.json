@@ -36,7 +36,7 @@
       "required": ["operations"],
       "optional": ["continueOnError", "undoGroup", "optimize"],
       "selector": false,
-      "description": "Run several tools in one request, on one CorelDRAW UI-thread call and, by default, in one undo group. Use it for a sequence of edits instead of one call per shape. Optionally, give an operation 'groupAs' to group the shapes it creates under that name at the end of the batch; without it the shapes stay loose. Operations run in order and every one is reported; an unknown, disabled or nested 'batch' operation rejects the whole batch before anything is changed."
+      "description": "Run several tools in one request, on one CorelDRAW UI-thread call and, by default, in one undo group. Use it for a sequence of edits instead of one call per shape. Optionally, give an operation 'groupAs' to group the shapes that operation creates under that name at the end of the batch; without it the shapes stay loose. 'groupAs' only collects shapes created inside the batch — to group objects that already exist, call group_shapes instead. Operations run in order and every one is reported; an unknown, disabled or nested 'batch' operation rejects the whole batch before anything is changed."
     },
     {
       "name": "blend_shapes",
@@ -253,7 +253,7 @@
       "required": [],
       "optional": ["index", "name"],
       "selector": false,
-      "description": "Delete a shape from the active layer, selected by 1-based index or by name."
+      "description": "Delete a shape from the active layer, selected by 1-based index or by name. To regroup, reorder or move an existing object, use group_shapes, order_shape or move_shapes_to_layer instead: deleting and recreating it changes the artwork and loses anything the new shape does not reproduce."
     },
     {
       "name": "distort_shape",
@@ -407,7 +407,7 @@
       "required": [],
       "optional": [],
       "selector": true,
-      "description": "Group the shapes that match the selector into a single group."
+      "description": "Group the shapes that match the selector into a single group. The existing shapes are moved into the group unchanged: nothing is deleted or recreated, and their geometry, fill, outline, effects and stacking order stay as they are."
     },
     {
       "name": "import_image",
@@ -771,7 +771,7 @@
       "required": [],
       "optional": [],
       "selector": true,
-      "description": "Break the selected groups apart into their child shapes, one level per call."
+      "description": "Break the selected groups apart into their child shapes, one level per call. The children are kept unchanged; nothing is deleted or recreated."
     },
     {
       "name": "weld_shapes",

@@ -241,6 +241,11 @@ enough. `select_shapes` remains for when the user should see the highlight. `ind
 `index` for choosing shapes; in `set_fill_pattern` and `set_fill_postscript` the same `index`
 key still means the pattern entry, so `{"indices": [1,3], "index": 5}` is valid.
 
+`group_shapes` and `ungroup_shapes` restructure the objects that already exist: they move shapes
+into or out of a group without deleting or recreating anything, so their geometry, fill, outline
+and effects are preserved. `groupAs` inside `batch` is different — it only collects shapes that
+the same batch creates; group pre-existing objects with `group_shapes`.
+
 Guides are read and deleted through `list_guides` / `delete_guides`; CorelDRAW's own guides
 layer keeps its shape list empty, so they are read from the document's shape list instead.
 

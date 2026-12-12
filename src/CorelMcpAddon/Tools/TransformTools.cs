@@ -138,7 +138,9 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "group_shapes",
-                "Group the shapes that match the selector into a single group.",
+                "Group the shapes that match the selector into a single group. The existing shapes are " +
+                "moved into the group unchanged: nothing is deleted or recreated, and their geometry, " +
+                "fill, outline, effects and stacking order stay as they are.",
                 Schema.WithTarget(),
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
@@ -150,7 +152,8 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "ungroup_shapes",
-                "Break the selected groups apart into their child shapes, one level per call.",
+                "Break the selected groups apart into their child shapes, one level per call. The " +
+                "children are kept unchanged; nothing is deleted or recreated.",
                 Schema.WithTarget(),
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
