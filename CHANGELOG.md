@@ -9,6 +9,27 @@ The patch number is bumped automatically by `installer/build-msi.ps1` whenever t
 sources or the WiX definition change, and the current number is kept in
 [`installer/version.txt`](installer/version.txt).
 
+## [1.0.41] - 2026-12-12
+
+### Fixed
+
+- **The update check names a Windows Firewall block instead of a generic network error.** Some
+  CorelDRAW installations carry per-executable outbound rules (`Corel-isolate: CorelDRW.exe …`)
+  that stop the in-process check from reaching GitHub. The docker now says the firewall is
+  blocking the connection, names the executable to allow, and links the releases page for a
+  manual download. Other network failures keep their reason and get the same fallback link. The
+  client-config reference documents the rule.
+
+### Changed
+
+- **Agents regroup existing objects instead of deleting and recreating them.** When asked to group
+  or otherwise restructure a drawing, an agent could delete the objects and rebuild them inside
+  groups, which changed the artwork. The drawing skill now states that `group_shapes`,
+  `ungroup_shapes`, `order_shape` and `move_shapes_to_layer` move the objects that already exist
+  and leave their geometry, fill, outline and effects untouched; `delete_shape` is only for an
+  object the user wants removed. The tool descriptions say the same and distinguish `groupAs` in
+  `batch` (which only collects shapes that same batch creates) from grouping pre-existing objects.
+
 ## [1.0.40] - 2026-11-29
 
 ### Added
