@@ -51,10 +51,19 @@ a linear one needs exactly two.
   two. `select_shapes` is only needed to show the user the highlight.
 - **`group_shapes` restructures, it does not rebuild.** The matched shapes are moved into the new
   group with their geometry, fill, outline, effects and stacking order unchanged; nothing is
-  deleted or recreated. `ungroup_shapes` reverses exactly one level, again without touching the
-  children. Objects on different layers cannot share a group — `move_shapes_to_layer` them onto one
-  layer first, then group. `groupAs` in a `batch` is not a substitute: it only collects shapes that
-  the same batch creates.
+  deleted or recreated. `ungroup_shapes` reverses exactly one level by default, keeping nested and
+  text/effect groups intact; `path` addresses one nested group by its `list_objects` path, and
+  `deep:true` breaks every level (only for an explicit full flatten). `group_shapes` with a `group`
+  path creates a nested group without ungrouping the parent. Objects on different layers cannot
+  share a group — `move_shapes_to_layer` them onto one layer first, then group. `groupAs` in a
+  `batch` is not a substitute: it only collects shapes that the same batch creates.
+- **Arrowheads are outline ends.** `list_arrowheads` returns the presets (index, name and display
+  name); `set_outline_arrow` sets `start` and/or `end` to one of them, or to `none` to remove it.
+  Arrowheads scale with the outline width, so `set_outline_width` controls their size. Never draw an
+  arrowhead from extra line segments; `get_shape_color` reports the current `startArrow`/`endArrow`.
+  Preset names are generic (`Arrowhead 1`…); the first dozen are the common open, filled and curved
+  arrows, and the order can differ between CorelDRAW releases — call `preview` when the exact look
+  matters.
 - `fillet_shape`, `chamfer_shape` and `scallop_shape` only work on **curves** — convert a rectangle
   or a text object to curves before rounding its corners.
 - `drop_shadow` inserts a **group**, which shifts every index below it: re-read `list_shapes`.

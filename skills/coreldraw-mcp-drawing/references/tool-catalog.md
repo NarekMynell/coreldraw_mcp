@@ -94,6 +94,8 @@ default `range:"page"` renders the whole active page.
 | `set_outline_color` | — | selector, `color`, `cmyk`, `gray` | Set the outline colour. Same colour arguments as set_fill_color. |
 | `set_outline_width` | — | selector, `width` | Set the outline width, in the document unit. |
 | `set_outline_none` | — | selector | Remove the outline from shapes, leaving a pure fill. Takes the usual shape selector (index / name / type / all); with no selector it applies to the current selection. |
+| `list_arrowheads` | — | — | List the arrowhead presets CorelDRAW offers for outlines: index, name and display name. Use one of these with set_outline_arrow instead of drawing an arrowhead with extra line segments. |
+| `set_outline_arrow` | — | selector, `start`, `end` | Put a real CorelDRAW arrowhead on the start and/or end of the outline. This is the correct way to draw an arrow: do not add separate lines for the head. Use list_arrowheads for the available names; 'start' and 'end' accept a name, a display name or an index, and 'none' removes the arrowhead. Arrowheads scale with the outline width, so set_outline_width controls their size. |
 | `set_transparency` | — | selector, `percent` | Apply a uniform transparency to the fill. |
 | `clear_transparency` | — | selector | Remove any transparency from the shapes. |
 | `get_shape_color` | — | selector | Report the fill and outline of the shapes that match the selector, including the colour values (hex, RGB and CMYK) of uniform and fountain fills. |
@@ -125,8 +127,8 @@ default `range:"page"` renders the whole active page.
 | `select_shapes` | — | selector | Select shapes in CorelDRAW so that the user sees them highlighted. Most tools no longer need a prior selection: they take the same selector, including 'indices'. Give 'indices' to select several specific shapes at once, or index / name / type, or all=true for the whole active layer. |
 | `clear_selection` | — | — | Deselect everything in the document. Tools that take no shape selector then have nothing to act on until something is selected again. |
 | `get_selection` | — | — | List the shapes currently selected in CorelDRAW. |
-| `group_shapes` | — | selector | Group the shapes that match the selector into a single group. The existing shapes are moved into the group unchanged: nothing is deleted or recreated, and their geometry, fill, outline, effects and stacking order stay as they are. |
-| `ungroup_shapes` | — | selector | Break the selected groups apart into their child shapes, one level per call. The children are kept unchanged; nothing is deleted or recreated. |
+| `group_shapes` | — | selector | Group the shapes that match the selector into a single group. The existing shapes are moved into the group unchanged: nothing is deleted or recreated, and their geometry, fill, outline, effects and stacking order stay as they are. Give 'group' to group objects inside an existing group as a nested group, without ungrouping the parent. |
+| `ungroup_shapes` | — | selector, `path`, `deep` | Break selected groups apart into their child shapes. By default exactly one level is broken, so nested groups — including the groups CorelDRAW builds for text effects — stay intact; pass 'deep': true to break every level. Use 'path' to address one group by its list_objects path. The children are kept unchanged; nothing is recreated. |
 | `combine_shapes` | — | selector | Combine two or more shapes into a single curve. Use the selector, including 'indices', or select the shapes in CorelDRAW first. |
 | `break_apart_shapes` | — | selector | Break two or more shapes apart into their sub-paths. Use the selector, including 'indices', or select the shapes in CorelDRAW first. |
 | `weld_shapes` | — | selector | Weld two or more shapes together (the first shape receives the rest). Use the selector, including 'indices', or select the shapes in CorelDRAW first. |

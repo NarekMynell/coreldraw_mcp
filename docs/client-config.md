@@ -198,6 +198,11 @@ Invoke-RestMethod $url -Method Post -ContentType 'application/json' -Body '{"jso
   handle the caller omits still curves; `closed` smooths the closing seam too.
 - `get_shape_color` reports the actual colour of a uniform or fountain fill (hex, RGB and CMYK),
   the outline colour, and the transparency level next to the type.
+- `set_outline_arrow` puts a real CorelDRAW arrowhead on an outline's `start` and/or `end`
+  (a name or index from `list_arrowheads`, or `none`); arrowheads scale with `set_outline_width`.
+- `ungroup_shapes` breaks one level by default, so nested and text/effect groups survive; `path`
+  targets one nested group and `deep:true` flattens every level. `group_shapes` with a `group`
+  path creates a nested group without ungrouping the parent.
 - Page-scoped tools follow the page that is active in CorelDRAW; use `set_active_page` to move it.
   Shapes on a page other than the first report their position in a document-wide frame, so address
   shapes by index or name rather than by absolute coordinates.

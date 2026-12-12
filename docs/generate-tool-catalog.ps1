@@ -52,7 +52,8 @@ $groups = @(
     @{ Title = 'Fill, outline, colour and transparency'; Tools = @(
         'set_fill_color', 'set_fill_none', 'set_fill_gradient', 'set_fill_pattern',
         'set_fill_texture', 'set_fill_postscript', 'set_outline_color', 'set_outline_width',
-        'set_outline_none', 'set_transparency', 'clear_transparency', 'get_shape_color') },
+        'set_outline_none', 'list_arrowheads', 'set_outline_arrow',
+        'set_transparency', 'clear_transparency', 'get_shape_color') },
     @{ Title = 'Transform and edit'; Tools = @(
         'set_shape_position', 'set_shape_size', 'scale_shape', 'move_shape', 'rotate_shape',
         'skew_shape', 'duplicate_shape', 'clone_shape', 'order_shape', 'align_shapes',

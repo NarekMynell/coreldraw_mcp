@@ -97,6 +97,8 @@ forms on every fill and outline tool.
   Pick the shapes with `indices` instead: `{"indices": [1,3], "index": 5}` is unambiguous.
 - `get_shape_color` returns fill type and colours in hex/RGB/CMYK, outline colour and the
   transparency level — use it to verify instead of assuming.
+- **Arrowheads are outline ends, not extra lines.** `set_outline_arrow` (names from
+  `list_arrowheads`) puts a real head at `start`/`end`; it scales with `set_outline_width`.
 
 ### Step 7: Compose
 
@@ -109,12 +111,13 @@ existing objects, call `group_shapes`, `ungroup_shapes`, `order_shape`, `move_sh
 recreating, and doing so changes the artwork: geometry, colours, effects, text, bitmaps and the undo
 history are lost. `delete_shape` is for an object the user wants gone.
 
-`group_shapes` needs at least two objects in one container. Objects on different layers cannot share
-a group — `move_shapes_to_layer` them onto one layer first. `ungroup_shapes` releases one level and
-keeps the children unchanged.
+`group_shapes` needs at least two objects in one container; objects on different layers must be moved
+with `move_shapes_to_layer` first. `ungroup_shapes` breaks one level by default, so nested and
+text/effect groups survive; `path` targets one nested group, `deep:true` flattens all levels.
+`group_shapes` with a `group` path nests without ungrouping the parent.
 
 A drop shadow inserts a **group** and shifts indices; `clear_effect`, `flatten_effects` and
-`separate_shape` undo or bake an effect.
+`separate_shape` undo or bake an effect. Never `ungroup_shapes` an effect group.
 
 **Batch a sequence.** For several edits, call `batch` with an ordered `operations` list of
 `{"tool": ..., "arguments": ...}` instead of one request per call. It runs on one UI-thread call and,

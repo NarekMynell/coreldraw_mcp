@@ -9,6 +9,24 @@ The patch number is bumped automatically by `installer/build-msi.ps1` whenever t
 sources or the WiX definition change, and the current number is kept in
 [`installer/version.txt`](installer/version.txt).
 
+## [1.0.47] - 2026-12-12
+
+### Added
+
+- **Real arrowheads on outlines.** `list_arrowheads` exposes the presets CorelDRAW offers (index,
+  name and display name); `set_outline_arrow` puts one on the `start` and/or `end` of a line or
+  curve, or removes it with `none`. Arrowheads scale with the outline width, and `get_shape_color`
+  reports the current heads, so an arrow no longer has to be faked with extra line segments.
+
+### Fixed
+
+- **`ungroup_shapes` broke every nesting level, not one.** The tool called `UngroupAll`, which
+  dissolves all nested groups recursively and pulls apart the groups CorelDRAW creates for text
+  effects; one call could flatten a whole logo. It now calls `Ungroup` and leaves nested and
+  text/effect groups intact unless `deep:true` is passed, and it accepts `path` to address one
+  nested group — with or without the layer prefix that `list_objects` prints. `group_shapes`
+  accepts a `group` path and creates a nested group without ungrouping the parent.
+
 ## [1.0.41] - 2026-12-12
 
 ### Fixed
