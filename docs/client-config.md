@@ -41,6 +41,13 @@ replace the add-on, so save your work first; start CorelDRAW again when it finis
 package is checked against the SHA-256 published in the release notes when that hash is present.
 `CheckForUpdates: false` only turns off the automatic check when the panel opens.
 
+Some CorelDRAW installations carry Windows Firewall rules that block **outbound** connections
+from `CorelDRW.exe` (rules named `Corel-isolate: CorelDRW.exe …`). They take precedence over any
+allow rule, so the in-process check cannot reach GitHub and reports that the firewall is blocking
+it. Allow `CorelDRW.exe` outbound access (remove or disable the block rule, if that fits your
+policy), or download the MSI from the [releases page](https://github.com/pefedotov/coreldraw_mcp/releases)
+manually.
+
 Changes take effect the next time the server starts (toggle **Stop/Start** in the docker, or
 restart CorelDRAW) — with one exception: `DisabledTools` is applied to the running server
 immediately when it is changed through the docker's **Tools** button.

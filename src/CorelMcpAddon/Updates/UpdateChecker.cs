@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -40,6 +41,9 @@ namespace CorelMcp.Updates
         public const string ReleaseDownloadPrefix =
             "https://github.com/pefedotov/coreldraw_mcp/releases/download/";
 
+        public const string ReleasesPage =
+            "https://github.com/pefedotov/coreldraw_mcp/releases";
+
         static UpdateChecker()
         {
             // .NET Framework defaults can be older than GitHub allows; ask for TLS 1.2 explicitly.
@@ -53,13 +57,62 @@ namespace CorelMcp.Updates
         public static async Task<UpdateInfo> CheckAsync(string currentVersion, int corelMajor,
             string culture, CancellationToken token)
         {
+            string json;
             using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) })
             {
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("coreldraw-mcp/" + (currentVersion ?? "0"));
                 http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-                var json = await http.GetStringAsync(LatestReleaseApi).ConfigureAwait(false);
-                return ParseRelease(json, currentVersion, corelMajor, culture);
+                try
+                {
+                    using (var response = await http.GetAsync(LatestReleaseApi, token).ConfigureAwait(false))
+                    {
+                        response.EnsureSuccessStatusCode();
+                        json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex) when (IsNetworkFailure(ex))
+                {
+                    throw new InvalidOperationException(DescribeNetworkFailure(ex), ex);
+                }
             }
+            return ParseRelease(json, currentVersion, corelMajor, culture);
+        }
+
+        /// <summary>True for failures to reach GitHub, as opposed to a malformed release payload.</summary>
+        public static bool IsNetworkFailure(Exception exception)
+        {
+            return exception is HttpRequestException || exception is WebException ||
+                   exception is SocketException || exception is TaskCanceledException;
+        }
+
+        /// <summary>
+        /// A failure message that names the actual obstacle. Windows Firewall can block outbound
+        /// connections per executable; CorelDRAW is covered by such a rule on some machines, and
+        /// the raw "error occurred while sending the request" hides it.
+        /// </summary>
+        public static string DescribeNetworkFailure(Exception exception)
+        {
+            if (IsAccessDenied(exception))
+                return "Windows Firewall blocks CorelDRAW's connection to GitHub. Allow " +
+                       "CorelDRW.exe outbound access, or download the installer manually from " +
+                       ReleasesPage + ".";
+
+            return "Could not reach GitHub (" + exception.Message + "). Check the internet " +
+                   "connection or proxy, or download the installer manually from " +
+                   ReleasesPage + ".";
+        }
+
+        /// <summary>WSAEACCES anywhere in the exception chain (HttpRequestException -> WebException -> SocketException).</summary>
+        public static bool IsAccessDenied(Exception exception)
+        {
+            for (var current = exception; current != null; current = current.InnerException)
+            {
+                var socket = current as SocketException;
+                if (socket != null &&
+                    (socket.SocketErrorCode == SocketError.AccessDenied || socket.ErrorCode == 10013))
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>Parse a release payload. Public and network-free for the unit tests.</summary>

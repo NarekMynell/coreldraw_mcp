@@ -1,4 +1,7 @@
 using System;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
 using CorelMcp.Json;
 using CorelMcp.Updates;
 using Xunit;
@@ -126,6 +129,41 @@ namespace CorelMcpAddon.Tests
             Assert.Equal(Hash27, UpdateChecker.FindSha256(notes, "CorelMcpAddon-27.msi"));
             Assert.Null(UpdateChecker.FindSha256(notes, "CorelMcpAddon-27-ru.msi"));
             Assert.Null(UpdateChecker.FindSha256("no hashes here", "CorelMcpAddon-27.msi"));
+        }
+
+        [Fact]
+        public void DescribeNetworkFailure_NamesTheFirewallWhenTheSocketIsAccessDenied()
+        {
+            var socket = new SocketException((int)SocketError.AccessDenied);
+            var web = new WebException("Unable to connect to the remote server", socket);
+            var http = new HttpRequestException("An error occurred while sending the request.", web);
+
+            Assert.True(UpdateChecker.IsNetworkFailure(http));
+            Assert.True(UpdateChecker.IsAccessDenied(http));
+
+            var message = UpdateChecker.DescribeNetworkFailure(http);
+            Assert.Contains("Firewall", message);
+            Assert.Contains("CorelDRW.exe", message);
+            Assert.Contains(UpdateChecker.ReleasesPage, message);
+        }
+
+        [Fact]
+        public void DescribeNetworkFailure_KeepsTheReasonForOtherNetworkErrors()
+        {
+            var http = new HttpRequestException("no route to host");
+
+            Assert.True(UpdateChecker.IsNetworkFailure(http));
+            Assert.False(UpdateChecker.IsAccessDenied(http));
+
+            var message = UpdateChecker.DescribeNetworkFailure(http);
+            Assert.Contains("no route to host", message);
+            Assert.Contains(UpdateChecker.ReleasesPage, message);
+        }
+
+        [Fact]
+        public void IsNetworkFailure_IgnoresReleasePayloadErrors()
+        {
+            Assert.False(UpdateChecker.IsNetworkFailure(new InvalidOperationException("GitHub: 404")));
         }
 
         [Theory]
