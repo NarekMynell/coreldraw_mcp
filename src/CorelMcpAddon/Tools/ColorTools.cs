@@ -176,6 +176,74 @@ namespace CorelMcp.Tools
                         shape.Outline.Type = corel.cdrOutlineType.cdrNoOutline)));
 
             registry.Define(
+                "list_arrowheads",
+                "List the arrowhead presets CorelDRAW offers for outlines: index, name and display " +
+                "name. Use one of these with set_outline_arrow instead of drawing an arrowhead with " +
+                "extra line segments.",
+                Schema.Object(new JsonObject()),
+                args => CorelBridge.Run<JsonValue>(() =>
+                {
+                    var collection = CorelBridge.Application.ArrowHeads;
+                    var array = new JsonArray();
+                    var count = collection == null ? 0 : collection.Count;
+                    for (var i = 1; i <= count; i++)
+                    {
+                        corel.ArrowHead arrow = null;
+                        try { arrow = collection[i]; } catch { }
+                        if (arrow == null) continue;
+                        array.Add(new JsonObject
+                        {
+                            ["index"] = i,
+                            ["name"] = CorelJson.Safe(() => arrow.Name),
+                            ["displayName"] = CorelJson.Safe(() => arrow.DisplayName)
+                        });
+                    }
+                    return new JsonObject { ["count"] = array.Count, ["arrowheads"] = array };
+                }));
+
+            registry.Define(
+                "set_outline_arrow",
+                "Put a real CorelDRAW arrowhead on the start and/or end of the outline. This is the " +
+                "correct way to draw an arrow: do not add separate lines for the head. Use " +
+                "list_arrowheads for the available names; 'start' and 'end' accept a name, a display " +
+                "name or an index, and 'none' removes the arrowhead. Arrowheads scale with the outline " +
+                "width, so set_outline_width controls their size.",
+                Schema.WithTarget(
+                    ("start", Schema.Str(
+                        "Arrowhead at the start of the path: name, display name, index, or 'none'. " +
+                        "Omit to leave the start unchanged.")),
+                    ("end", Schema.Str(
+                        "Arrowhead at the end of the path: name, display name, index, or 'none'. " +
+                        "Omit to leave the end unchanged."))),
+                args =>
+                {
+                    var startSpec = ToolArgs.String(args, "start", null);
+                    var endSpec = ToolArgs.String(args, "end", null);
+                    if (string.IsNullOrEmpty(startSpec) && string.IsNullOrEmpty(endSpec))
+                        throw new ToolArgumentException("Give 'start' and/or 'end' (a name, index or 'none').");
+
+                    return CorelBridge.Run<JsonValue>(() =>
+                    {
+                        var start = ResolveArrowHead(startSpec);
+                        var end = ResolveArrowHead(endSpec);
+                        var shapes = ShapeTarget.Resolve(args);
+                        var results = new JsonArray();
+                        foreach (var shape in shapes)
+                        {
+                            if (!string.IsNullOrEmpty(startSpec)) SetArrow(shape, true, start);
+                            if (!string.IsNullOrEmpty(endSpec)) SetArrow(shape, false, end);
+                            results.Add(new JsonObject
+                            {
+                                ["name"] = CorelJson.Safe(() => shape.Name),
+                                ["startArrow"] = ArrowName(() => shape.Outline.StartArrow),
+                                ["endArrow"] = ArrowName(() => shape.Outline.EndArrow)
+                            });
+                        }
+                        return new JsonObject { ["shapesChanged"] = shapes.Count, ["shapes"] = results };
+                    });
+                });
+
+            registry.Define(
                 "set_transparency",
                 "Apply a uniform transparency to the fill.",
                 Schema.WithTarget(("percent", Schema.Number("Transparency 0 (opaque) to 100 (invisible)."))),
@@ -276,7 +344,147 @@ namespace CorelMcp.Tools
             if (CorelJson.SafeInt(() => (int)shape.Outline.Type) == null) return json;
             json["color"] = ColorJson(CorelJson.Safe(() => shape.Outline.Color));
             json["style"] = CorelJson.Safe(() => shape.Outline.Style.ToString());
+            json["startArrow"] = ArrowName(() => shape.Outline.StartArrow);
+            json["endArrow"] = ArrowName(() => shape.Outline.EndArrow);
             return json;
+        }
+
+        /// <summary>
+        /// Resolve an arrowhead argument: null leaves the end unchanged, "none" removes it, a
+        /// positive integer is an index in Application.ArrowHeads, anything else matches the
+        /// internal or display name. Runs on the CorelDRAW thread.
+        /// </summary>
+        private static corel.ArrowHead ResolveArrowHead(string spec)
+        {
+            if (string.IsNullOrEmpty(spec)) return null;
+            var text = spec.Trim();
+            if (text.Equals("none", StringComparison.OrdinalIgnoreCase) ||
+                text.Equals("off", StringComparison.OrdinalIgnoreCase) ||
+                text.Equals("false", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            var collection = CorelBridge.Application.ArrowHeads;
+            int index;
+            if (int.TryParse(text, out index))
+            {
+                if (index >= 1 && index <= collection.Count) return collection[index];
+                throw new ToolArgumentException(
+                    "No arrowhead at index " + index + " (CorelDRAW has " + collection.Count + ").");
+            }
+
+            for (var i = 1; i <= collection.Count; i++)
+            {
+                corel.ArrowHead arrow = null;
+                try { arrow = collection[i]; } catch { }
+                if (arrow == null) continue;
+                string name = null, display = null;
+                try { name = arrow.Name; } catch { }
+                try { display = arrow.DisplayName; } catch { }
+                if (string.Equals(name, text, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(display, text, StringComparison.OrdinalIgnoreCase))
+                    return arrow;
+            }
+
+            throw new ToolArgumentException(
+                "Unknown arrowhead '" + text + "'. Call list_arrowheads for the available names.");
+        }
+
+        /// <summary>The arrowhead's internal name, or null when the end has none.</summary>
+        private static string ArrowName(Func<corel.ArrowHead> getter)
+        {
+            try
+            {
+                var arrow = getter();
+                if (arrow == null) return null;
+                var name = arrow.Name;
+                return string.IsNullOrEmpty(name) ? null : name;
+            }
+            catch { return null; }
+        }
+
+        /// <summary>
+        /// Set or remove one arrowhead. The Outline.StartArrow/EndArrow setters reject null with
+        /// "invalid parameter", and SetProperties treats a null ArrowHead as "leave unchanged".
+        /// Removing therefore switches the outline off and on again — which resets both heads —
+        /// and puts the other attributes, and the head on the other end, back afterwards.
+        /// </summary>
+        private static void SetArrow(corel.Shape shape, bool start, corel.ArrowHead arrow)
+        {
+            var outline = shape.Outline;
+            if (arrow != null)
+            {
+                if (outline.Type == corel.cdrOutlineType.cdrNoOutline)
+                    outline.Type = corel.cdrOutlineType.cdrOutline;
+                if (start) outline.StartArrow = arrow;
+                else outline.EndArrow = arrow;
+                return;
+            }
+
+            // A shape with no outline cannot carry a visible arrowhead; leave it as it is.
+            if (outline.Type == corel.cdrOutlineType.cdrNoOutline) return;
+
+            var width = outline.Width;
+            var color = outline.Color;
+            var style = outline.Style;
+            var behindFill = outline.BehindFill;
+            var scaleWithShape = outline.ScaleWithShape;
+            var lineCaps = outline.LineCaps;
+            var lineJoin = outline.LineJoin;
+            var nibAngle = outline.NibAngle;
+            var nibStretch = outline.NibStretch;
+            var dashDotLength = outline.DashDotLength;
+            var penWidth = outline.PenWidth;
+            var miterLimit = outline.MiterLimit;
+
+            corel.ArrowHead other = null;
+            var otherIndex = 0;
+            string otherName = null;
+            try
+            {
+                other = start ? outline.EndArrow : outline.StartArrow;
+                if (other != null)
+                {
+                    otherIndex = other.Index;
+                    otherName = other.Name;
+                }
+            }
+            catch { }
+
+            outline.Type = corel.cdrOutlineType.cdrNoOutline;
+            outline.Type = corel.cdrOutlineType.cdrOutline;
+
+            outline.Width = width;
+            if (color != null) outline.Color = color;
+            if (style != null) outline.Style = style;
+            outline.BehindFill = behindFill;
+            outline.ScaleWithShape = scaleWithShape;
+            outline.LineCaps = lineCaps;
+            outline.LineJoin = lineJoin;
+            outline.NibAngle = nibAngle;
+            outline.NibStretch = nibStretch;
+            outline.DashDotLength = dashDotLength;
+            outline.PenWidth = penWidth;
+            outline.MiterLimit = miterLimit;
+            if (otherIndex > 0 || !string.IsNullOrEmpty(otherName))
+            {
+                // The saved ArrowHead belongs to the outline that was just reset; resolve a fresh
+                // one from the application collection instead of assigning a stale object.
+                corel.ArrowHead fresh = null;
+                try
+                {
+                    var collection = CorelBridge.Application.ArrowHeads;
+                    if (otherIndex >= 1 && otherIndex <= collection.Count)
+                        fresh = collection[otherIndex];
+                }
+                catch { }
+                if (fresh == null && !string.IsNullOrEmpty(otherName))
+                    fresh = ResolveArrowHead(otherName);
+                if (fresh != null)
+                {
+                    if (start) outline.EndArrow = fresh;
+                    else outline.StartArrow = fresh;
+                }
+            }
         }
 
         /// <summary>A colour as hex plus its RGB and CMYK components; null when there is none.</summary>

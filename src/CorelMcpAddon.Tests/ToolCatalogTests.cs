@@ -47,6 +47,7 @@ namespace CorelMcpAddon.Tests
                 // colour, outline, transparency
                 "set_fill_color", "set_fill_gradient", "set_fill_none",
                 "set_outline_color", "set_outline_width", "set_outline_none",
+                "list_arrowheads", "set_outline_arrow",
                 "set_transparency", "clear_transparency", "get_shape_color",
                 // editing
                 "set_shape_position", "set_shape_size", "scale_shape", "move_shape", "rotate_shape",
@@ -113,6 +114,28 @@ namespace CorelMcpAddon.Tests
                 var schema = tools["create_connector"].InputSchema["properties"][property];
                 Assert.True(schema != null && schema["anyOf"] != null,
                     "create_connector." + property + " must accept a point");
+            }
+        }
+
+        /// <summary>
+        /// Grouping and arrowhead tools gained arguments that change their behaviour; keep the
+        /// schema honest so a client can actually pass them.
+        /// </summary>
+        [Fact]
+        public void Build_GroupingAndOutlineToolsExposeTheirNewArguments()
+        {
+            var tools = ToolCatalog.Build().List().ToDictionary(t => t.Name);
+
+            foreach (var property in new[] { "path", "deep" })
+            {
+                var schema = tools["ungroup_shapes"].InputSchema["properties"][property];
+                Assert.True(schema != null, "ungroup_shapes." + property + " is not declared");
+            }
+
+            foreach (var property in new[] { "start", "end" })
+            {
+                var schema = tools["set_outline_arrow"].InputSchema["properties"][property];
+                Assert.True(schema != null, "set_outline_arrow." + property + " is not declared");
             }
         }
 
