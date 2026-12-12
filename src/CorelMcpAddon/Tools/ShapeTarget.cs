@@ -174,6 +174,34 @@ namespace CorelMcp.Tools
             return current;
         }
 
+        /// <summary>
+        /// Resolve a path as reported by list_objects, which starts with the layer name
+        /// ("Layer / Group / Object"). A leading layer name selects that layer and is dropped;
+        /// otherwise the path is relative to the active layer (or the "layer" argument).
+        /// </summary>
+        public static corel.Shape FindByListPath(JsonObject args, string path)
+        {
+            var parts = SplitPath(path);
+            if (parts.Count == 0) throw new ToolArgumentException("'path' is empty.");
+
+            var layer = ResolveLayer(args);
+            var rest = parts;
+            try
+            {
+                layer = LayerTools.FindLayer(parts[0]);
+                rest = parts.GetRange(1, parts.Count - 1);
+            }
+            catch (ToolArgumentException)
+            {
+                // The first element is an object, not a layer: keep it in the relative path.
+            }
+
+            if (rest.Count == 0)
+                throw new ToolArgumentException(
+                    "'path' must name an object or a group, not just a layer.");
+            return FindByPath(layer, string.Join(" / ", rest.ToArray()));
+        }
+
         /// <summary>Split "A / B" into its elements, dropping empty segments.</summary>
         public static List<string> SplitPath(string path)
         {

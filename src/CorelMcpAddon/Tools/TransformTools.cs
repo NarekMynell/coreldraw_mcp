@@ -140,11 +140,12 @@ namespace CorelMcp.Tools
                 "group_shapes",
                 "Group the shapes that match the selector into a single group. The existing shapes are " +
                 "moved into the group unchanged: nothing is deleted or recreated, and their geometry, " +
-                "fill, outline, effects and stacking order stay as they are.",
+                "fill, outline, effects and stacking order stay as they are. Give 'group' to group " +
+                "objects inside an existing group as a nested group, without ungrouping the parent.",
                 Schema.WithTarget(),
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
-                    var shapes = ShapeTarget.ResolveForSelection(args);
+                    var shapes = ShapeTarget.Resolve(args);
                     if (shapes.Count < 2) throw new ToolArgumentException("Grouping needs at least two shapes.");
                     var group = ShapeTarget.ToRange(shapes).Group();
                     return new JsonObject { ["grouped"] = shapes.Count, ["name"] = CorelJson.Safe(() => group.Name) };
@@ -152,22 +153,55 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "ungroup_shapes",
-                "Break the selected groups apart into their child shapes, one level per call. The " +
-                "children are kept unchanged; nothing is deleted or recreated.",
-                Schema.WithTarget(),
-                args => CorelBridge.Run<JsonValue>(() =>
+                "Break selected groups apart into their child shapes. By default exactly one level is " +
+                "broken, so nested groups — including the groups CorelDRAW builds for text effects — " +
+                "stay intact; pass 'deep': true to break every level. Use 'path' to address one group " +
+                "by its list_objects path. The children are kept unchanged; nothing is recreated.",
+                Schema.WithTarget(
+                    ("path", Schema.Str(
+                        "Path of one group to break, as reported by list_objects, e.g. \"Logo / Icon\". " +
+                        "Overrides the shape selector.")),
+                    ("deep", Schema.Bool(
+                        "Break every nesting level, not just one. Default false. This also dissolves " +
+                        "text-on-path and effect groups, so use it only when asked to fully flatten."))),
+                args =>
                 {
-                    var shapes = ShapeTarget.ResolveForSelection(args);
-                    var groups = 0;
-                    foreach (var shape in shapes)
+                    var path = ToolArgs.String(args, "path", null);
+                    var deep = ToolArgs.Bool(args, "deep", false);
+                    return CorelBridge.Run<JsonValue>(() =>
                     {
-                        if (shape.Type != corel.cdrShapeType.cdrGroupShape) continue;
-                        ShapeTarget.ToRange(new System.Collections.Generic.List<corel.Shape> { shape }).UngroupAll();
-                        groups++;
-                    }
-                    if (groups == 0) throw new ToolArgumentException("None of the matched shapes is a group.");
-                    return new JsonObject { ["ungrouped"] = groups };
-                }));
+                        var shapes = string.IsNullOrEmpty(path)
+                            ? ShapeTarget.ResolveForSelection(args)
+                            : new System.Collections.Generic.List<corel.Shape>
+                            {
+                                ShapeTarget.FindByListPath(args, path)
+                            };
+
+                        var groups = 0;
+                        var children = 0;
+                        foreach (var shape in shapes)
+                        {
+                            if (shape.Type != corel.cdrShapeType.cdrGroupShape) continue;
+                            var count = 0;
+                            try { count = shape.Shapes.Count; } catch { }
+                            var range = ShapeTarget.ToRange(
+                                new System.Collections.Generic.List<corel.Shape> { shape });
+                            if (deep) range.UngroupAll();
+                            else range.Ungroup();
+                            groups++;
+                            children += count;
+                        }
+                        if (groups == 0)
+                            throw new ToolArgumentException(
+                                "None of the matched shapes is a group. Give a group path, or select a group.");
+                        return new JsonObject
+                        {
+                            ["ungrouped"] = groups,
+                            ["children"] = children,
+                            ["deep"] = deep
+                        };
+                    });
+                });
 
             registry.Define(
                 "align_shapes",
