@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using CorelMcp.Config;
 using CorelMcp.Corel;
 using CorelMcp.Host;
 using CorelMcp.Json;
@@ -79,15 +80,28 @@ namespace CorelMcp.Tools
                 args => CorelBridge.Run<JsonValue>(() => Status(registry)));
 
             registry.Define(
-                "export_sheets",
-                "Write a document's pages as pictures and as one PDF, for the web.",
-                Schema.Required(("folder", Schema.Str("Where to write them.")))
-                      .WithOptional(
-                          ("path", Schema.Str("The document's file. Default: the active document.")),
-                          ("size", Schema.Integer("A picture's longer side in pixels. Default 2400.")),
-                          ("pages", Schema.Integer("The most pages to draw. Default 50."))),
-                args => SheetExport.Run(ToolArgs.String(args, "folder"), ToolArgs.String(args, "path", null),
-                    ToolArgs.Int(args, "size", 2400), ToolArgs.Int(args, "pages", 50)));
+                "save_documents",
+                "Save every document that has changed; one that was never saved goes into the folder, under its name.",
+                Schema.Required(("folder", Schema.Str("Where the never saved ones go."))),
+                args =>
+                {
+                    var folder = PathPolicy.EnsureAllowed(ToolArgs.String(args, "folder"), "folder");
+                    if (!CorelConnection.AnyHere()) return Unsaved.Nothing();
+                    return CorelBridge.Run<JsonValue>(() => Unsaved.Save(CorelBridge.Application, folder));
+                });
+
+            registry.Define(
+                "export_web_pdf",
+                "Write a document as a PDF to be looked at on a screen: every page, in screen colours, text as curves.",
+                Schema.Required(("path", Schema.Str("The PDF to write.")))
+                      .WithOptional(("document", Schema.Str("The document's file. Default: the active document."))),
+                args =>
+                {
+                    var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
+                    var document = ToolArgs.String(args, "document", null);
+                    if (document != null) document = PathPolicy.EnsureAllowed(document, "document");
+                    return CorelBridge.Run<JsonValue>(() => WebPdf.Write(CorelBridge.Application, document, path));
+                });
 
             registry.Define(
                 "end_coreldraw",
@@ -98,7 +112,7 @@ namespace CorelMcp.Tools
                     var save = ToolArgs.Bool(args, "save", true);
                     var saved = new List<string>();
                     var lost = new List<string>();
-                    if (HostContext.Connection.Pid != 0)
+                    if (HostContext.Connection.Pid != 0 && CorelConnection.AnyHere())
                         CorelBridge.Run(() => HostContext.Connection.End(save, saved, lost));
                     return new JsonObject { ["saved"] = Strings(saved), ["lost"] = Strings(lost) };
                 });

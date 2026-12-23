@@ -5,6 +5,9 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using CorelMcp.Host;
+using CorelMcp.Json;
+using CorelMcp.Mcp;
+using CorelMcp.Tools;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
@@ -12,6 +15,7 @@ using Xunit;
 namespace CorelMcpHost.Tests
 {
     /// <summary>Real message boxes, on a desktop no screen shows, so a test run never lays a window over anybody's work.</summary>
+    [Collection("corel thread")] // the notes are one list for the whole process
     public sealed class DialogTests : IDisposable
     {
         private const uint Ok = 0;
@@ -82,14 +86,14 @@ namespace CorelMcpHost.Tests
             Assert.Null(dialog);
         }
 
-        /// <summary>A program by CorelDRAW's name that stops at a dialog as it starts, as one without a sign-in does.</summary>
-        private static string Stopping()
+        /// <summary>A program by CorelDRAW's name that does only this.</summary>
+        private static string StandIn(string does)
         {
             var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "CorelMcpTests-" + Guid.NewGuid().ToString("N")));
             var file = Path.Combine(folder.FullName, CorelConnection.Program + ".exe");
-            var made = CSharpCompilation.Create("Stopping",
+            var made = CSharpCompilation.Create("StandIn",
                 new[] { CSharpSyntaxTree.ParseText(
-                    "class P { static void Main() { System.Windows.Forms.MessageBox.Show(\"Sign in\", \"Corel\"); } }") },
+                    "using System.Windows.Forms; class P { static void Main() { " + does + " } }") },
                 new[] { typeof(object), typeof(System.Windows.Forms.Form), typeof(System.ComponentModel.Component) }
                     .Select(type => MetadataReference.CreateFromFile(type.Assembly.Location)),
                 new CSharpCompilationOptions(OutputKind.WindowsApplication)).Emit(file);
@@ -100,7 +104,7 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void One_that_cannot_start_unseen_is_ended_and_its_dialog_told()
         {
-            var file = Stopping();
+            var file = StandIn("MessageBox.Show(\"Sign in\", \"Corel\");"); // as one without a sign-in does
             BackgroundDesk.Start(_name, "\"" + file + "\"");
             var settings = new HostSettings { Background = true };
             var watch = new DialogWatch(new CorelConnection(settings), settings) { AtStart = TimeSpan.FromMilliseconds(300) };
@@ -116,6 +120,39 @@ namespace CorelMcpHost.Tests
             Assert.Contains("Sign in", told);
             Assert.Contains("A person has to open CorelDRAW", told);
             Assert.Equal(0, left);
+            Directory.Delete(Path.GetDirectoryName(file), true);
+        }
+
+        [Fact]
+        public void One_that_never_answers_a_call_is_ended_when_nobody_sees_it()
+        {
+            Notes.Take();
+            var file = StandIn("Application.Run(new Form());");
+            BackgroundDesk.Start(_name, "\"" + file + "\"");
+            var registry = new ToolRegistry();
+            registry.Define("hang", "Holds the call for as long as CorelDRAW is there.", null, args =>
+            {
+                var clock = Stopwatch.StartNew();
+                while (Process.GetProcessesByName(CorelConnection.Program).Any(IsStandIn) &&
+                       clock.Elapsed.TotalSeconds < 10) Thread.Sleep(50);
+                throw new InvalidOperationException("ended after " + (clock.Elapsed.TotalSeconds < 8 ? "a while" : "ages"));
+
+                bool IsStandIn(Process process)
+                {
+                    try { return process.MainModule.FileName == file; }
+                    catch (Exception) { return false; } // it is ending, or another person's
+                }
+            });
+            var settings = new HostSettings { Background = true, Timeout = TimeSpan.FromSeconds(2) };
+            var watch = new DialogWatch(new CorelConnection(settings), settings);
+            JsonObject answer = null;
+            On(() => answer = watch.Answer(new McpProtocol(registry), new JsonRpcRequest
+            {
+                JsonRpc = "2.0", Id = 1, Method = "tools/call", Params = new JsonObject { ["name"] = "hang" }
+            }).ToJson()).Join(15000);
+            var content = (JsonArray)answer["result"]["content"];
+            Assert.Contains("ended after a while", content[0]["text"].AsString());
+            Assert.Contains("had not answered this call for 2 s", content[1]["text"].AsString());
             Directory.Delete(Path.GetDirectoryName(file), true);
         }
 

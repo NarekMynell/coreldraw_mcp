@@ -78,7 +78,8 @@ namespace CorelMcp.Host
             HostContext.Settings = settings;
             HostContext.Connection = new CorelConnection(settings);
             AddonConfig.Current = settings.ToEngine();
-            CorelBridge.InvokeTimeoutMs = (int)settings.Timeout.TotalMilliseconds;
+            // One nobody sees is ended at the limit (DialogWatch), which ends the call: the bridge waits for that.
+            CorelBridge.InvokeTimeoutMs = (int)settings.Timeout.TotalMilliseconds + (settings.Background ? 30000 : 0);
             MessageFilter.Register();
             CorelBridge.InitializeHost(HostContext.Connection.Call);
 

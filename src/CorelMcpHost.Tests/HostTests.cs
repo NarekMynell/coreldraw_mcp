@@ -91,7 +91,8 @@ namespace CorelMcpHost.Tests
                 var names = ToolCatalog.Build().List().Select(tool => tool.Name).ToArray();
                 Assert.DoesNotContain("run_code", names);
                 Assert.Contains("search_api", names);
-                foreach (var name in new[] { "start_coreldraw", "export_sheets", "end_coreldraw" }) Assert.Contains(name, names);
+                foreach (var name in new[] { "start_coreldraw", "save_documents", "export_web_pdf", "end_coreldraw" })
+                    Assert.Contains(name, names);
             }
             finally
             {

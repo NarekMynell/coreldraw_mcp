@@ -286,7 +286,9 @@ namespace CorelMcp.Tools
 
             if (!wrote)
                 throw new InvalidOperationException(
-                    "Export produced no file at '" + full + "' (tried Export, ExportEx and ExportBitmap).");
+                    range == corel.cdrExportRange.cdrCurrentPage && doc.ActivePage.Shapes.Count == 0
+                        ? "The page is empty: CorelDRAW makes no picture of an empty page."
+                        : "Export produced no file at '" + full + "' (tried Export, ExportEx and ExportBitmap).");
         }
 
         /// <summary>
@@ -372,26 +374,36 @@ namespace CorelMcp.Tools
             corel.cdrAntiAliasingType antiAliasing, bool dithered, bool transparent,
             bool colorProfile, bool maintainLayers, corel.cdrCompressionType compression)
         {
-            var options = CorelBridge.Application.CreateStructExportOptions();
-            options.ImageType = corel.cdrImageType.cdrRGBColorImage;
-            options.SizeX = widthPx;
-            options.SizeY = heightPx;
-            options.ResolutionX = dpi;
-            options.ResolutionY = dpi;
-            options.AntiAliasingType = antiAliasing;
-            options.Dithered = dithered;
-            options.Transparent = transparent;
-            options.UseColorProfile = colorProfile;
-            options.MaintainLayers = maintainLayers;
-            options.Compression = compression;
-            options.Overwrite = true;
+            Func<corel.Rect, bool> export = area =>
+            {
+                var options = CorelBridge.Application.CreateStructExportOptions();
+                options.ImageType = corel.cdrImageType.cdrRGBColorImage;
+                options.SizeX = widthPx;
+                options.SizeY = heightPx;
+                options.ResolutionX = dpi;
+                options.ResolutionY = dpi;
+                options.AntiAliasingType = antiAliasing;
+                options.Dithered = dithered;
+                options.Transparent = transparent;
+                options.UseColorProfile = colorProfile;
+                options.MaintainLayers = maintainLayers;
+                options.Compression = compression;
+                options.Overwrite = true;
+                if (area != null) options.set_ExportArea(ref area);
 
-            return Attempt("Export", path, () => doc.Export(path, filter, range, options, null))
-                || Attempt("ExportEx", path, () => doc.ExportEx(path, filter, range, options, null))
-                || Attempt("ExportBitmap", path, () => doc.ExportBitmap(
-                       path, filter, range, corel.cdrImageType.cdrRGBColorImage,
-                       widthPx, heightPx, dpi, dpi, antiAliasing, dithered, transparent,
-                       colorProfile, maintainLayers, compression, null, null));
+                // ExportEx and ExportBitmap only open the filter: Finish writes the file.
+                return Attempt("Export", path, () => doc.Export(path, filter, range, options, null))
+                    || Attempt("ExportEx", path, () => doc.ExportEx(path, filter, range, options, null).Finish())
+                    || Attempt("ExportBitmap", path, () => doc.ExportBitmap(
+                           path, filter, range, corel.cdrImageType.cdrRGBColorImage,
+                           widthPx, heightPx, dpi, dpi, antiAliasing, dithered, transparent,
+                           colorProfile, maintainLayers, compression, null, area).Finish());
+            };
+
+            // CorelDRAW exports what lies on a page and not the page: a small drawing would fill the whole picture.
+            var page = range == corel.cdrExportRange.cdrCurrentPage
+                ? CorelJson.Safe(() => doc.ActivePage.BoundingBox) : null;
+            return page != null && export(page) || export(null);
         }
 
         /// <summary>Run one export attempt and report whether it produced the file.</summary>

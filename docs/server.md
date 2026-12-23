@@ -12,9 +12,11 @@ It adds what the add-on can't do from inside:
 - **`search_api`**: the object model of the CorelDRAW installed here, offline: signatures, Corel's line about each member,
   constants, and the options of the export filters.
 - **A CorelDRAW of its own** (`--background`): on a Windows desktop no screen shows. It never takes the focus, and it is
-  never the one a person or another session works in.
+  never the one a person or another session works in: should Windows hand that one over, the call refuses it.
 - **Dialogs never hold a call for good.** In a CorelDRAW nobody sees they are closed as Cancel would and the answer says
-  so; in a person's own, the answer says what the dialog asks.
+  so; in a person's own, the answer says what the dialog asks. One nobody sees that answers nothing at all is ended at
+  the time limit.
+- Pictures of a page (`preview`, `export_png`) show the page, and not only what lies on it.
 - Numbers are in millimetres in every document. CorelDRAW itself gives scripts inches.
 
 ## Build
@@ -46,13 +48,27 @@ Environment variables; a switch is off at `0`, `false`, `no` or `off`.
 | `CORELDRAW_MCP_ALLOWED_ROOTS` | anywhere | Folders, `;` between them, that file arguments must lie in. `run_code` isn't held to it |
 | `CORELDRAW_MCP_DISABLED_TOOLS` | none | Tools the client neither sees nor may call, `,` between them |
 | `CORELDRAW_MCP_CODE` | on | Whether `run_code` is there. Off, together with the folders, is for work given by somebody else |
-| `CORELDRAW_MCP_TIMEOUT` | 900 | The longest one call may take, in seconds |
+| `CORELDRAW_MCP_TIMEOUT` | 900 | The longest one call may take, in seconds; a CorelDRAW nobody sees is ended then |
 | `CORELDRAW_MCP_LOG` | `%LOCALAPPDATA%\CorelMcp\logs\…` | The log file; the newest 20 are kept |
 | `CORELDRAW_MCP_BACKGROUND` | off | Says that this desktop is one no screen shows (`--background` sets it) |
 | `CORELDRAW_MCP_OWNER` | off | On such a desktop, ends its CorelDRAW with the server (`--background` sets it) |
-| `CORELDRAW_MCP_KEEPER` | off | Adds `start_coreldraw`, `export_sheets` and `end_coreldraw`, for a program that keeps a CorelDRAW for several sessions |
+| `CORELDRAW_MCP_KEEPER` | off | Adds the tools of a program that keeps a CorelDRAW for its sessions (below) |
 
 `coreldraw-mcp call TOOL [JSON]` runs one tool from a command line, `--version` names the build.
+
+## For a program that keeps a CorelDRAW
+
+With `CORELDRAW_MCP_KEEPER` on, four more tools, not meant for a model:
+
+| Tool | What it does |
+|---|---|
+| `start_coreldraw` | Attaches to the CorelDRAW on this desktop, or starts one; answers with its process |
+| `save_documents` `{folder}` | Saves every changed document: into its own `.cdr`, or as a new one in the folder (one never saved, or opened from another format, whose file stays as it came). `{saved, failed}` |
+| `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi. The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
+| `end_coreldraw` `{save?}` | Closes its documents (saving those that have a file) and ends it. Ended and not quit, it never writes its settings over those of the CorelDRAW a person works in |
+
+A failure only a person can help (a sign-in as CorelDRAW starts, a dialog in a person's own) carries
+`"_meta": {"kind": "needs_person"}`.
 
 ## How it is made
 
@@ -71,6 +87,7 @@ of the compiler is one change in three places: `build.ps1` (its version and hash
 
 ## What is proven
 
-On CorelDRAW 2024 (25.2.1): the build, the protocol, the compiler, the stops, the dialogs, and that a CorelDRAW started
-with `--background` has all its windows on the hidden desktop. Drawing has not been tried live yet: the CorelDRAW at hand
-was not signed in.
+On CorelDRAW 2024 (25.2.1): the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW started with
+`--background` has all its windows on the hidden desktop, and that one which stops at its sign-in is ended and told of in
+11 s. Not tried live yet, for the CorelDRAW at hand was not signed in: drawing, pictures, exports and saving, two hidden
+CorelDRAWs at work at once, and one beside a person's own.

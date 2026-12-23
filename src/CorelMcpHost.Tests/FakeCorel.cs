@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Runtime.Remoting.Messaging;
 using System.Runtime.Remoting.Proxies;
@@ -19,6 +20,9 @@ namespace CorelMcpHost.Tests
 
         public readonly List<corel.Shape> Shapes = new List<corel.Shape>();
 
+        /// <summary>The documents open in it.</summary>
+        public readonly List<corel.Document> Open = new List<corel.Document>();
+
         public readonly corel.Application App;
         public readonly corel.Document Doc;
 
@@ -33,14 +37,37 @@ namespace CorelMcpHost.Tests
                 ("get_Shapes", _ => shapes),
                 ("CreateRectangle2", given => Shape(corel.cdrShapeType.cdrRectangleShape,
                     (double)given[0], (double)given[1], (double)given[2], (double)given[3])));
+            var area = Make<corel.Rect>("page area", ("get_Width", _ => 210.0), ("get_Height", _ => 297.0));
             var page = Make<corel.Page>("page",
                 ("get_Name", _ => "Page 1"), ("get_Index", _ => 1), ("get_SizeWidth", _ => 210.0),
-                ("get_SizeHeight", _ => 297.0), ("get_Shapes", _ => shapes), ("get_ActiveLayer", _ => layer));
-            Doc = Make<corel.Document>("doc",
-                ("get_Name", _ => "Untitled-1"), ("get_ActivePage", _ => page), ("get_ActiveLayer", _ => layer),
-                ("get_Unit", null));
+                ("get_SizeHeight", _ => 297.0), ("get_Shapes", _ => shapes), ("get_ActiveLayer", _ => layer),
+                ("get_BoundingBox", _ => area));
+            var pages = Make<corel.Pages>("pages", ("get_Count", _ => 1), ("get_Item", _ => page));
+            Doc = Document("doc", "", "Untitled-1",
+                ("get_ActivePage", _ => page), ("get_ActiveLayer", _ => layer), ("get_Pages", _ => pages));
+            if (open) Open.Add(Doc);
+            var documents = Make<corel.Documents>("documents",
+                ("get_Count", _ => Open.Count), ("get_Item", given => Open[Convert.ToInt32(given[0]) - 1]));
             App = Make<corel.Application>("app",
-                ("get_ActiveDocument", _ => open ? Doc : null), ("get_Optimization", null));
+                ("get_ActiveDocument", _ => Open.FirstOrDefault()), ("get_Documents", _ => documents),
+                ("CreateStructExportOptions", _ => Make<corel.StructExportOptions>("options")));
+        }
+
+        /// <summary>A document with a file in that folder, or with none yet; saved as another, it has that one.</summary>
+        public corel.Document Document(string called, string folder, string name,
+            params (string member, Func<object[], object> answer)[] answers)
+        {
+            return Make<corel.Document>(called, new (string, Func<object[], object>)[]
+            {
+                ("get_Name", _ => name), ("get_FilePath", _ => folder),
+                ("get_FullFileName", _ => folder == "" ? "" : Path.Combine(folder, name)),
+                ("SaveAs", given =>
+                {
+                    folder = Path.GetDirectoryName((string)given[0]);
+                    name = Path.GetFileName((string)given[0]);
+                    return null;
+                })
+            }.Concat(answers).ToArray());
         }
 
         public corel.Shape Shape(corel.cdrShapeType type, double x, double y, double width, double height)

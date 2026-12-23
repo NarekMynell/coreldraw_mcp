@@ -9,8 +9,8 @@ namespace CorelMcp.Host
     /// <summary>
     /// Looks, while a call is under way, whether CorelDRAW waits at a dialog. In a CorelDRAW nobody sees it is closed as
     /// Cancel would, and the call's answer says so; one that comes before that CorelDRAW answers at all (its sign-in, a
-    /// licence that ran out) ends it, for closed it would end it anyway. In one a person works in it is theirs to
-    /// answer, and after a while the call says what it waits for.
+    /// licence that ran out) ends it, for closed it would end it anyway; and one that holds a call past its time is ended
+    /// too. In one a person works in a dialog is theirs to answer, and after a while the call says what it waits for.
     /// </summary>
     internal sealed class DialogWatch
     {
@@ -34,12 +34,17 @@ namespace CorelMcp.Host
         public JsonRpcResponse Answer(McpProtocol protocol, JsonRpcRequest request)
         {
             Begin();
+            var takes = Stopwatch.StartNew();
+            var ended = false;
             var work = Task.Factory.StartNew(() => protocol.Handle(request), TaskCreationOptions.LongRunning);
             while (!work.Wait(500))
             {
                 var dialog = Look();
                 // The call goes on once the dialog is answered; the next one waits for it.
-                if (dialog != null) return JsonRpcResponse.Ok(request.Id, Error(dialog));
+                if (dialog != null) return JsonRpcResponse.Ok(request.Id, NeedsPerson(dialog));
+                if (ended || !_settings.Background || takes.Elapsed < _settings.Timeout) continue;
+                ended = true;
+                _connection.EndHung();
             }
             var response = work.Result;
             var result = response.Result as JsonObject;
@@ -49,9 +54,15 @@ namespace CorelMcp.Host
             return response;
         }
 
-        private static JsonObject Error(string text)
+        /// <summary>A failure only a person can help; a program that called reads that from its <c>_meta</c>.</summary>
+        private static JsonObject NeedsPerson(string text)
         {
-            return new JsonObject { ["content"] = new JsonArray { Text(text) }, ["isError"] = true };
+            return new JsonObject
+            {
+                ["content"] = new JsonArray { Text(text) },
+                ["isError"] = true,
+                ["_meta"] = new JsonObject { ["kind"] = "needs_person" }
+            };
         }
 
         private static JsonObject Text(string text)

@@ -100,8 +100,9 @@ namespace CorelMcp.Host
 
             var asked = DateTime.Now;
             _abandoned = null;
-            var app = Create(type);
+            var app = _settings.Background ? InTurn(() => Create(type)) : Create(type);
             var process = ProcessOf(app);
+            if (_settings.Background) process = OnThisDesktop(app, process);
             var started = process != null && process.StartTime >= asked.AddSeconds(-1);
 
             _app = app;
@@ -116,6 +117,38 @@ namespace CorelMcp.Host
             if (started)
                 Notes.Add("CorelDRAW was started for this call" + (_settings.Background ? ", in the background" : "") +
                           "; nothing is open in it.");
+        }
+
+        /// <summary>
+        /// In the background the server works in the CorelDRAW of its own desktop and in no other: one a person or another
+        /// session works in, should Windows ever hand it over, is let go untouched.
+        /// </summary>
+        private static Process OnThisDesktop(corel.Application app, Process process)
+        {
+            var here = NativeWindows.ProgramsHere(Program);
+            if (process == null && here.Length == 1) return Process.GetProcessById(here[0]);
+            if (process != null && here.Contains(process.Id)) return process;
+            if (process != null) process.Dispose();
+            Marshal.FinalReleaseComObject(app);
+            throw new InvalidOperationException(
+                "Windows answered with a CorelDRAW that is not this session's own (somebody else works in it), so nothing " +
+                "was done. Tell the person that CorelDRAW can work in the background here only while no other is open.");
+        }
+
+        /// <summary>
+        /// Windows starts one CorelDRAW at a time, and a session that asks meanwhile waits for another's: so that none is
+        /// handed the one another has just started, those in the background start in turn.
+        /// </summary>
+        private static corel.Application InTurn(Func<corel.Application> create)
+        {
+            using (var turn = new Mutex(false, @"Local\CorelMcp.Start"))
+            {
+                bool mine;
+                try { mine = turn.WaitOne(StartPatience); }
+                catch (AbandonedMutexException) { mine = true; } // the one before ended while it started
+                try { return create(); }
+                finally { if (mine) turn.ReleaseMutex(); }
+            }
         }
 
         /// <summary>COM gives up on a program sooner than CorelDRAW may take to start: ask until it is there.</summary>
@@ -182,9 +215,32 @@ namespace CorelMcp.Host
                        "person has to open CorelDRAW on this PC and answer it (sign in, or the licence); tell them, and " +
                        "don't try again before that.";
             _abandoned = told;
+            EndHere("stands at: " + dialog.Text);
+            return told;
+        }
+
+        /// <summary>
+        /// End a CorelDRAW nobody sees that has held a call past its time: nobody else could. The call fails then, and the
+        /// next one starts CorelDRAW anew.
+        /// </summary>
+        public void EndHung()
+        {
+            Notes.Add("CorelDRAW had not answered this call for " + _settings.Timeout.TotalSeconds +
+                      " s; nobody sees it, so it was ended.");
+            EndHere("does not answer");
+        }
+
+        /// <summary>Whether a CorelDRAW is on this desktop, whoever started it.</summary>
+        public static bool AnyHere()
+        {
+            return NativeWindows.ProgramsHere(Program).Length > 0;
+        }
+
+        private static void EndHere(string why)
+        {
             foreach (var pid in NativeWindows.ProgramsHere(Program))
             {
-                Log.Warn("Ending CorelDRAW " + pid + ", which stands at: " + dialog.Text);
+                Log.Warn("Ending CorelDRAW " + pid + ", which " + why);
                 try
                 {
                     using (var process = Process.GetProcessById(pid)) process.Kill();
@@ -194,7 +250,6 @@ namespace CorelMcp.Host
                     Log.Warn("Could not end it: " + ex.Message);
                 }
             }
-            return told;
         }
 
         private static string Showing()
@@ -258,8 +313,9 @@ namespace CorelMcp.Host
         }
 
         /// <summary>
-        /// End the CorelDRAW, one that is nobody's but the server's: the caller sees to that. A document that has a file is
-        /// saved first when asked; the rest is let go without a question.
+        /// End the CorelDRAW, one that is nobody's but the server's: the caller sees to that. A document that has its file is
+        /// saved first when asked; the rest is let go without a question. Its documents closed, it is ended and not quit:
+        /// so it never writes its settings and workspace over those of the CorelDRAW a person works in.
         /// </summary>
         public void End(bool save, List<string> saved, List<string> lost)
         {
@@ -271,7 +327,7 @@ namespace CorelMcp.Host
                 if (doc.Dirty)
                 {
                     var file = doc.FullFileName;
-                    if (save && !string.IsNullOrEmpty(doc.FilePath))
+                    if (save && Unsaved.HasItsFile(doc))
                     {
                         doc.Save();
                         saved.Add(file);
@@ -286,12 +342,14 @@ namespace CorelMcp.Host
             }
             var process = _process;
             _process = null; // kept until it has ended
-            app.Quit();
+            if (process == null) app.Quit();
             Drop();
             if (process == null) return;
             using (process)
             {
-                if (!process.WaitForExit(15000)) process.Kill();
+                try { process.Kill(); }
+                catch (InvalidOperationException) { return; } // it has ended by itself
+                process.WaitForExit(15000);
             }
         }
     }
