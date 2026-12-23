@@ -1,0 +1,140 @@
+using System;
+using System.Collections.Generic;
+using CorelMcp.Corel;
+using CorelMcp.Host;
+using CorelMcp.Json;
+
+namespace CorelMcp.Tools
+{
+    /// <summary>
+    /// The tools this server has beside the engine's: code and the object model for whoever draws, the state of the
+    /// server, and what the Opus app needs. It takes the place of the add-on's own ServerTools, which speak of its
+    /// HTTP endpoint.
+    /// </summary>
+    public static class ServerTools
+    {
+        /// <summary>The longest code may run, unless the call says otherwise, and at most.</summary>
+        private const int UsualSeconds = 120;
+        private const int MostSeconds = 900;
+
+        public static void Register(ToolRegistry registry)
+        {
+            if (HostContext.Settings.Code)
+                registry.Define(
+                    "run_code",
+                    "Run C# in CorelDRAW's object model: whatever CorelDRAW can do, in one call and one undo step. In " +
+                    "scope: app, doc, page, layer (the active ones), print(value), every type and every constant by its " +
+                    "bare name (cdrPDF). Give statements, with 'return' for what you want back (an anonymous object, a " +
+                    "list, shapes), or one expression. Collections count from 1 and need a type: " +
+                    "foreach (Shape s in layer.Shapes), .Cast<Shape>().",
+                    Schema.Required(("code", Schema.Str(
+                        "E.g. var r = layer.CreateRectangle2(10, 10, 80, 40); " +
+                        "r.Fill.ApplyUniformFill(app.CreateCMYKColor(0, 60, 100, 0)); return r;")))
+                        .WithOptional(("seconds", Schema.Integer(
+                            "Time limit. Default " + UsualSeconds + ", at most " + MostSeconds + "."))),
+                    args =>
+                    {
+                        var seconds = ToolArgs.Int(args, "seconds", UsualSeconds);
+                        if (seconds < 1 || seconds > MostSeconds)
+                            throw new ToolArgumentException("'seconds' must be between 1 and " + MostSeconds + ".");
+                        return ScriptRunner.Run(ToolArgs.String(args, "code"), TimeSpan.FromSeconds(seconds));
+                    });
+
+            registry.Define(
+                "search_api",
+                "Look something up in the object model of the installed CorelDRAW, offline: a type (Layer: all its " +
+                "members), a member (Shape.CreateDropShadow: its signature, Corel's line about it and the constants it " +
+                "takes), a constant's type (cdrFilter), or words (fit text path).",
+                Schema.Required(("query", Schema.Str("A type, Type.Member, or words."))),
+                args => ApiIndex.Installed.Value.Search(ToolArgs.String(args, "query")));
+
+            registry.Define(
+                "server_status",
+                "The server's version and settings, and which CorelDRAW it works in, if any yet.",
+                Schema.Object(new JsonObject()),
+                args => Status(registry));
+
+            registry.Define(
+                "server_log",
+                "The server's last log lines: every call with how long it took, and what failed.",
+                Schema.Object(new JsonObject())
+                      .WithOptional(("lines", Schema.Integer("How many. Default 50."))),
+                args =>
+                {
+                    var all = Log.Snapshot();
+                    var count = Math.Max(1, Math.Min(ToolArgs.Int(args, "lines", 50), all.Length));
+                    return string.Join("\n", all, all.Length - count, count);
+                });
+
+            if (HostContext.Settings.Keeper) RegisterKeeper(registry);
+        }
+
+        /// <summary>What the program that keeps a CorelDRAW for its work asks of it; no model sees these.</summary>
+        private static void RegisterKeeper(ToolRegistry registry)
+        {
+            registry.Define(
+                "start_coreldraw",
+                "Attach to the CorelDRAW on this desktop, or start one.",
+                Schema.Object(new JsonObject()),
+                args => CorelBridge.Run<JsonValue>(() => Status(registry)));
+
+            registry.Define(
+                "export_sheets",
+                "Write a document's pages as pictures and as one PDF, for the web.",
+                Schema.Required(("folder", Schema.Str("Where to write them.")))
+                      .WithOptional(
+                          ("path", Schema.Str("The document's file. Default: the active document.")),
+                          ("size", Schema.Integer("A picture's longer side in pixels. Default 2400.")),
+                          ("pages", Schema.Integer("The most pages to draw. Default 50."))),
+                args => SheetExport.Run(ToolArgs.String(args, "folder"), ToolArgs.String(args, "path", null),
+                    ToolArgs.Int(args, "size", 2400), ToolArgs.Int(args, "pages", 50)));
+
+            registry.Define(
+                "end_coreldraw",
+                "End the CorelDRAW it keeps: documents that have a file are saved first, unless told otherwise.",
+                Schema.Object(new JsonObject { ["save"] = Schema.Bool("Default true.") }),
+                args =>
+                {
+                    var save = ToolArgs.Bool(args, "save", true);
+                    var saved = new List<string>();
+                    var lost = new List<string>();
+                    if (HostContext.Connection.Pid != 0)
+                        CorelBridge.Run(() => HostContext.Connection.End(save, saved, lost));
+                    return new JsonObject { ["saved"] = Strings(saved), ["lost"] = Strings(lost) };
+                });
+        }
+
+        private static JsonArray Strings(IEnumerable<string> values)
+        {
+            var array = new JsonArray();
+            foreach (var value in values) array.Add(value);
+            return array;
+        }
+
+        private static JsonObject Status(ToolRegistry registry)
+        {
+            var settings = HostContext.Settings;
+            var pid = HostContext.Connection.Pid;
+            var program = CorelInstall.ProgramPath(CorelInstall.ProgId);
+            var json = new JsonObject
+            {
+                ["server"] = HostContext.Version,
+                ["builtFor"] = CorelInstall.ProgId,
+                ["installed"] = program != null,
+                ["version"] = program == null ? null : CorelInstall.VersionOf(program),
+                ["attached"] = pid != 0,
+                ["background"] = settings.Background,
+                ["code"] = settings.Code,
+                ["allowedRoots"] = settings.AllowedRoots,
+                ["tools"] = registry.List().Count,
+                ["log"] = Log.CurrentPath
+            };
+            if (pid == 0) return json;
+            json["pid"] = pid;
+            json["startedHere"] = HostContext.Connection.Started;
+            var dialog = NativeWindows.DialogOf(pid);
+            if (dialog != null) json["dialog"] = dialog.Text;
+            return json;
+        }
+    }
+}

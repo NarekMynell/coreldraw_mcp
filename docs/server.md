@@ -1,0 +1,76 @@
+# The server outside CorelDRAW
+
+`coreldraw-mcp.exe` offers this repository's tools without the add-on. It is a program of its own that speaks MCP over
+standard input and output and reaches CorelDRAW through COM. Nothing is installed in CorelDRAW, no administrator is
+needed, no port is opened, and code that goes wrong stops in the server and not in CorelDRAW.
+
+It adds what the add-on can't do from inside:
+
+- **`run_code`**: C# against CorelDRAW's whole object model, in one call and one undo step. It compiles in about 10 ms
+  once warm. A mistake is answered with its line and the names or the signature that were meant. Code that runs past its
+  time limit, or that the client takes back, is stopped.
+- **`search_api`**: the object model of the CorelDRAW installed here, offline: signatures, Corel's line about each member,
+  constants, and the options of the export filters.
+- **A CorelDRAW of its own** (`--background`): on a Windows desktop no screen shows. It never takes the focus, and it is
+  never the one a person or another session works in.
+- **Dialogs never hold a call for good.** In a CorelDRAW nobody sees they are closed as Cancel would and the answer says
+  so; in a person's own, the answer says what the dialog asks.
+- Numbers are in millimetres in every document. CorelDRAW itself gives scripts inches.
+
+## Build
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
+```
+
+It takes a few seconds, writes `dist\coreldraw-mcp\` and prints the program's path. The server is built on each PC
+because Corel's interop assembly may not be shipped and differs between versions. Nothing has to be there but CorelDRAW:
+the C# compiler is Microsoft's, fetched once from nuget.org at a pinned version and checked against its hash.
+
+## Connect
+
+```powershell
+claude mcp add --scope user coreldraw -- C:\path\to\coreldraw-mcp.exe
+claude mcp add --scope user coreldraw -- C:\path\to\coreldraw-mcp.exe --background
+```
+
+The first works in the CorelDRAW open on the PC, or starts one. The second always has its own, unseen, which ends with
+the session: documents that have a file are saved then, the rest is lost.
+
+## Settings
+
+Environment variables; a switch is off at `0`, `false`, `no` or `off`.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `CORELDRAW_MCP_ALLOWED_ROOTS` | anywhere | Folders, `;` between them, that file arguments must lie in. `run_code` isn't held to it |
+| `CORELDRAW_MCP_DISABLED_TOOLS` | none | Tools the client neither sees nor may call, `,` between them |
+| `CORELDRAW_MCP_CODE` | on | Whether `run_code` is there. Off, together with the folders, is for work given by somebody else |
+| `CORELDRAW_MCP_TIMEOUT` | 900 | The longest one call may take, in seconds |
+| `CORELDRAW_MCP_LOG` | `%LOCALAPPDATA%\CorelMcp\logs\…` | The log file; the newest 20 are kept |
+| `CORELDRAW_MCP_BACKGROUND` | off | Says that this desktop is one no screen shows (`--background` sets it) |
+| `CORELDRAW_MCP_OWNER` | off | On such a desktop, ends its CorelDRAW with the server (`--background` sets it) |
+| `CORELDRAW_MCP_KEEPER` | off | Adds `start_coreldraw`, `export_sheets` and `end_coreldraw`, for a program that keeps a CorelDRAW for several sessions |
+
+`coreldraw-mcp call TOOL [JSON]` runs one tool from a command line, `--version` names the build.
+
+## How it is made
+
+`src/CorelMcpHost` compiles the add-on's sources, without its panel, updater and HTTP server, together with its own. The
+engine has a few hooks for it (`CorelBridge.InitializeHost`, `McpProtocol.Instructions` and `CompactResults`,
+`ToolDescriptor.Meta`) and is otherwise the upstream's, so its new versions merge.
+
+```powershell
+dotnet build src/CorelMcpHost/CorelMcpHost.csproj -c Release -p:CorelDrawVersion=25
+dotnet test src/CorelMcpHost.Tests/CorelMcpHost.Tests.csproj -p:CorelDrawVersion=25
+```
+
+`CorelDrawVersion` is 25 for CorelDRAW 2024, 26 for 2025, 27 for 2026. The tests need its interop assembly and no
+CorelDRAW running: they use one that isn't there (`FakeCorel`) and real message boxes on a hidden desktop. A new version
+of the compiler is one change in three places: `build.ps1` (its version and hash) and both `.csproj` files.
+
+## What is proven
+
+On CorelDRAW 2024 (25.2.1): the build, the protocol, the compiler, the stops, the dialogs, and that a CorelDRAW started
+with `--background` has all its windows on the hidden desktop. Drawing has not been tried live yet: the CorelDRAW at hand
+was not signed in.

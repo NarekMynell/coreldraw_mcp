@@ -4,6 +4,9 @@
 
 [![docs](../../actions/workflows/docs.yml/badge.svg)](../../actions/workflows/docs.yml)
 
+> This fork adds [a server outside CorelDRAW](docs/server.md): the same tools with nothing installed in CorelDRAW, C#
+> against its whole object model, and a CorelDRAW of its own in the background. The add-on below is the upstream's.
+
 **Fastest start — copy this into your agent:**
 
 ```text

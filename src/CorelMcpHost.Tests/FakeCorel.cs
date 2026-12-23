@@ -1,0 +1,114 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.Remoting.Messaging;
+using System.Runtime.Remoting.Proxies;
+using corel = Corel.Interop.VGCore;
+
+namespace CorelMcpHost.Tests
+{
+    /// <summary>
+    /// A CorelDRAW that isn't there: objects of its object model that keep what they are given, answer what a test
+    /// tells them to, and write down every call. Enough to run code against without CorelDRAW.
+    /// </summary>
+    internal sealed class FakeCorel
+    {
+        /// <summary>Every method called and every property set, in order: "doc.BeginCommandGroup(Claude)".</summary>
+        public readonly List<string> Calls = new List<string>();
+
+        public readonly List<corel.Shape> Shapes = new List<corel.Shape>();
+
+        public readonly corel.Application App;
+        public readonly corel.Document Doc;
+
+        public FakeCorel(bool open = true)
+        {
+            var shapes = Make<corel.Shapes>("shapes",
+                ("get_Count", _ => Shapes.Count),
+                ("get_Item", given => Shapes[Convert.ToInt32(given[0]) - 1]),
+                ("GetEnumerator", _ => ((IEnumerable)Shapes).GetEnumerator()));
+            var layer = Make<corel.Layer>("layer",
+                ("get_Name", _ => "Layer 1"),
+                ("get_Shapes", _ => shapes),
+                ("CreateRectangle2", given => Shape(corel.cdrShapeType.cdrRectangleShape,
+                    (double)given[0], (double)given[1], (double)given[2], (double)given[3])));
+            var page = Make<corel.Page>("page",
+                ("get_Name", _ => "Page 1"), ("get_Index", _ => 1), ("get_SizeWidth", _ => 210.0),
+                ("get_SizeHeight", _ => 297.0), ("get_Shapes", _ => shapes), ("get_ActiveLayer", _ => layer));
+            Doc = Make<corel.Document>("doc",
+                ("get_Name", _ => "Untitled-1"), ("get_ActivePage", _ => page), ("get_ActiveLayer", _ => layer),
+                ("get_Unit", null));
+            App = Make<corel.Application>("app",
+                ("get_ActiveDocument", _ => open ? Doc : null), ("get_Optimization", null));
+        }
+
+        public corel.Shape Shape(corel.cdrShapeType type, double x, double y, double width, double height)
+        {
+            var number = Shapes.Count + 1;
+            var shape = Make<corel.Shape>("shape" + number,
+                ("get_StaticID", _ => number), ("get_Type", _ => type), ("get_LeftX", _ => x), ("get_BottomY", _ => y),
+                ("get_SizeWidth", _ => width), ("get_SizeHeight", _ => height), ("get_Name", null));
+            Shapes.Add(shape);
+            return shape;
+        }
+
+        /// <summary>An object of the interface: what isn't answered is kept from its setter, else empty.</summary>
+        public T Make<T>(string name, params (string member, Func<object[], object> answer)[] answers)
+        {
+            return (T)new Proxy(typeof(T), name, Calls,
+                answers.Where(one => one.answer != null).ToDictionary(one => one.member, one => one.answer))
+                .GetTransparentProxy();
+        }
+
+        private sealed class Proxy : RealProxy
+        {
+            private readonly string _name;
+            private readonly List<string> _calls;
+            private readonly Dictionary<string, Func<object[], object>> _answers;
+            private readonly Dictionary<string, object> _kept = new Dictionary<string, object>();
+
+            public Proxy(Type type, string name, List<string> calls, Dictionary<string, Func<object[], object>> answers)
+                : base(type)
+            {
+                _name = name;
+                _calls = calls;
+                _answers = answers;
+            }
+
+            public override IMessage Invoke(IMessage message)
+            {
+                var call = (IMethodCallMessage)message;
+                try
+                {
+                    var value = Answer(call);
+                    return new ReturnMessage(value, null, 0, call.LogicalCallContext, call);
+                }
+                catch (Exception ex)
+                {
+                    return new ReturnMessage(ex, call);
+                }
+            }
+
+            private object Answer(IMethodCallMessage call)
+            {
+                var method = call.MethodName;
+                if (method == "GetHashCode") return _name.GetHashCode();
+                if (method == "Equals") return ReferenceEquals(call.Args[0], GetTransparentProxy());
+                if (method == "ToString") return _name;
+                if (method == "GetType") return GetProxiedType();
+                var getter = method.StartsWith("get_", StringComparison.Ordinal);
+                if (!getter && method != "GetEnumerator")
+                    lock (_calls) _calls.Add(_name + "." + method + "(" + string.Join(", ", call.Args) + ")");
+                if (method.StartsWith("set_", StringComparison.Ordinal))
+                    _kept["get_" + method.Substring(4)] = call.Args[call.ArgCount - 1];
+                Func<object[], object> answer;
+                if (_answers.TryGetValue(method, out answer)) return answer(call.Args);
+                object kept;
+                if (_kept.TryGetValue(method, out kept)) return kept;
+                var type = ((System.Reflection.MethodInfo)call.MethodBase).ReturnType;
+                return type.IsValueType && type != typeof(void) ? Activator.CreateInstance(type) : null;
+            }
+        }
+    }
+}

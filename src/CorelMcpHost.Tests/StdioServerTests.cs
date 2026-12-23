@@ -1,0 +1,142 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Pipes;
+using System.Text;
+using System.Threading;
+using CorelMcp.Host;
+using CorelMcp.Json;
+using CorelMcp.Mcp;
+using CorelMcp.Tools;
+using Xunit;
+
+namespace CorelMcpHost.Tests
+{
+    [Collection("corel thread")] // the notes are one list for the whole process
+    public sealed class StdioServerTests : IDisposable
+    {
+        private readonly AnonymousPipeServerStream _toServer = new AnonymousPipeServerStream(PipeDirection.Out);
+        private readonly AnonymousPipeServerStream _fromServer = new AnonymousPipeServerStream(PipeDirection.In);
+        private readonly StreamWriter _ask;
+        private readonly StreamReader _answers;
+        private readonly Thread _server;
+        private readonly ManualResetEventSlim _go = new ManualResetEventSlim();
+        private readonly List<string> _ran = new List<string>();
+
+        public StdioServerTests()
+        {
+            Notes.Take();
+            var registry = new ToolRegistry();
+            registry.Define("wait", "Waits for the test.", null, args => { _go.Wait(10000); return Ran("wait"); });
+            registry.Define("quick", "Answers at once.", null, args => Ran(ToolArgs.String(args, "say", "quick")));
+            registry.Define("refuse", "Refuses.", null, args => { throw new ToolArgumentException("not \"so\""); });
+            registry.Define("note", "Leaves a note.", null, args => { Notes.Add("something happened"); return Ran("note"); });
+            var protocol = new McpProtocol(registry) { CompactResults = true, Instructions = "How to." };
+            var watch = new DialogWatch(new CorelConnection(new HostSettings()), new HostSettings());
+            var server = new StdioServer(protocol, watch,
+                new AnonymousPipeClientStream(PipeDirection.In, _toServer.ClientSafePipeHandle),
+                new AnonymousPipeClientStream(PipeDirection.Out, _fromServer.ClientSafePipeHandle));
+            _server = new Thread(server.Run) { IsBackground = true };
+            _server.Start();
+            _ask = new StreamWriter(_toServer, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+            _answers = new StreamReader(_fromServer, new UTF8Encoding(false));
+        }
+
+        private JsonValue Ran(string what)
+        {
+            lock (_ran) _ran.Add(what);
+            return new JsonObject { ["ran"] = what };
+        }
+
+        private void Ask(string line) { _ask.WriteLine(line); }
+
+        private void Call(int id, string tool, string arguments = "{}")
+        {
+            Ask("{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"tools/call\",\"params\":{\"name\":\"" + tool +
+                "\",\"arguments\":" + arguments + "}}");
+        }
+
+        private JsonValue Next() { return JsonValue.Parse(_answers.ReadLine()); }
+
+        [Fact]
+        public void It_says_how_to_use_it_as_a_client_connects()
+        {
+            Ask("{\"jsonrpc\":\"2.0\",\"id\":\"a\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}");
+            var answer = Next();
+            Assert.Equal("a", answer["id"].AsString());
+            Assert.Equal("How to.", answer["result"]["instructions"].AsString());
+        }
+
+        [Fact]
+        public void A_ping_is_answered_while_a_call_runs_and_calls_keep_their_order()
+        {
+            Call(1, "wait");
+            Call(2, "quick", "{\"say\":\"Բարև\"}");
+            Ask("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"}");
+            Assert.Equal(3, Next()["id"].Value<int>());
+            _go.Set();
+            Assert.Equal(1, Next()["id"].Value<int>());
+            var second = Next();
+            Assert.Equal(2, second["id"].Value<int>());
+            Assert.Equal("{\"ran\":\"Բարև\"}", second["result"]["content"][0]["text"].AsString());
+        }
+
+        [Fact]
+        public void A_call_taken_back_is_neither_run_nor_answered()
+        {
+            Call(1, "wait");
+            Call(2, "quick");
+            Call(3, "quick", "{\"say\":\"third\"}");
+            Ask("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":2}}");
+            Ask("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}");
+            Ask("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}");
+            Assert.Equal(4, Next()["id"].Value<int>());
+            _go.Set();
+            Assert.Equal(3, Next()["id"].Value<int>());
+            lock (_ran) Assert.Equal(new[] { "wait", "third" }, _ran);
+        }
+
+        [Fact]
+        public void A_refusal_is_plain_words_and_a_note_goes_once()
+        {
+            Call(1, "refuse");
+            var refused = Next()["result"];
+            Assert.True(refused["isError"].Value<bool>());
+            Assert.Equal("not \"so\"", refused["content"][0]["text"].AsString());
+            Call(2, "note");
+            Call(3, "quick");
+            Assert.Equal("(something happened)", Next()["result"]["content"][1]["text"].AsString());
+            Assert.Equal(1, Next()["result"]["content"].Count);
+        }
+
+        [Fact]
+        public void What_is_no_message_is_answered_as_the_protocol_says()
+        {
+            Ask("not json");
+            Assert.Equal(-32700, Next()["error"]["code"].Value<int>());
+            Ask("");
+            Ask("{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{}}"); // an answer to nothing we asked
+            Ask("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"no/such\"}");
+            var answer = Next();
+            Assert.Equal(6, answer["id"].Value<int>());
+            Assert.Equal(-32601, answer["error"]["code"].Value<int>());
+        }
+
+        [Fact]
+        public void It_ends_with_its_input()
+        {
+            Call(1, "quick");
+            Next();
+            _ask.Dispose();
+            Assert.True(_server.Join(3000));
+        }
+
+        public void Dispose()
+        {
+            _go.Set();
+            _toServer.Dispose();
+            _server.Join(3000);
+            _fromServer.Dispose();
+        }
+    }
+}

@@ -2,5 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/CorelMcpAddon.Tests/CorelMcpAddon.Tests.csproj" />
     <Project Path="src/CorelMcpAddon/CorelMcpAddon.csproj" />
+    <Project Path="src/CorelMcpHost.Tests/CorelMcpHost.Tests.csproj" />
+    <Project Path="src/CorelMcpHost/CorelMcpHost.csproj" />
   </Folder>
 </Solution>

@@ -1,0 +1,161 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using CorelMcp;
+using CorelMcp.Host;
+using CorelMcp.Json;
+using CorelMcp.Tools;
+using Xunit;
+
+namespace CorelMcpHost.Tests
+{
+    public class HostTests
+    {
+        private static HostSettings Settings(params (string name, string value)[] given)
+        {
+            var values = given.ToDictionary(one => one.name, one => one.value);
+            return HostSettings.From(name => values.TryGetValue(name, out var value) ? value : null);
+        }
+
+        [Fact]
+        public void With_no_settings_it_is_open_visible_and_runs_code()
+        {
+            var settings = Settings();
+            Assert.False(settings.Background);
+            Assert.False(settings.Owner);
+            Assert.False(settings.Keeper);
+            Assert.True(settings.Code);
+            Assert.Equal("", settings.AllowedRoots);
+            Assert.False(settings.ToEngine().CheckForUpdates);
+        }
+
+        [Fact]
+        public void The_environment_sets_it()
+        {
+            var settings = Settings(("CORELDRAW_MCP_BACKGROUND", "1"), ("CORELDRAW_MCP_CODE", "off"),
+                ("CORELDRAW_MCP_ALLOWED_ROOTS", @"C:\a;C:\b"), ("CORELDRAW_MCP_TIMEOUT", "30"));
+            Assert.True(settings.Background);
+            Assert.False(settings.Owner);
+            Assert.False(settings.Code);
+            Assert.Equal(new[] { @"C:\a", @"C:\b" }, settings.ToEngine().AllowedRootNames());
+            Assert.Equal(30, settings.Timeout.TotalSeconds);
+        }
+
+        [Fact]
+        public void Only_one_in_the_background_ends_its_CorelDRAW()
+        {
+            Assert.False(Settings(("CORELDRAW_MCP_OWNER", "1")).Owner);
+            Assert.True(Settings(("CORELDRAW_MCP_OWNER", "1"), ("CORELDRAW_MCP_BACKGROUND", "1")).Owner);
+        }
+
+        [Theory]
+        [InlineData("\"C:\\Program Files\\Corel\\CorelDRW.exe\" /Automation", @"C:\Program Files\Corel\CorelDRW.exe")]
+        [InlineData("C:\\Corel Suite\\CorelDRW.exe /Automation", @"C:\Corel Suite\CorelDRW.exe")]
+        [InlineData("", null)]
+        [InlineData(null, null)]
+        public void The_program_is_read_out_of_its_command_line(string command, string program)
+        {
+            Assert.Equal(program, CorelInstall.Program(command));
+        }
+
+        [Fact]
+        public void A_busy_CorelDRAW_is_asked_again_for_a_while()
+        {
+            Assert.Equal(100, MessageFilter.Wait(0, 2));
+            Assert.Equal(500, MessageFilter.Wait(10000, 1));
+            Assert.Equal(-1, MessageFilter.Wait(61000, 2));
+            Assert.Equal(-1, MessageFilter.Wait(0, 0)); // not busy: a failure
+        }
+
+        [Fact]
+        public void The_catalog_has_the_engines_tools_and_the_hosts()
+        {
+            HostContext.Settings = new HostSettings();
+            var registry = ToolCatalog.Build();
+            ToolListing.Shape(registry);
+            var names = registry.List().Select(tool => tool.Name).ToArray();
+            Assert.Contains("create_rectangle", names);
+            Assert.Contains("run_code", names);
+            Assert.Contains("search_api", names);
+            Assert.DoesNotContain("end_coreldraw", names);
+            Assert.Equal(ToolListing.Always.OrderBy(name => name, StringComparer.Ordinal),
+                registry.List().Where(tool => tool.ToJson()["_meta"] != null).Select(tool => tool.Name));
+        }
+
+        [Fact]
+        public void Code_can_be_left_out_and_a_keeper_has_its_own_tools()
+        {
+            try
+            {
+                HostContext.Settings = new HostSettings { Code = false, Keeper = true };
+                var names = ToolCatalog.Build().List().Select(tool => tool.Name).ToArray();
+                Assert.DoesNotContain("run_code", names);
+                Assert.Contains("search_api", names);
+                foreach (var name in new[] { "start_coreldraw", "export_sheets", "end_coreldraw" }) Assert.Contains(name, names);
+            }
+            finally
+            {
+                HostContext.Settings = new HostSettings();
+            }
+        }
+    }
+
+    /// <summary>Against the object model of the CorelDRAW installed here, which the build needs anyway.</summary>
+    public class ApiIndexTests
+    {
+        private static readonly ApiIndex Api = ApiIndex.Installed.Value;
+
+        [Fact]
+        public void A_member_comes_with_its_line_and_the_constants_it_takes()
+        {
+            var said = Api.Search("Shape.CreateDropShadow");
+            Assert.StartsWith("Shape: Effect CreateDropShadow(cdrDropShadowType Type = cdrDropShadowFlat", said);
+            Assert.Contains("// Applies a dropshadow effect", said);
+            Assert.Contains("cdrDropShadowType: cdrDropShadowFlat = 0", said);
+        }
+
+        [Fact]
+        public void A_type_comes_whole_and_words_find_members()
+        {
+            Assert.Contains("Shape CreateRectangle2(double x, double y, double Width, double Height", Api.Search("layer"));
+            Assert.Contains("cdrPDF = ", Api.Search("cdrFilter"));
+            Assert.Contains("Text: Effect FitToPath(Shape Path)", Api.Search("fit text path"));
+        }
+
+        [Fact]
+        public void The_export_filters_options_are_there()
+        {
+            Assert.Contains("dxfMillimeters = 3", Api.Search("dxf units"));
+            var whole = Api.Search("DXFExport");
+            Assert.Contains("f.Finish()", whole);
+            Assert.Contains("DxfUnits Units { get; set; }", whole);
+            Assert.Contains("DXFExport (", Api.Search("dxf"));
+            Assert.Equal("3", Api.NumberOf("dxfMillimeters"));
+            Assert.Null(Api.NumberOf("cdrPDF"));
+        }
+
+        [Fact]
+        public void Words_may_be_in_the_plural_and_need_not_all_be_there()
+        {
+            Assert.Contains("Shape Weld(", Api.Search("weld shapes"));
+            Assert.StartsWith("Nothing has all of these words; nearest:", Api.Search("weld quickly"));
+            Assert.Contains("TextAsCurves", Api.Search("PDFVBASettings"));
+        }
+
+        [Fact]
+        public void Nothing_found_says_so()
+        {
+            Assert.Contains("Nothing", Api.Search("qwertyuiop"));
+            Assert.Contains("Give a type", Api.Search("  "));
+        }
+
+        [Theory]
+        [InlineData("Document", "PublishPDF", "PublishToPDF")]
+        [InlineData("Shape", "Fil", "Fill")]
+        [InlineData(null, "cdrPdf", "cdrPDF")]
+        public void The_nearest_names_are_found(string type, string name, string meant)
+        {
+            Assert.Contains(meant, Api.Near(type, name));
+        }
+    }
+}
