@@ -160,7 +160,7 @@ namespace CorelMcp.Tools
         {
             var full = FullPath(path);
             var before = Written(full);
-            WithUnitPreserved(doc, () => doc.Export(full, filter, range, null, null));
+            WithDocumentPreserved(doc, () => doc.Export(full, filter, range, null, null));
             if (Written(full) == before)
                 throw new InvalidOperationException("Export produced no file at '" + full + "'.");
             return Done(path, format);
@@ -190,16 +190,19 @@ namespace CorelMcp.Tools
         {
             var full = FullPath(path);
             var before = Written(full);
-            var previous = doc.PDFSettings.PublishRange;
-            try
+            WithDocumentPreserved(doc, () =>
             {
-                doc.PDFSettings.PublishRange = publish;
-                WithUnitPreserved(doc, () => doc.PublishToPDF(path));
-            }
-            finally
-            {
-                doc.PDFSettings.PublishRange = previous;
-            }
+                var previous = doc.PDFSettings.PublishRange;
+                try
+                {
+                    doc.PDFSettings.PublishRange = publish;
+                    doc.PublishToPDF(path);
+                }
+                finally
+                {
+                    doc.PDFSettings.PublishRange = previous;
+                }
+            });
 
             if (Written(full) == before)
                 throw new InvalidOperationException("PDF export produced no file at '" + full + "'.");
@@ -281,7 +284,7 @@ namespace CorelMcp.Tools
             var full = FullPath(path);
             var wrote = false;
 
-            WithUnitPreserved(doc, () => wrote = TryRasterExport(doc, full, filter, range, widthPx, heightPx, dpi,
+            WithDocumentPreserved(doc, () => wrote = TryRasterExport(doc, full, filter, range, widthPx, heightPx, dpi,
                 antiAliasing, dithered, transparent, colorProfile, maintainLayers, compression));
 
             if (!wrote)
@@ -450,10 +453,13 @@ namespace CorelMcp.Tools
         /// CorelDRAW's Export/ExportBitmap can switch the document unit to the export
         /// filter's unit (observed: mm -> inch after a PNG export). That silently changes
         /// how every later coordinate is interpreted, so the unit is restored afterwards.
+        /// An export only looks at the drawing: what it sets and sets back (the unit, the PDF
+        /// settings) is no change that anybody has to save.
         /// </summary>
-        private static void WithUnitPreserved(corel.Document doc, Action export)
+        internal static void WithDocumentPreserved(corel.Document doc, Action export)
         {
             var unit = doc.Unit;
+            var changed = doc.Dirty;
             try
             {
                 export();
@@ -468,10 +474,11 @@ namespace CorelMcp.Tools
                                  "; restoring " + unit + ".");
                         doc.Unit = unit;
                     }
+                    if (!changed && doc.Dirty) doc.Dirty = false;
                 }
                 catch (Exception ex)
                 {
-                    Log.Error("Could not restore the document unit", ex);
+                    Log.Error("Could not leave the document as it was", ex);
                 }
             }
         }

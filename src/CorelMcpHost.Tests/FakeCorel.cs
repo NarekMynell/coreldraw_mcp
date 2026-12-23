@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.Remoting.Messaging;
 using System.Runtime.Remoting.Proxies;
+using System.Text;
 using corel = Corel.Interop.VGCore;
 
 namespace CorelMcpHost.Tests
@@ -26,6 +27,21 @@ namespace CorelMcpHost.Tests
         /// <summary>What a path opens as, and what a new document is.</summary>
         public Func<string, corel.Document> Opens;
         public Func<corel.Document> Creates;
+
+        /// <summary>What an export of <see cref="Touchy"/> writes at a path: a whole file of its kind.</summary>
+        public Func<string, byte[]> Writes = path =>
+        {
+            switch (Path.GetExtension(path))
+            {
+                case ".dxf": return Encoding.ASCII.GetBytes("0\nEOF\n");
+                case ".pdf": return Encoding.ASCII.GetBytes("%PDF-1.7\n%%EOF\n");
+                case ".svg": return Encoding.ASCII.GetBytes("<svg></svg>");
+                default: return Encoding.ASCII.GetBytes("PNG IDAT IEND....");
+            }
+        };
+
+        /// <summary>What a whole drawing's file holds: the end of a ZIP.</summary>
+        public const string Drawing = "a drawing PK\u0005\u0006..................";
 
         /// <summary>The font a text gets when none is named.</summary>
         public string UsualFont = "Arial";
@@ -84,6 +100,35 @@ namespace CorelMcpHost.Tests
             return Document(called, folder, name, true, answers);
         }
 
+        /// <summary>
+        /// One that says it was changed whatever is set in it, its unit and its PDF settings too, and that its exports
+        /// leave in inches: as CorelDRAW's own may be.
+        /// </summary>
+        public corel.Document Touchy(string called, string folder, string name, bool changed)
+        {
+            corel.Document made = null;
+            var unit = corel.cdrUnit.cdrMillimeter;
+            object Touch(object _ = null)
+            {
+                made.Dirty = true;
+                return null;
+            }
+            object Export(object[] given)
+            {
+                File.WriteAllBytes((string)given[0], Writes((string)given[0]));
+                unit = corel.cdrUnit.cdrInch;
+                return Touch();
+            }
+            var settings = Make<corel.PDFVBASettings>(called + " pdf", ("set_*", Touch));
+            return made = Document(called, folder, name, changed, new (string, Func<object[], object>)[]
+            {
+                ("get_Unit", _ => unit), ("set_Unit", given => { unit = (corel.cdrUnit)given[0]; return Touch(); }),
+                ("get_ActivePage", _ => Doc.ActivePage), ("get_ActiveLayer", _ => Doc.ActiveLayer),
+                ("get_Pages", _ => Doc.Pages), ("get_PDFSettings", _ => settings),
+                ("Export", Export), ("PublishToPDF", Export)
+            });
+        }
+
         private corel.Document Document(string called, string folder, string name, bool dirty,
             (string member, Func<object[], object> answer)[] answers)
         {
@@ -94,12 +139,16 @@ namespace CorelMcpHost.Tests
                 ("get_Name", _ => name), ("get_FilePath", _ => folder),
                 ("get_FullFileName", _ => folder == "" ? "" : Path.Combine(folder, name)),
                 ("get_Dirty", _ => dirty), ("set_Dirty", given => dirty = (bool)given[0]),
-                ("Save", _ => dirty = false),
+                ("Save", _ =>
+                {
+                    if (Directory.Exists(folder)) File.WriteAllText(Path.Combine(folder, name), Drawing);
+                    return dirty = false;
+                }),
                 ("SaveAs", given =>
                 {
                     folder = Path.GetDirectoryName((string)given[0]);
                     name = Path.GetFileName((string)given[0]);
-                    File.WriteAllText((string)given[0], "a drawing");
+                    File.WriteAllText((string)given[0], Drawing);
                     return dirty = false;
                 })
             };
@@ -126,7 +175,10 @@ namespace CorelMcpHost.Tests
                 Make<corel.Text>("text", ("get_Story", _ => story)));
         }
 
-        /// <summary>An object of the interface: what isn't answered is kept from its setter, else empty.</summary>
+        /// <summary>
+        /// An object of the interface: what isn't answered is kept from its setter, else empty. "set_*" answers every
+        /// setter that has no answer of its own.
+        /// </summary>
         public T Make<T>(string name, params (string member, Func<object[], object> answer)[] answers)
         {
             return (T)new Proxy(typeof(T), name, Calls,
@@ -177,6 +229,8 @@ namespace CorelMcpHost.Tests
                     _kept["get_" + method.Substring(4)] = call.Args[call.ArgCount - 1];
                 Func<object[], object> answer;
                 if (_answers.TryGetValue(method, out answer)) return answer(call.Args);
+                if (method.StartsWith("set_", StringComparison.Ordinal) && _answers.TryGetValue("set_*", out answer))
+                    return answer(call.Args);
                 object kept;
                 if (_kept.TryGetValue(method, out kept)) return kept;
                 var type = ((System.Reflection.MethodInfo)call.MethodBase).ReturnType;

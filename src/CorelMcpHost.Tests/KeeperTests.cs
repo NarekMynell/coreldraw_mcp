@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using CorelMcp.Config;
 using CorelMcp.Host;
 using CorelMcp.Json;
@@ -42,7 +43,9 @@ namespace CorelMcpHost.Tests
 
             Assert.Equal(new[] { Path.Combine(inside, "sign.cdr"), "Untitled-1 (2).cdr", "client.cdr" },
                 Texts(said["saved"]).Select((file, at) => at == 0 ? file : Path.GetFileName(file)));
-            Assert.Equal(0, said["copies"].Count);
+            Assert.Equal(new[] { " > Untitled-1 (2).cdr", Path.Combine(_folder, "client.dxf") + " > client.cdr" },
+                ((JsonArray)said["new"]).Select(one =>
+                    one["of"].AsString() + " > " + Path.GetFileName(one["file"].AsString())));
             Assert.Equal(0, said["failed"].Count);
             Assert.Contains("sign.Save()", _fake.Calls);
             Assert.DoesNotContain("client.Save()", _fake.Calls);
@@ -64,27 +67,29 @@ namespace CorelMcpHost.Tests
             Assert.DoesNotContain("logo.Save()", _fake.Calls);
             Assert.True(File.Exists(copy));
             Assert.Equal(new[] { copy }, Texts(said["saved"]));
-            Assert.Equal(_folder + sent + @"\logo.cdr", said["copies"][0]["of"].AsString());
-            Assert.Equal(copy, said["copies"][0]["file"].AsString());
+            Assert.Equal(_folder + sent + @"\logo.cdr", said["new"][0]["of"].AsString());
+            Assert.Equal(copy, said["new"][0]["file"].AsString());
         }
 
         [Theory]
-        [InlineData(true)] // CorelDRAW says so
-        [InlineData(false)] // a window told it, and was closed: the document is still changed
-        public void What_cannot_go_into_its_own_file_goes_beside_it(bool told)
+        [InlineData("said")] // by CorelDRAW
+        [InlineData("silent")] // a window told it, and was closed: the document is still changed
+        [InlineData("half")] // the disk was full for a moment
+        public void What_cannot_go_into_its_own_file_goes_beside_it(string how)
         {
             Directory.CreateDirectory(_folder);
             File.WriteAllText(Path.Combine(_folder, "sign.cdr"), "read-only");
             _fake.Open.Add(_fake.Changed("sign", _folder, "sign.cdr", ("Save", _ =>
             {
-                if (told) throw new InvalidOperationException("the file is read-only");
+                if (how == "said") throw new InvalidOperationException("the file is read-only");
+                if (how == "half") File.WriteAllText(Path.Combine(_folder, "sign.cdr"), how);
                 return null;
             })));
 
             var said = Unsaved.Save(_fake.App, _folder);
 
-            Assert.Equal("read-only", File.ReadAllText(Path.Combine(_folder, "sign.cdr")));
-            Assert.Equal(Path.Combine(_folder, "sign (2).cdr"), said["copies"][0]["file"].AsString());
+            Assert.Equal(how == "half" ? how : "read-only", File.ReadAllText(Path.Combine(_folder, "sign.cdr")));
+            Assert.Equal(Path.Combine(_folder, "sign (2).cdr"), said["new"][0]["file"].AsString());
             Assert.Equal(0, said["failed"].Count);
         }
 
@@ -94,6 +99,8 @@ namespace CorelMcpHost.Tests
             _fake.Open.Add(_fake.Changed("stuck", "", "stuck",
                 ("SaveAs", _ => { throw new InvalidOperationException("the disk is full"); })));
             _fake.Open.Add(_fake.Changed("silent", "", "silent", ("SaveAs", _ => null)));
+            _fake.Open.Add(_fake.Changed("half", "", "half",
+                ("SaveAs", given => { File.WriteAllText((string)given[0], "half"); return null; })));
             _fake.Open.Add(_fake.Changed("locked", "", "locked",
                 ("get_Dirty", _ => { throw new UnauthorizedAccessException("no answer"); })));
             _fake.Open.Add(_fake.Changed("sign", _folder, "sign.cdr"));
@@ -105,9 +112,11 @@ namespace CorelMcpHost.Tests
                 {
                     "stuck: the disk is full",
                     "silent: CorelDRAW wrote no file at '" + Path.Combine(_folder, "silent.cdr") + "'.",
+                    "half: CorelDRAW did not finish saving '" + Path.Combine(_folder, "half.cdr") + "'",
                     "locked: no answer"
                 },
-                ((JsonArray)said["failed"]).Select(one => one["name"].AsString() + ": " + one["error"].AsString()));
+                ((JsonArray)said["failed"]).Select(one => one["name"].AsString() + ": " + one["error"].AsString())
+                    .Select(one => one.StartsWith("half") ? one.Substring(0, one.IndexOf(": what is there")) : one));
         }
 
         private static string[] Texts(JsonValue array)
@@ -148,7 +157,7 @@ namespace CorelMcpHost.Tests
                     seen = settings.ColorMode + " " + settings.CropMarks + " " + settings.TextAsCurves + " " +
                            settings.EncryptType + " [" + settings.OpenPassword + settings.Author + "] " +
                            settings.PublishRange;
-                    File.WriteAllText((string)given[0], "%PDF-");
+                    File.WriteAllText((string)given[0], "%PDF-1.7\n%%EOF\n");
                     return null;
                 })));
 
@@ -162,10 +171,37 @@ namespace CorelMcpHost.Tests
             Assert.Equal("secret", settings.OpenPassword);
             Assert.Equal("Somebody", settings.Author);
             Assert.Equal(corel.pdfExportRange.pdfSelection, settings.PublishRange);
-            Assert.Contains("sign.set_Dirty(False)", _fake.Calls);
             Assert.Equal(path, said["pdf"].AsString());
             Assert.Equal(new[] { "Page 1", "Page 2" }, ((JsonArray)said["pages"]).Select(page => page["name"].AsString()));
             Assert.Equal(297, said["pages"][1]["height"].Value<double>());
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, false)] // it opens the file itself, and one of an older version says it was changed
+        public void The_web_pdf_makes_nothing_to_save_and_takes_nothing_for_saved(bool closed, bool changed)
+        {
+            var path = Path.Combine(Directory.CreateDirectory(_folder).FullName, "facade X7.cdr");
+            var doc = _fake.Touchy("facade", _folder, "facade X7.cdr", closed || changed);
+            _fake.Opens = _ => doc;
+            if (!closed) _fake.Open.Add(doc);
+
+            WebPdf.Write(_fake.App, path, Path.Combine(_folder, "web.pdf"));
+
+            Assert.Contains("facade pdf.set_TextAsCurves(True)", _fake.Calls);
+            Assert.Equal(changed ? 1 : 0, Unsaved.Save(_fake.App, _folder)["saved"].Count);
+        }
+
+        [Fact]
+        public void Half_a_web_pdf_is_a_failure()
+        {
+            var path = Path.Combine(Directory.CreateDirectory(_folder).FullName, "web.pdf");
+            _fake.Open.Add(_fake.Touchy("sign", _folder, "sign.cdr", false));
+            _fake.Writes = _ => Encoding.ASCII.GetBytes("%PDF-1.7\n1 0 obj");
+            var failed = Assert.Throws<IOException>(() => WebPdf.Write(_fake.App, null, path));
+            Assert.Contains("did not finish '" + path + "'", failed.Message);
+            Assert.False(File.Exists(path));
         }
 
         [Fact]

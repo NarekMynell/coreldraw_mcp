@@ -22,7 +22,7 @@ namespace CorelMcp.Host
         {
             folder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
             var saved = new JsonArray();
-            var copies = new JsonArray();
+            var fresh = new JsonArray();
             var failed = new JsonArray();
             for (var i = 1; i <= app.Documents.Count; i++)
             {
@@ -32,16 +32,16 @@ namespace CorelMcp.Host
                     var doc = app.Documents[i];
                     name = doc.Name;
                     if (!doc.Dirty) continue;
-                    var own = DocumentTools.HasItsFile(doc) ? doc.FullFileName : null;
-                    if (own != null && MayChange(own, folder) && IntoItsFile(doc))
+                    var from = string.IsNullOrEmpty(doc.FilePath) ? null : doc.FullFileName;
+                    if (DocumentTools.HasItsFile(doc) && MayChange(from, folder) && IntoItsFile(doc))
                     {
-                        saved.Add(own);
+                        saved.Add(from);
                         continue;
                     }
                     var path = FreePath(folder, name);
                     DocumentTools.SaveTo(doc, path);
                     saved.Add(path);
-                    if (own != null) copies.Add(new JsonObject { ["of"] = own, ["file"] = path });
+                    fresh.Add(new JsonObject { ["of"] = from, ["file"] = path });
                 }
                 catch (Exception ex) when (!CorelConnection.IsGone(ex))
                 {
@@ -49,7 +49,7 @@ namespace CorelMcp.Host
                     failed.Add(new JsonObject { ["name"] = name, ["error"] = ex.Message });
                 }
             }
-            return new JsonObject { ["saved"] = saved, ["copies"] = copies, ["failed"] = failed };
+            return new JsonObject { ["saved"] = saved, ["new"] = fresh, ["failed"] = failed };
         }
 
         /// <summary>The answer when there is no CorelDRAW to save anything in.</summary>
@@ -57,7 +57,7 @@ namespace CorelMcp.Host
         {
             return new JsonObject
             {
-                ["saved"] = new JsonArray(), ["copies"] = new JsonArray(), ["failed"] = new JsonArray()
+                ["saved"] = new JsonArray(), ["new"] = new JsonArray(), ["failed"] = new JsonArray()
             };
         }
 
@@ -71,7 +71,8 @@ namespace CorelMcp.Host
         {
             try
             {
-                return DocumentTools.Save(doc);
+                DocumentTools.Save(doc);
+                return true;
             }
             catch (Exception ex) when (!CorelConnection.IsGone(ex))
             {

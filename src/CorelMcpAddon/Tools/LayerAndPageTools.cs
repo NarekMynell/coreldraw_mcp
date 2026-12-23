@@ -166,7 +166,7 @@ namespace CorelMcp.Tools
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var doc = DocumentTools.RequireActiveDocument();
-                        doc.Unit = DocumentTools.ParseUnit(unit);
+                        DocumentTools.SetUnit(doc, DocumentTools.ParseUnit(unit));
                         return new JsonObject { ["unit"] = doc.Unit.ToString(), ["requested"] = unit };
                     });
                 });

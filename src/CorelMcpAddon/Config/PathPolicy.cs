@@ -81,10 +81,8 @@ namespace CorelMcp.Config
             var full = Path.GetFullPath(path);
             if (config.ReadOnlyRoots != null && config.ReadOnlyRoots.Any(root => IsUnder(full, root)))
                 return "is in a directory whose files stay as they are";
-            if (!string.IsNullOrEmpty(config.WorkFolder) && File.Exists(full) && !IsUnder(full, config.WorkFolder))
-                lock (config.Written)
-                    if (!config.Written.Contains(full))
-                        return "is a file from outside this work's directory, which stays as it is";
+            if (IsOutside(full, config) && File.Exists(full) && !config.Written.Has(full))
+                return "is a file from outside this work's directory, which stays as it is";
             return null;
         }
 
@@ -93,7 +91,13 @@ namespace CorelMcp.Config
         {
             var config = AddonConfig.Current;
             if (config == null) return;
-            lock (config.Written) config.Written.Add(Path.GetFullPath(path));
+            var full = Path.GetFullPath(path);
+            if (IsOutside(full, config)) config.Written.Add(full);
+        }
+
+        private static bool IsOutside(string full, AddonConfig config)
+        {
+            return !string.IsNullOrEmpty(config.WorkFolder) && !IsUnder(full, config.WorkFolder);
         }
 
         /// <summary>Where to write instead, for whoever is told that a file stays as it is.</summary>

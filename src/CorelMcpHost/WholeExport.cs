@@ -1,7 +1,9 @@
 using System;
+using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
-using System.Threading;
+using System.Text.RegularExpressions;
 using CorelMcp.Config;
 using CorelMcp.Json;
 using CorelMcp.Tools;
@@ -15,39 +17,48 @@ namespace CorelMcp.Host
     /// </summary>
     internal static class WholeExport
     {
-        private static readonly string[] Tools = { "export", "export_pdf", "export_png", "export_svg", "export_dxf" };
+        /// <summary>The tools that export, and what each writes; null: the call names it.</summary>
+        private static readonly (string tool, string format)[] Tools =
+        {
+            ("export", null), ("export_pdf", "pdf"), ("export_png", "png"), ("export_svg", "svg"), ("export_dxf", "dxf")
+        };
 
-        /// <summary>How long another program (a virus scanner) may hold a file that has just been written.</summary>
-        internal static TimeSpan Patience = TimeSpan.FromSeconds(3);
+        /// <summary>After how long a hidden folder is one that nobody writes into any more.</summary>
+        private static readonly TimeSpan Left = TimeSpan.FromDays(1);
+
+        private static readonly Regex Aside = new Regex("^\\.corel-[0-9a-f]{8}$");
 
         /// <summary>Stand before the engine's exports.</summary>
         public static void Follow(ToolRegistry registry)
         {
-            foreach (var name in Tools)
+            foreach (var one in Tools)
             {
                 ToolDescriptor tool;
-                if (!registry.TryGet(name, out tool)) continue;
+                if (!registry.TryGet(one.tool, out tool)) continue;
                 var export = tool.Handler;
-                tool.Handler = args => Run(export, args);
+                tool.Handler = args => Run(export, args, one.format ?? ToolArgs.String(args, "format", ""));
             }
         }
 
-        private static JsonValue Run(Func<JsonObject, JsonValue> export, JsonObject args)
+        private static JsonValue Run(Func<JsonObject, JsonValue> export, JsonObject args, string format)
         {
             var path = PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path");
             var name = Path.GetFileName(path);
             if (name.Length == 0 || Directory.Exists(path))
                 throw new ToolArgumentException("'path' is a folder: '" + path + "'. Name the file in it too.");
             var folder = Path.GetDirectoryName(path).TrimEnd(Path.DirectorySeparatorChar);
-            var aside = Path.Combine(folder + Path.DirectorySeparatorChar, ".corel-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            var root = folder + Path.DirectorySeparatorChar;
+            ClearLeft(root);
+            var aside = Path.Combine(root, ".corel-" + Guid.NewGuid().ToString("N").Substring(0, 8));
             try
             {
                 Directory.CreateDirectory(aside).Attributes |= FileAttributes.Hidden;
                 var asked = new JsonObject();
                 foreach (var one in args.Keys) asked[one] = args[one];
                 asked["path"] = Path.Combine(aside, name);
-                var said = export(asked);
-                Place(aside, folder);
+                JsonValue said = null;
+                Make(Path.Combine(aside, name), format, () => said = export(asked));
+                Place(aside, folder, name);
                 if (said is JsonObject answer) answer["path"] = path;
                 return said;
             }
@@ -61,39 +72,92 @@ namespace CorelMcp.Host
             }
         }
 
-        /// <summary>Everything that was written goes to its place, over what is there.</summary>
-        private static void Place(string aside, string folder)
+        /// <summary>
+        /// Have a file written, and fail when it isn't whole. Where the file itself can't tell, a window that came up
+        /// meanwhile and was closed is taken for the news that it broke off.
+        /// </summary>
+        internal static void Make(string file, string format, Action write)
         {
-            foreach (var written in Directory.GetFiles(aside, "*", SearchOption.AllDirectories))
+            DialogWatch.Closed = null;
+            write();
+            var asked = DialogWatch.Closed;
+            if (WholeFile.Is(file, format.Trim().TrimStart('.')) ?? asked == null) return;
+            Try("clear", file, () => File.Delete(file));
+            throw new IOException(
+                "CorelDRAW did not finish '" + file + "'" + (asked == null ? "" : " (it asked \"" + asked + "\")") +
+                ", and half an export is not kept. The disk may be full.");
+        }
+
+        /// <summary>
+        /// Everything that was written goes to its place, over what is there, or nothing does: every place is looked at
+        /// before the first is taken, and the file that was asked for goes last, when what it names is there.
+        /// </summary>
+        private static void Place(string aside, string folder, string asked)
+        {
+            var last = Path.Combine(aside, asked);
+            var all = Directory.GetFiles(aside, "*", SearchOption.AllDirectories)
+                .OrderBy(file => string.Equals(file, last, StringComparison.OrdinalIgnoreCase))
+                .Select(file => (file, place: PathPolicy.EnsureWritable(folder + file.Substring(aside.Length), "path")))
+                .ToArray();
+            foreach (var one in all) Into(one.place, () => Free(one.place));
+            foreach (var one in all)
             {
-                var place = PathPolicy.EnsureWritable(folder + written.Substring(aside.Length), "path");
-                Directory.CreateDirectory(Path.GetDirectoryName(place));
-                Move(written, place);
-                PathPolicy.Wrote(place);
+                Directory.CreateDirectory(Path.GetDirectoryName(one.place));
+                Into(one.place, () => Move(one.file, one.place));
+                PathPolicy.Wrote(one.place);
             }
+        }
+
+        /// <summary>A step into a place, as soon as no other program holds the file there; one held for good is told.</summary>
+        private static void Into(string place, Action step)
+        {
+            try
+            {
+                WholeFile.Patiently(() => { step(); return true; });
+            }
+            catch (Exception ex) when (WholeFile.IsHeld(ex))
+            {
+                throw new IOException(
+                    "'" + place + "' could not be written: " + ex.Message.TrimEnd('.') + ". It may be read-only, or open " +
+                    "in another program; what was there is as it was. Close it there, or export under another name.", ex);
+            }
+        }
+
+        /// <summary>Fails while the file at a place, if there is one, can't be written over.</summary>
+        private static void Free(string place)
+        {
+            if (File.Exists(place))
+                using (new FileStream(place, FileMode.Open, FileAccess.ReadWrite, FileShare.Delete)) { }
         }
 
         private static void Move(string written, string place)
         {
-            var asked = DateTime.UtcNow;
-            while (!MoveFileEx(written, place, ReplaceExisting | WriteThrough))
+            if (!MoveFileEx(written, place, ReplaceExisting | WriteThrough)) throw new Win32Exception();
+        }
+
+        /// <summary>What exports have left here whose server was ended on their way.</summary>
+        private static void ClearLeft(string root)
+        {
+            if (!Directory.Exists(root)) return;
+            Try("look for what is left in", root, () =>
             {
-                var error = Marshal.GetLastWin32Error();
-                if (DateTime.UtcNow - asked > Patience)
-                    throw new IOException(
-                        "'" + place + "' could not be written: " + new System.ComponentModel.Win32Exception(error).Message +
-                        " (" + error + "). It may be read-only, or open in another program; what was there is as it was. " +
-                        "Close it there, or export under another name.");
-                Thread.Sleep(100);
-            }
+                foreach (var left in new DirectoryInfo(root).GetDirectories(".corel-*"))
+                    if (Aside.IsMatch(left.Name) && left.Attributes.HasFlag(FileAttributes.Hidden) &&
+                        DateTime.UtcNow - left.LastWriteTimeUtc > Left) Clear(left.FullName);
+            });
         }
 
         private static void Clear(string aside)
         {
-            try { if (Directory.Exists(aside)) Directory.Delete(aside, true); }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            Try("clear", aside, () => { if (Directory.Exists(aside)) Directory.Delete(aside, true); });
+        }
+
+        private static void Try(string what, string where, Action step)
+        {
+            try { step(); }
+            catch (Exception ex) when (WholeFile.IsHeld(ex))
             {
-                Log.Warn("Could not clear '" + aside + "': " + ex.Message);
+                Log.Warn("Could not " + what + " '" + where + "': " + ex.Message);
             }
         }
 

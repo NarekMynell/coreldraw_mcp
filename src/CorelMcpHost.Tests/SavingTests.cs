@@ -140,8 +140,7 @@ namespace CorelMcpHost.Tests
         {
             var (_, client) = WorkAndClient();
             var path = Path.Combine(client, "ours.svg");
-            _fake.Open.Add(_fake.Changed("sign", "", "Untitled-1",
-                ("Export", given => { File.WriteAllText((string)given[0], "sign"); return null; })));
+            _fake.Open.Add(_fake.Touchy("sign", "", "Untitled-1", true));
 
             Call("export_svg", new JsonObject { ["path"] = path });
             Call("export_svg", new JsonObject { ["path"] = path });
@@ -149,6 +148,71 @@ namespace CorelMcpHost.Tests
             File.WriteAllText(Path.Combine(client, "theirs.svg"), "the client's");
             Assert.Throws<ToolArgumentException>(
                 () => Call("export_svg", new JsonObject { ["path"] = Path.Combine(client, "theirs.svg") }));
+        }
+
+        [Fact]
+        public void The_next_session_writes_its_own_again_until_somebody_else_has_changed_it()
+        {
+            var (work, client) = WorkAndClient();
+            var list = Path.Combine(_folder, "lists", "work.txt");
+            void Session()
+            {
+                AddonConfig.Current = new AddonConfig { WorkFolder = work, Written = new WrittenFiles(list) };
+            }
+            var saves = 0;
+            var drawing = Path.Combine(client, "Ցուցանակ, 2-րդ.cdr");
+            _fake.Open.Add(_fake.Changed("sign", "", "Untitled-1",
+                ("Save", _ =>
+                {
+                    File.WriteAllText(drawing, new string('s', ++saves) + FakeCorel.Drawing);
+                    _fake.Open[0].Dirty = false;
+                    return null;
+                }),
+                ("Export", given => { File.WriteAllText((string)given[0], "<svg></svg>"); return null; })));
+            var asked = new JsonObject { ["path"] = Path.Combine(client, "Ցուցանակ, 2-րդ.svg") };
+
+            Session();
+            Call("export_svg", asked);
+            Call("save_document_as", new JsonObject { ["path"] = drawing });
+            Call("save_document", new JsonObject());
+            Session();
+            Call("export_svg", asked);
+            Call("save_document", new JsonObject());
+            Session();
+            File.SetLastWriteTimeUtc(asked["path"].AsString(), DateTime.UtcNow.AddMinutes(5));
+            File.AppendAllText(drawing, "somebody's own by now");
+
+            Assert.Contains("from outside this work's directory",
+                Assert.Throws<ToolArgumentException>(() => Call("export_svg", asked)).Message);
+            Assert.Throws<InvalidOperationException>(() => Call("save_document", new JsonObject()));
+            Assert.Equal(2, saves);
+            Assert.EndsWith("by now", File.ReadAllText(drawing));
+        }
+
+        [Fact]
+        public void A_list_that_cannot_be_read_or_kept_holds_nobody_up()
+        {
+            var (work, client) = WorkAndClient();
+            var list = Path.Combine(_folder, "list.txt");
+            File.WriteAllText(list, "12 nonsense\n\n" + long.MaxValue + " 12 " + Path.Combine(client, "logo.cdr") + "\n");
+            using (new FileStream(list, FileMode.Open, FileAccess.Read, FileShare.None))
+                AddonConfig.Current = new AddonConfig { WorkFolder = work, Written = new WrittenFiles(list) };
+            AddonConfig.Current = new AddonConfig { WorkFolder = work, Written = new WrittenFiles(list) };
+            _fake.Open.Add(_fake.Changed("sign", "", "Untitled-1"));
+            Assert.Throws<ToolArgumentException>(
+                () => Call("save_document_as", new JsonObject { ["path"] = Path.Combine(client, "logo.cdr") }));
+            using (new FileStream(list, FileMode.Open, FileAccess.Read, FileShare.None))
+                Call("save_document_as", new JsonObject { ["path"] = Path.Combine(client, "ours.cdr") });
+            Assert.True(File.Exists(Path.Combine(client, "ours.cdr")));
+        }
+
+        [Fact]
+        public void Each_work_has_a_list_of_its_own()
+        {
+            var one = HostSettings.WrittenOf(@"C:\work\signs");
+            Assert.Equal(one, HostSettings.WrittenOf(@"c:\WORK\signs\"));
+            Assert.NotEqual(one, HostSettings.WrittenOf(@"C:\work\signs 2"));
+            Assert.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), one);
         }
 
         [Fact]
@@ -191,7 +255,7 @@ namespace CorelMcpHost.Tests
         public void One_that_was_not_saved_is_not_said_to_be(string tool)
         {
             _fake.Open.Add(_fake.Changed("sign", @"C:\work", "sign.cdr", ("Save", _ => null))); // a window told it
-            var failed = Assert.Throws<InvalidOperationException>(() => Call(tool, new JsonObject { ["save"] = true }));
+            var failed = Assert.Throws<IOException>(() => Call(tool, new JsonObject { ["save"] = true }));
             Assert.Contains("did not save", failed.Message);
             Assert.Single(_fake.Open);
         }
@@ -208,6 +272,61 @@ namespace CorelMcpHost.Tests
             File.WriteAllText(path, "yesterday's");
             var older = Assert.Throws<IOException>(() => Call("save_document_as", new JsonObject { ["path"] = path }));
             Assert.Contains("open in another program", older.Message);
+        }
+
+        [Theory]
+        [InlineData("save_document_as", false)]
+        [InlineData("save_document_as", true)]
+        [InlineData("save_document", false)]
+        [InlineData("save_document", true)]
+        public void Whether_a_drawing_was_saved_whole_its_file_says(string tool, bool changed)
+        {
+            // Whatever CorelDRAW says of the document afterwards.
+            var path = Path.Combine(Directory.CreateDirectory(_folder).FullName, "sign.cdr");
+            var writes = "half a drawing";
+            object Write(object[] _)
+            {
+                File.WriteAllText(path, writes);
+                _fake.Open[0].Dirty = changed;
+                return null;
+            }
+            _fake.Open.Add(_fake.Changed("sign", _folder, tool == "save_document" ? "sign.cdr" : "draft.cdr",
+                ("Save", Write), ("SaveAs", Write)));
+            var asked = new JsonObject { ["path"] = path };
+
+            Assert.Contains("did not finish saving '" + path + "'",
+                Assert.Throws<IOException>(() => Call(tool, asked)).Message);
+
+            writes = FakeCorel.Drawing;
+            Assert.True(Call(tool, asked)["saved"].Value<bool>());
+            Assert.False(_fake.Open[0].Dirty); // nothing more to save
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Of_a_file_that_nobody_may_read_CorelDRAWs_own_word_is_taken(bool changed)
+        {
+            var path = Path.Combine(Directory.CreateDirectory(_folder).FullName, "sign.cdr");
+            FileStream held = null;
+            _fake.Open.Add(_fake.Changed("sign", "", "Untitled-1", ("SaveAs", _ =>
+            {
+                held = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+                _fake.Open[0].Dirty = changed;
+                return null;
+            })));
+            WholeFile.Patience = TimeSpan.FromMilliseconds(200);
+            try
+            {
+                var failed = Record.Exception(() => Call("save_document_as", new JsonObject { ["path"] = path }));
+                Assert.Equal(changed, failed != null);
+                if (changed) Assert.Contains("did not finish saving", failed.Message);
+            }
+            finally
+            {
+                WholeFile.Patience = TimeSpan.FromSeconds(3);
+                held?.Dispose();
+            }
         }
 
         [Theory]
@@ -231,6 +350,32 @@ namespace CorelMcpHost.Tests
             Call("open_document", new JsonObject { ["path"] = @"C:\work\old.cdr", ["unit"] = "mm" });
 
             Assert.False(_fake.Open[0].Dirty);
+        }
+
+        [Theory]
+        [InlineData("preview", "png")]
+        [InlineData("export_png", "png")]
+        [InlineData("export_pdf", "pdf")]
+        [InlineData("export_svg", "svg")]
+        [InlineData("export_dxf", "dxf")]
+        [InlineData("set_document_unit", "")]
+        public void To_look_at_a_drawing_is_not_to_change_it(string tool, string format)
+        {
+            Directory.CreateDirectory(_folder);
+            foreach (var changed in new[] { false, true })
+            {
+                _fake.Open.Clear();
+                _fake.Open.Add(_fake.Touchy("sign " + changed, @"C:\work", "sign.cdr", changed));
+
+                Call(tool, new JsonObject
+                {
+                    ["path"] = Path.Combine(_folder, "look." + format), ["dpi"] = 72, ["unit"] = "mm", ["refresh"] = true
+                });
+
+                Assert.Equal(changed, _fake.Open[0].Dirty);
+                Assert.Equal(corel.cdrUnit.cdrMillimeter, _fake.Open[0].Unit);
+                Assert.Contains(_fake.Calls, call => call == "sign " + changed + ".set_Dirty(True)"); // it said it was
+            }
         }
 
         [Fact]

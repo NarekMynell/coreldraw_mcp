@@ -47,14 +47,9 @@ namespace CorelMcp.Tools
                     var unit = ToolArgs.String(args, "unit", null);
                     return CorelBridge.Run(() =>
                     {
-                        var app = CorelBridge.Application;
-                        var open = Find(app, path);
-                        var changed = open != null && open.Dirty;
-                        if (open != null) open.Activate();
-                        var doc = open ?? app.OpenDocument(path, 0);
-                        if (!string.IsNullOrEmpty(unit)) doc.Unit = ParseUnit(unit);
-                        // Nobody has changed one that has just opened, though a file of an older version may say so.
-                        if (!changed && doc.Dirty) doc.Dirty = false;
+                        var doc = Open(CorelBridge.Application, path);
+                        doc.Activate();
+                        if (!string.IsNullOrEmpty(unit)) SetUnit(doc, ParseUnit(unit));
                         var info = CorelJson.DocumentToJson(doc, true);
                         Log.Info("Opened document '" + path + "'.");
                         return info;
@@ -213,22 +208,27 @@ namespace CorelMcp.Tools
                 throw new InvalidOperationException(
                     "'" + doc.FullFileName + "' " + why + ". Use save_document_as with a path " +
                     PathPolicy.Elsewhere() + ".");
-            if (!Save(doc))
-                throw new InvalidOperationException(
-                    "CorelDRAW did not save '" + doc.FullFileName + "': the file may be read-only, or open in another " +
-                    "program. Use save_document_as with another path.");
+            Save(doc);
+            PathPolicy.Wrote(doc.FullFileName);
         }
 
         /// <summary>
-        /// Save into the document's own file; false when CorelDRAW did not, which it says in a window and to no caller.
+        /// Save into the document's own file. A failure when CorelDRAW did not, or not the whole of it: that it says in a
+        /// window and to no caller.
         /// </summary>
-        internal static bool Save(corel.Document doc)
+        internal static void Save(corel.Document doc)
         {
+            var path = doc.FullFileName;
+            var before = ExportTools.Written(path);
             doc.Save();
-            return !doc.Dirty;
+            if (ExportTools.Written(path) != before) Saved(doc, path);
+            else if (doc.Dirty)
+                throw new IOException(
+                    "CorelDRAW did not save '" + path + "': the file may be read-only, or open in another program. Use " +
+                    "save_document_as with another path.");
         }
 
-        /// <summary>Save as a file of its own at a path; a failure when CorelDRAW wrote none there.</summary>
+        /// <summary>Save as a file of its own at a path; a failure when CorelDRAW wrote none there, or a part of one.</summary>
         internal static void SaveTo(corel.Document doc, string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -238,7 +238,41 @@ namespace CorelMcp.Tools
                 throw new IOException(
                     "CorelDRAW wrote no file at '" + path + "'" + (before == null ? "" : ": the one there may be " +
                     "read-only, or open in another program") + ".");
+            Saved(doc, path);
             PathPolicy.Wrote(path);
+        }
+
+        /// <summary>The file just written has the document as it stands, unless a part of it is missing.</summary>
+        private static void Saved(corel.Document doc, string path)
+        {
+            if (!(WholeFile.Is(path, "cdr") ?? !doc.Dirty))
+                throw new IOException(
+                    "CorelDRAW did not finish saving '" + path + "': what is there may be half a drawing. The disk may " +
+                    "be full; use save_document_as with another path.");
+            if (doc.Dirty) doc.Dirty = false;
+        }
+
+        /// <summary>
+        /// Give the numbers of scripts another unit: the drawing is the same, and has nothing more to save than before.
+        /// </summary>
+        internal static void SetUnit(corel.Document doc, corel.cdrUnit unit)
+        {
+            var changed = doc.Dirty;
+            doc.Unit = unit;
+            if (!changed && doc.Dirty) doc.Dirty = false;
+        }
+
+        /// <summary>
+        /// The document of a file: the one that is open already, with what was drawn in it, or opened now. Nobody has
+        /// changed one that has just opened, though a file of an older version may say so.
+        /// </summary>
+        internal static corel.Document Open(corel.Application app, string path)
+        {
+            var doc = Find(app, path);
+            if (doc != null) return doc;
+            doc = app.OpenDocument(path, 0);
+            if (doc.Dirty) doc.Dirty = false;
+            return doc;
         }
 
         /// <summary>The open document of a file; null when it isn't open.</summary>

@@ -19,6 +19,9 @@ namespace CorelMcp.Host
         internal TimeSpan AtStart = TimeSpan.FromSeconds(10);
         internal TimeSpan Seen = TimeSpan.FromSeconds(30);
 
+        /// <summary>What the last dialog that was closed for nobody's eyes said, until whoever reads it sets it null.</summary>
+        internal static volatile string Closed;
+
         private readonly CorelConnection _connection;
         private readonly HostSettings _settings;
         private readonly Stopwatch _stands = new Stopwatch();
@@ -99,6 +102,7 @@ namespace CorelMcp.Host
                 Begin();
                 if (pid == 0) return _connection.Abandon(dialog);
                 Notes.Add("CorelDRAW asked \"" + dialog.Text + "\"; nobody sees it, so it was closed as Cancel would.");
+                Closed = dialog.Text;
                 NativeWindows.Dismiss(dialog);
                 return null;
             }

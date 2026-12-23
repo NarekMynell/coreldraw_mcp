@@ -88,6 +88,35 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void One_closed_where_nobody_sees_it_is_told_and_remembered()
+        {
+            Notes.Take();
+            DialogWatch.Closed = null;
+            using (var program = new StandIn(
+                "var form = new Form(); form.Shown += (s, e) => MessageBox.Show(form, \"The disk is full\", \"Export\"); " +
+                "Application.Run(form);"))
+            {
+                var settings = new HostSettings { Background = true };
+                var connection = new CorelConnection(settings);
+                connection.Hold(null, program.Start(_desktop), true);
+                var watch = new DialogWatch(connection, settings) { Unseen = TimeSpan.FromMilliseconds(100) };
+                _desktop.From(() =>
+                {
+                    var clock = Stopwatch.StartNew();
+                    while (DialogWatch.Closed == null && clock.Elapsed.TotalSeconds < 10)
+                    {
+                        Assert.Null(watch.Look());
+                        Thread.Sleep(50);
+                    }
+                    return true;
+                });
+                Assert.Contains("The disk is full", DialogWatch.Closed);
+                Assert.Contains("closed as Cancel would", Assert.Single(Notes.Take()));
+                Assert.True(program.Runs);
+            }
+        }
+
+        [Fact]
         public void One_that_never_answers_a_call_is_ended_when_nobody_sees_it()
         {
             Notes.Take();

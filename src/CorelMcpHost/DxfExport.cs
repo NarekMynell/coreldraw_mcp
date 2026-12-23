@@ -58,26 +58,28 @@ namespace CorelMcp.Host
                 var range = ExportTools.ResolveRange(args, out _);
                 var before = ExportTools.Written(path);
                 string refused = null;
-                corel.ExportFilter filter = null;
-                try
+                ExportTools.WithDocumentPreserved(doc, () =>
                 {
-                    filter = doc.ExportEx(path, corel.cdrFilter.cdrDXF, range, null, null);
-                    Set(filter, "Units", Number(unit.constant));
-                    Set(filter, "Version", Number(version.constant));
-                    Set(filter, "TextAsCurves", curves);
-                    filter.Finish();
-                }
-                catch (Exception ex)
-                {
-                    refused = (ex.InnerException ?? ex).Message;
-                    Log.Warn("export_dxf with its options failed: " + refused);
-                }
-                finally
-                {
-                    // The filter may hold the file for as long as anyone holds the filter.
-                    if (filter != null && Marshal.IsComObject(filter)) Marshal.FinalReleaseComObject(filter);
-                    WorkingUnit.Apply(doc);
-                }
+                    corel.ExportFilter filter = null;
+                    try
+                    {
+                        filter = doc.ExportEx(path, corel.cdrFilter.cdrDXF, range, null, null);
+                        Set(filter, "Units", Number(unit.constant));
+                        Set(filter, "Version", Number(version.constant));
+                        Set(filter, "TextAsCurves", curves);
+                        filter.Finish();
+                    }
+                    catch (Exception ex)
+                    {
+                        refused = (ex.InnerException ?? ex).Message;
+                        Log.Warn("export_dxf with its options failed: " + refused);
+                    }
+                    finally
+                    {
+                        // The filter may hold the file for as long as anyone holds the filter.
+                        if (filter != null && Marshal.IsComObject(filter)) Marshal.FinalReleaseComObject(filter);
+                    }
+                });
 
                 if (refused != null || ExportTools.Written(path) == before)
                 {

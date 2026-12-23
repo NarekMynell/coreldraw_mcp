@@ -21,9 +21,12 @@ It adds what the add-on can't do from inside:
 - **Dialogs never hold a call for good.** In a CorelDRAW nobody sees they are closed as Cancel would and the answer says
   so; in a person's own, the answer says what the dialog asks. One nobody sees that answers nothing at all is ended at
   the time limit.
-- **What an answer says was done was done.** A save that CorelDRAW refused only in a window is a failure here, a document
-  with changes is closed only when the call says whether to keep them, and an export is whole or isn't there: CorelDRAW
-  writes it in a hidden folder beside its place, so half a DXF never stands where yesterday's whole one was.
+- **What an answer says was done was done.** That a save was refused or broke off (a full disk) CorelDRAW says only in a
+  window; here it is a failure, for the file itself is asked whether it ends as a whole one does. A document with changes
+  is closed only when the call says whether to keep them. To look at a drawing, or export it, is no change to save.
+- **An export is whole or isn't there.** CorelDRAW writes it in a hidden folder beside its place, and all its files go
+  there or none: half a DXF never stands where yesterday's whole one was. DXF, PDF, SVG, PNG and JPEG say by their end
+  whether they are whole; in another format one is not kept when a window came up meanwhile.
 - Pictures of a page (`preview`, `export_png`) show the page, and not only what lies on it.
 - Numbers are in millimetres in every document. CorelDRAW itself gives scripts inches.
 
@@ -57,7 +60,7 @@ Environment variables; a switch is off at `0`, `false`, `no` or `off`.
 |---|---|---|
 | `CORELDRAW_MCP_ALLOWED_ROOTS` | anywhere | Folders, `\|` between them, that file arguments must lie in. A list that can't be read holds the server back. `run_code` isn't held to it |
 | `CORELDRAW_MCP_READ_ONLY` | none | Folders, written the same way, whose files the tools open and never write over: what a client sent. `run_code` isn't held to it either |
-| `CORELDRAW_MCP_FOLDER` | none | The folder of the work. A file that was there already outside it is opened and never written over; new ones may be made there, and written again. Nor is `run_code` held to it |
+| `CORELDRAW_MCP_FOLDER` | none | The folder of the work. A file that was there already outside it is opened and never written over; new ones may be made there and written again, in a later session too, for as long as nobody else has changed them (`%LOCALAPPDATA%\CorelMcp\written` lists them). Nor is `run_code` held to it |
 | `CORELDRAW_MCP_DISABLED_TOOLS` | none | Tools the client neither sees nor may call, `,` between them |
 | `CORELDRAW_MCP_CODE` | on | Whether `run_code` is there. Off, together with the folders, is for work given by somebody else |
 | `CORELDRAW_MCP_TIMEOUT` | 900 | The longest one call may take, in seconds; a CorelDRAW nobody sees is ended then |
@@ -76,7 +79,7 @@ With `CORELDRAW_MCP_KEEPER` on, four more tools, not meant for a model:
 | Tool | What it does |
 |---|---|
 | `start_coreldraw` | Attaches to the CorelDRAW on this desktop, or starts one; answers with its process |
-| `save_documents` `{folder}` | Saves every changed document into the folder: into its own `.cdr` when that is there, any other as a new one. So a file from elsewhere or from a read-only folder stays as it was, and the changes of one that can't be written aren't lost (`copies`: which file, and where its changes are). `{saved, copies, failed}` |
+| `save_documents` `{folder}` | Saves every changed document into the folder: into its own `.cdr` when that is there, any other as a new one. So a file from elsewhere or from a read-only folder stays as it was, and the changes of one that can't be written aren't lost. `{saved, new: [{of, file}], failed}`: `new` names each new file and the one it came from, if any |
 | `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi. The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
 | `end_coreldraw` | Closes its documents and ends it; what isn't saved by then is lost (`{lost}`). Ended and not quit, it never writes its settings over those of the CorelDRAW a person works in |
 
@@ -103,11 +106,13 @@ of the compiler is one change in three places: `build.ps1` (its version and hash
 On CorelDRAW 2024 (25.2.1): the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW started with
 `--background` has all its windows on the hidden desktop, and that one which stops at its sign-in is ended and told of in
 11 s. `list_fonts` agrees with the letter tables in the font files themselves (425 fonts, 19 of them with every Armenian
-letter, in 0.3 s with the server's start).
+letter, in 0.3 s with the server's start). How a whole file ends was read off real ones: the 185 drawings and templates
+that come with CorelDRAW, and 939 SVG files it had exported (6 of them in UTF-16).
 
 Not tried live yet, for the CorelDRAW at hand was not signed in: drawing, pictures, exports (the DXF's options among
 them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own. To look at first: what CorelDRAW
 asks after one was ended with work open. Its automatic backups stand in one list for the user, whichever CorelDRAW made
 them (`FileRecovery` in the registry), and the next to start asks about them: a hidden one could stop at that question,
-or answer it for the person whose backup it is. Then what a document says of its changes (`Dirty`): once saved, once a file
-of an older version was opened, once its unit or PDF settings were set.
+or answer it for the person whose backup it is. Then what a document says of its changes (`Dirty`): once saved, once a
+file of an older version was opened, once its unit or PDF settings were set. Then whether a good export in a format
+without an end (PLT, EPS, AI) brings up a window: it would be taken for a broken one.

@@ -57,8 +57,8 @@ namespace CorelMcp.Config
         /// </summary>
         public string WorkFolder { get; set; }
 
-        /// <summary>What the tools have written since, wherever it is: that may be written again. Not persisted.</summary>
-        internal HashSet<string> Written { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>What the tools have written outside it, which may be written again. Not persisted here.</summary>
+        internal WrittenFiles Written { get; set; } = new WrittenFiles();
 
         /// <summary>
         /// Comma-separated names of tools that are hidden from tools/list and rejected by

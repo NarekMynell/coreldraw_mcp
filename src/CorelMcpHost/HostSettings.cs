@@ -3,6 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using CorelMcp.Config;
 
 namespace CorelMcp.Host
@@ -96,6 +98,17 @@ namespace CorelMcp.Host
             }
         }
 
+        /// <summary>Where the list of what a work's sessions wrote outside its folder is: a file for each folder.</summary>
+        internal static string WrittenOf(string folder)
+        {
+            folder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant();
+            using (var hash = SHA256.Create())
+            {
+                var of = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(folder)), 0, 12).Replace("-", "");
+                return Path.Combine(LocalFolder("written"), of + ".txt");
+            }
+        }
+
         private static string LocalFolder(string name)
         {
             return Path.Combine(
@@ -117,6 +130,7 @@ namespace CorelMcp.Host
                 AllowedRootList = AllowedRoots,
                 ReadOnlyRoots = ReadOnly,
                 WorkFolder = Folder,
+                Written = new WrittenFiles(Folder == null ? null : WrittenOf(Folder)),
                 DisabledTools = DisabledTools,
                 CheckForUpdates = false,
                 AutoStart = false

@@ -57,25 +57,24 @@ namespace CorelMcp.Host
 
         public static JsonObject Write(corel.Application app, string document, string path)
         {
-            var doc = document == null
-                ? app.ActiveDocument
-                : DocumentTools.Find(app, document) ?? app.OpenDocument(document, 0);
+            var doc = document == null ? app.ActiveDocument : DocumentTools.Open(app, document);
             if (doc == null) throw new InvalidOperationException("No document is open.");
             WorkingUnit.Apply(doc);
             var folder = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
-            var dirty = doc.Dirty;
-            var before = Set(doc.PDFSettings, Settings);
-            try
+            WholeExport.Make(path, "pdf", () => ExportTools.WithDocumentPreserved(doc, () =>
             {
-                ExportTools.PublishAll(doc, path);
-            }
-            finally
-            {
-                before.Reverse();
-                Set(doc.PDFSettings, before);
-                if (!dirty) doc.Dirty = false;
-            }
+                var before = Set(doc.PDFSettings, Settings);
+                try
+                {
+                    ExportTools.PublishAll(doc, path);
+                }
+                finally
+                {
+                    before.Reverse();
+                    Set(doc.PDFSettings, before);
+                }
+            }));
             var pages = new JsonArray();
             for (var i = 1; i <= doc.Pages.Count; i++)
             {
