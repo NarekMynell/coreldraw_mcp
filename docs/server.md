@@ -13,6 +13,7 @@ It adds what the add-on can't do from inside:
   constants, and the options of the export filters.
 - **`list_fonts`**: the installed fonts that have every letter of a text. CorelDRAW says nothing when a font lacks
   Armenian or Cyrillic letters and sets others in their place; `create_text` and `create_paragraph_text` tell of it here.
+- **`undo`**: the last step, or several, taken back. One `run_code` or one `batch` is one step.
 - **`export_dxf` for a cutting table**: in millimetres (or `unit`), for AutoCAD 2000 (or `version`), text as curves (or
   not). When CorelDRAW does not take these options the file is written all the same, and the answer says so.
 - **A CorelDRAW of its own** (`--background`): on a Windows desktop no screen shows. It never takes the focus, and it is

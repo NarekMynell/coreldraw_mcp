@@ -92,7 +92,7 @@ namespace CorelMcp.Host
             text += ex is ScriptStopped ? ex.Message : ex.GetType().Name + ": " + ex.Message;
             var com = ex as COMException;
             if (com != null) text += " (0x" + com.ErrorCode.ToString("X8") + ")";
-            text += "\nWhat ran before it stays in the document, as one undo step.";
+            text += "\nWhat ran before it stays in the document, as one step (undo).";
             if (scope.Printed.Length > 0) text += "\nPrinted until then:\n" + scope.Printed;
             return text;
         }

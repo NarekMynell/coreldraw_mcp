@@ -16,6 +16,9 @@ namespace CorelMcp.Tools
         /// <summary>The tool's <c>_meta</c>, for clients that read one; null leaves it out.</summary>
         public JsonObject Meta;
 
+        /// <summary>Why the tool cannot run inside <c>batch</c>; null when it can.</summary>
+        public string NotInBatch;
+
         public JsonObject ToJson()
         {
             var json = new JsonObject

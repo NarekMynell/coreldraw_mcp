@@ -18,6 +18,9 @@ namespace CorelMcp.Tools
         private const int UsualSeconds = 120;
         private const int MostSeconds = 900;
 
+        /// <summary>The most steps one call takes back.</summary>
+        private const int MostUndone = 50;
+
         public static void Register(ToolRegistry registry)
         {
             if (HostContext.Settings.Code)
@@ -50,6 +53,30 @@ namespace CorelMcp.Tools
                 args => ApiIndex.Installed.Value.Search(ToolArgs.String(args, "query")));
 
             Fonts.Register(registry);
+
+            registry.Define(
+                "undo",
+                "Take back the last step, as Ctrl+Z does. One run_code or one batch is one step; another tool may be " +
+                "several, so look with preview.",
+                Schema.Object(new JsonObject())
+                      .WithOptional(("steps", Schema.Integer("How many. Default 1, at most " + MostUndone + "."))),
+                args =>
+                {
+                    var steps = ToolArgs.Int(args, "steps", 1);
+                    if (steps < 1 || steps > MostUndone)
+                        throw new ToolArgumentException("'steps' must be between 1 and " + MostUndone + ".");
+                    return CorelBridge.Run<JsonValue>(() =>
+                    {
+                        var doc = DocumentTools.RequireActiveDocument();
+                        doc.Undo(steps);
+                        return new JsonObject
+                        {
+                            ["steps"] = steps, ["shapesOnPage"] = doc.ActivePage.Shapes.Count
+                        };
+                    });
+                });
+            registry.TryGet("undo", out var undo);
+            undo.NotInBatch = "a batch is a step of its own, still open";
 
             registry.Define(
                 "server_status",

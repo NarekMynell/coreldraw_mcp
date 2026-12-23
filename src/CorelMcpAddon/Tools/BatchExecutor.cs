@@ -118,6 +118,10 @@ namespace CorelMcp.Tools
                     throw new ToolArgumentException(
                         "Operation " + position + ": tool '" + name +
                         "' is disabled in the CorelDRAW MCP tool list.");
+                if (descriptor.NotInBatch != null)
+                    throw new ToolArgumentException(
+                        "Operation " + position + ": '" + name + "' cannot run inside 'batch': " +
+                        descriptor.NotInBatch + ".");
 
                 var argumentsToken = item["arguments"];
                 JsonObject arguments;

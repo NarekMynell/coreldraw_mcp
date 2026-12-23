@@ -17,8 +17,8 @@
 #>
 [CmdletBinding()]
 param(
-    # Where the server goes. What lies there is replaced.
-    [string] $Output = (Join-Path $PSScriptRoot 'dist\coreldraw-mcp'),
+    # Where the server goes (dist\coreldraw-mcp beside this script when left out). What lies there is replaced.
+    [string] $Output = '',
     # CorelDRAW's major version (25 = 2024, 26 = 2025, 27 = 2026); the newest installed when left out.
     [int] $CorelVersion = 0,
     # Where compilers are kept between builds.
@@ -39,6 +39,8 @@ trap {
 $toolset = '5.13.0'
 $toolsetHash = '972D6829F790377DE74906976FCCB1B4BC360C14EA450C0EFF8C72D4E0398A6C'
 
+# Here and not as the parameter's default: Windows PowerShell has no $PSScriptRoot there yet when run with -File.
+if (-not $Output) { $Output = Join-Path $PSScriptRoot 'dist\coreldraw-mcp' }
 $host_ = Join-Path $PSScriptRoot 'src\CorelMcpHost'
 [xml] $project = Get-Content (Join-Path $host_ 'CorelMcpHost.csproj') -Raw
 
