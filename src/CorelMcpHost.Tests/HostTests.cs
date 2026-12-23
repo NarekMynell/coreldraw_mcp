@@ -36,11 +36,12 @@ namespace CorelMcpHost.Tests
         {
             var settings = Settings(("CORELDRAW_MCP_BACKGROUND", "1"), ("CORELDRAW_MCP_CODE", "off"),
                 ("CORELDRAW_MCP_ALLOWED_ROOTS", @"C:\a, b;c | C:\d"), ("CORELDRAW_MCP_TIMEOUT", "30"),
-                ("CORELDRAW_MCP_UNSAVED", @"C:\work"));
+                ("CORELDRAW_MCP_UNSAVED", @"C:\work"), ("CORELDRAW_MCP_READ_ONLY", @"C:\d\sent"));
             Assert.True(settings.Background);
             Assert.False(settings.Owner);
             Assert.False(settings.Code);
             Assert.Equal(new[] { @"C:\a, b;c", @"C:\d" }, settings.ToEngine().AllowedRootNames());
+            Assert.Equal(new[] { @"C:\d\sent" }, settings.ToEngine().ReadOnlyRoots);
             Assert.Equal(@"C:\work", settings.Unsaved);
             Assert.Equal(30, settings.Timeout.TotalSeconds);
         }
@@ -55,8 +56,11 @@ namespace CorelMcpHost.Tests
         [InlineData("C:\\work\u0001")]
         public void Folders_that_cannot_be_read_hold_the_server_back(string given)
         {
-            var refused = Assert.Throws<ArgumentException>(() => Settings(("CORELDRAW_MCP_ALLOWED_ROOTS", given)));
-            Assert.Contains("CORELDRAW_MCP_ALLOWED_ROOTS", refused.Message);
+            foreach (var variable in new[] { "CORELDRAW_MCP_ALLOWED_ROOTS", "CORELDRAW_MCP_READ_ONLY" })
+            {
+                var refused = Assert.Throws<ArgumentException>(() => Settings((variable, given)));
+                Assert.Contains(variable, refused.Message);
+            }
         }
 
         [Fact]

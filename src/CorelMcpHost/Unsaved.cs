@@ -10,8 +10,8 @@ namespace CorelMcp.Host
 {
     /// <summary>
     /// What was drawn and not saved yet, put into files of the given folder. A document that has its own there goes into
-    /// it. Any other becomes a new one: one never saved, one opened from another format (a client's DXF) or from another
-    /// folder, whose file stays as it came, and one whose own file can't be written.
+    /// it. Any other becomes a new one: one never saved, one opened from another format (a client's DXF), from another
+    /// folder or from a read-only one, whose file stays as it came, and one whose own file can't be written.
     /// </summary>
     internal static class Unsaved
     {
@@ -31,7 +31,7 @@ namespace CorelMcp.Host
                 try
                 {
                     var own = DocumentTools.HasItsFile(doc) ? doc.FullFileName : null;
-                    if (own != null && PathPolicy.IsInside(Path.GetFullPath(own), folder) && IntoItsFile(doc))
+                    if (own != null && MayChange(own, folder) && IntoItsFile(doc))
                     {
                         saved.Add(own);
                         continue;
@@ -61,7 +61,12 @@ namespace CorelMcp.Host
             };
         }
 
-        /// <summary>Whether a document went into its own file: not into a read-only one, or one another program holds.</summary>
+        private static bool MayChange(string file, string folder)
+        {
+            return PathPolicy.IsInside(Path.GetFullPath(file), folder) && !PathPolicy.IsReadOnly(file);
+        }
+
+        /// <summary>Whether a document went into its own file: not into a locked one, or one another program holds.</summary>
         private static bool IntoItsFile(corel.Document doc)
         {
             try

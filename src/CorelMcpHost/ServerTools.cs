@@ -167,6 +167,7 @@ namespace CorelMcp.Tools
                 ["background"] = settings.Background,
                 ["code"] = settings.Code,
                 ["allowedRoots"] = Strings(settings.AllowedRoots),
+                ["readOnly"] = Strings(settings.ReadOnly),
                 ["tools"] = registry.List().Count,
                 ["log"] = Log.CurrentPath
             };

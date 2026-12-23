@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using CorelMcp.Config;
 using CorelMcp.Host;
 using CorelMcp.Json;
 using CorelMcp.Tools;
@@ -23,6 +24,7 @@ namespace CorelMcpHost.Tests
 
         public void Dispose()
         {
+            AddonConfig.Current = null;
             if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
         }
 
@@ -47,11 +49,14 @@ namespace CorelMcpHost.Tests
             Assert.DoesNotContain(_fake.Calls, call => call.StartsWith("kept.Save"));
         }
 
-        [Fact]
-        public void A_file_of_another_folder_stays_as_it_was_and_its_changes_become_a_copy()
+        [Theory]
+        [InlineData(" of a client")] // another folder
+        [InlineData(@"\.opus\inputs")] // a read-only one of this folder
+        public void A_file_of_somebody_elses_stays_as_it_was_and_its_changes_become_a_copy(string sent)
         {
             Directory.CreateDirectory(_folder);
-            _fake.Open.Add(_fake.Changed("logo", _folder + " of a client", "logo.cdr"));
+            _fake.Open.Add(_fake.Changed("logo", _folder + sent, "logo.cdr"));
+            AddonConfig.Current = new AddonConfig { ReadOnlyRoots = new[] { Path.Combine(_folder, ".opus") } };
 
             var said = Unsaved.Save(_fake.App, _folder);
 
@@ -59,7 +64,7 @@ namespace CorelMcpHost.Tests
             Assert.DoesNotContain("logo.Save()", _fake.Calls);
             Assert.True(File.Exists(copy));
             Assert.Equal(new[] { copy }, Texts(said["saved"]));
-            Assert.Equal(Path.Combine(_folder + " of a client", "logo.cdr"), said["copies"][0]["of"].AsString());
+            Assert.Equal(_folder + sent + @"\logo.cdr", said["copies"][0]["of"].AsString());
             Assert.Equal(copy, said["copies"][0]["file"].AsString());
         }
 

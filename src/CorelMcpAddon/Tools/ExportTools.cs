@@ -55,7 +55,7 @@ namespace CorelMcp.Tools
                       .WithTarget(("range", Schema.Str("'page' (default), 'all' or 'selection'."))),
                 args =>
                 {
-                    var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
+                    var path = PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path");
                     return CorelBridge.Run<JsonValue>(() => PublishPdf(args, path));
                 });
 
@@ -80,7 +80,7 @@ namespace CorelMcp.Tools
                           ("compression", Schema.Str("none, zip (default) or lzw."))),
                 args =>
                 {
-                    var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
+                    var path = PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path");
                     var format = ToolArgs.String(args, "format").Trim().TrimStart('.').ToLowerInvariant();
                     (corel.cdrFilter filter, bool raster) entry;
                     if (!Formats.TryGetValue(format, out entry))
@@ -120,7 +120,7 @@ namespace CorelMcp.Tools
                           ("compression", Schema.Str("none, zip (default) or lzw."))),
                 args =>
                 {
-                    var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
+                    var path = PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path");
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var doc = DocumentTools.RequireActiveDocument();
@@ -146,7 +146,7 @@ namespace CorelMcp.Tools
 
         private static JsonValue VectorShortcut(JsonObject args, string format, corel.cdrFilter filter)
         {
-            var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
+            var path = PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path");
             return CorelBridge.Run<JsonValue>(() =>
             {
                 var doc = DocumentTools.RequireActiveDocument();

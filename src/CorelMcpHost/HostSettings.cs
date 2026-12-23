@@ -10,10 +10,11 @@ namespace CorelMcp.Host
     {
         public const string BackgroundVariable = "CORELDRAW_MCP_BACKGROUND";
         public const string OwnerVariable = "CORELDRAW_MCP_OWNER";
-        private const string RootsVariable = "CORELDRAW_MCP_ALLOWED_ROOTS";
-
         /// <summary>Folders file arguments must lie in; none lets them lie anywhere.</summary>
         public string[] AllowedRoots = new string[0];
+
+        /// <summary>Folders whose files the tools read and never write (what a client sent).</summary>
+        public string[] ReadOnly = new string[0];
 
         /// <summary>Tools the client neither sees nor may call.</summary>
         public string DisabledTools = "";
@@ -44,7 +45,8 @@ namespace CorelMcp.Host
         internal static HostSettings From(Func<string, string> read)
         {
             var settings = new HostSettings();
-            settings.AllowedRoots = Folders(read(RootsVariable));
+            settings.AllowedRoots = Folders(read, "CORELDRAW_MCP_ALLOWED_ROOTS");
+            settings.ReadOnly = Folders(read, "CORELDRAW_MCP_READ_ONLY");
             settings.DisabledTools = read("CORELDRAW_MCP_DISABLED_TOOLS") ?? "";
             settings.Background = Switch(read(BackgroundVariable), false);
             settings.Owner = settings.Background && Switch(read(OwnerVariable), false);
@@ -62,14 +64,15 @@ namespace CorelMcp.Host
         /// The folders of a list, '|' between them: the one of the usual separators that no path can hold. A list that
         /// can't be read holds the server back, for without one every file on the PC is within reach.
         /// </summary>
-        private static string[] Folders(string value)
+        private static string[] Folders(Func<string, string> read, string variable)
         {
+            var value = read(variable);
             if (string.IsNullOrEmpty(value)) return new string[0];
             var folders = value.Split('|').Select(one => one.Trim()).Where(one => one.Length > 0).ToArray();
-            if (folders.Length == 0) throw new ArgumentException(RootsVariable + " names no folder.");
+            if (folders.Length == 0) throw new ArgumentException(variable + " names no folder.");
             foreach (var folder in folders)
                 if (!IsWhole(folder))
-                    throw new ArgumentException(RootsVariable + ": '" + folder + "' is not the full path of a folder.");
+                    throw new ArgumentException(variable + ": '" + folder + "' is not the full path of a folder.");
             return folders;
         }
 
@@ -102,6 +105,7 @@ namespace CorelMcp.Host
             return new AddonConfig
             {
                 AllowedRootList = AllowedRoots,
+                ReadOnlyRoots = ReadOnly,
                 DisabledTools = DisabledTools,
                 CheckForUpdates = false,
                 AutoStart = false

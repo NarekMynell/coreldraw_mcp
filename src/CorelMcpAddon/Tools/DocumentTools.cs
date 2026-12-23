@@ -71,7 +71,7 @@ namespace CorelMcp.Tools
                 Schema.Required(("path", Schema.Str("Destination file path, e.g. C:\\out\\drawing.cdr"))),
                 args =>
                 {
-                    var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
+                    var path = PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path");
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var doc = RequireActiveDocument();
@@ -174,6 +174,10 @@ namespace CorelMcp.Tools
             if (!HasItsFile(doc))
                 throw new InvalidOperationException(
                     "'" + doc.Name + "' has no .cdr file of its own yet. Use save_document_as with a path.");
+            if (PathPolicy.IsReadOnly(doc.FullFileName))
+                throw new InvalidOperationException(
+                    "'" + doc.Name + "' is in a directory whose files stay as they are. Use save_document_as with a " +
+                    "path in another one.");
             doc.Save();
         }
 

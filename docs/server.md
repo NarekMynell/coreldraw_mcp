@@ -51,6 +51,7 @@ Environment variables; a switch is off at `0`, `false`, `no` or `off`.
 | Variable | Default | What it does |
 |---|---|---|
 | `CORELDRAW_MCP_ALLOWED_ROOTS` | anywhere | Folders, `\|` between them, that file arguments must lie in. A list that can't be read holds the server back. `run_code` isn't held to it |
+| `CORELDRAW_MCP_READ_ONLY` | none | Folders, written the same way, whose files the tools open and never write over: what a client sent. `run_code` isn't held to it either |
 | `CORELDRAW_MCP_DISABLED_TOOLS` | none | Tools the client neither sees nor may call, `,` between them |
 | `CORELDRAW_MCP_CODE` | on | Whether `run_code` is there. Off, together with the folders, is for work given by somebody else |
 | `CORELDRAW_MCP_TIMEOUT` | 900 | The longest one call may take, in seconds; a CorelDRAW nobody sees is ended then |
@@ -69,7 +70,7 @@ With `CORELDRAW_MCP_KEEPER` on, four more tools, not meant for a model:
 | Tool | What it does |
 |---|---|
 | `start_coreldraw` | Attaches to the CorelDRAW on this desktop, or starts one; answers with its process |
-| `save_documents` `{folder}` | Saves every changed document into the folder: into its own `.cdr` when that is there, any other as a new one. So a file from elsewhere stays as it was, and one that can't be written loses nothing (`copies`: which file, and where its changes are). `{saved, copies, failed}` |
+| `save_documents` `{folder}` | Saves every changed document into the folder: into its own `.cdr` when that is there, any other as a new one. So a file from elsewhere or from a read-only folder stays as it was, and the changes of one that can't be written aren't lost (`copies`: which file, and where its changes are). `{saved, copies, failed}` |
 | `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi. The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
 | `end_coreldraw` | Closes its documents and ends it; what isn't saved by then is lost (`{lost}`). Ended and not quit, it never writes its settings over those of the CorelDRAW a person works in |
 

@@ -48,6 +48,9 @@ namespace CorelMcp.Config
         /// </summary>
         public string[] AllowedRootList { get; set; }
 
+        /// <summary>Directories whose files the tools read and never write; a host may name some. Not persisted.</summary>
+        public string[] ReadOnlyRoots { get; set; } = new string[0];
+
         /// <summary>
         /// Comma-separated names of tools that are hidden from tools/list and rejected by
         /// tools/call. Edited from the tool list in the docker panel.

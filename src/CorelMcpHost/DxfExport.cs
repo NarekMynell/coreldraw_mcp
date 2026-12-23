@@ -47,7 +47,7 @@ namespace CorelMcp.Host
 
         private static JsonValue Export(JsonObject args)
         {
-            var path = Path.GetFullPath(PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path"));
+            var path = Path.GetFullPath(PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path"));
             var unit = Pick(args, "unit", "mm", Units);
             var version = Pick(args, "version", "2000", Versions);
             var curves = ToolArgs.Bool(args, "textAsCurves", true);

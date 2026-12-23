@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using CorelMcp.Tools;
 
 namespace CorelMcp.Config
@@ -55,6 +56,26 @@ namespace CorelMcp.Config
             throw new ToolArgumentException(
                 "'" + name + "' is outside AllowedRoots: '" + full + "'. Allowed roots: " +
                 string.Join(", ", roots) + ".");
+        }
+
+        /// <summary>The same for a file about to be written, which a read-only directory refuses.</summary>
+        public static string EnsureWritable(string path, string argumentName)
+        {
+            var full = EnsureAllowed(path, argumentName);
+            if (IsReadOnly(full))
+                throw new ToolArgumentException(
+                    "'" + argumentName + "' is in a directory whose files stay as they are: '" + full +
+                    "'. Write to another one.");
+            return full;
+        }
+
+        /// <summary>Whether a file lies in one of <see cref="AddonConfig.ReadOnlyRoots"/>.</summary>
+        public static bool IsReadOnly(string path)
+        {
+            var roots = AddonConfig.Current?.ReadOnlyRoots;
+            if (roots == null || roots.Length == 0 || string.IsNullOrEmpty(path)) return false;
+            var full = Path.GetFullPath(path);
+            return roots.Any(root => IsInside(full, Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar)));
         }
 
         /// <summary>
