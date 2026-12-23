@@ -60,7 +60,7 @@ namespace CorelMcp.Tools
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
                     var doc = RequireActiveDocument();
-                    doc.Save();
+                    SaveInPlace(doc);
                     Log.Info("Saved document '" + doc.Name + "'.");
                     return new JsonObject { ["saved"] = true, ["fileName"] = doc.FileName };
                 }));
@@ -92,7 +92,7 @@ namespace CorelMcp.Tools
                     {
                         var doc = RequireActiveDocument();
                         var name = doc.Name;
-                        if (save) doc.Save();
+                        if (save) SaveInPlace(doc);
                         doc.Close();
                         Log.Info("Closed document '" + name + "'.");
                         return new JsonObject { ["closed"] = true, ["name"] = name };
@@ -156,6 +156,25 @@ namespace CorelMcp.Tools
                     for (int i = 1; i <= count; i++) array.Add(CorelJson.PageToJson(doc.Pages[i]));
                     return new JsonObject { ["count"] = count, ["pages"] = array };
                 }));
+        }
+
+        /// <summary>
+        /// Whether saving writes CorelDRAW's own format over the file the document has: not one never saved, nor one
+        /// opened from another format (a client's DXF).
+        /// </summary>
+        internal static bool HasItsFile(corel.Document doc)
+        {
+            return !string.IsNullOrEmpty(doc.FilePath) &&
+                   string.Equals(System.IO.Path.GetExtension(doc.FullFileName), ".cdr", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Save into the document's own file. Without one CorelDRAW would open a window and ask.</summary>
+        private static void SaveInPlace(corel.Document doc)
+        {
+            if (!HasItsFile(doc))
+                throw new InvalidOperationException(
+                    "'" + doc.Name + "' has no .cdr file of its own yet. Use save_document_as with a path.");
+            doc.Save();
         }
 
         internal static corel.Document RequireActiveDocument()

@@ -327,7 +327,7 @@ namespace CorelMcp.Host
                 if (doc.Dirty)
                 {
                     var file = doc.FullFileName;
-                    if (save && Unsaved.HasItsFile(doc))
+                    if (save && DocumentTools.HasItsFile(doc))
                     {
                         doc.Save();
                         saved.Add(file);

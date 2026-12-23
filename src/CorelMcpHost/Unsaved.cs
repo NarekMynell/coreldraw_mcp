@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using CorelMcp.Json;
+using CorelMcp.Tools;
 using corel = Corel.Interop.VGCore;
 
 namespace CorelMcp.Host
@@ -26,7 +27,7 @@ namespace CorelMcp.Host
                 if (!doc.Dirty) continue;
                 try
                 {
-                    if (HasItsFile(doc)) doc.Save();
+                    if (DocumentTools.HasItsFile(doc)) doc.Save();
                     else
                     {
                         Directory.CreateDirectory(folder);
@@ -47,13 +48,6 @@ namespace CorelMcp.Host
         public static JsonObject Nothing()
         {
             return new JsonObject { ["saved"] = new JsonArray(), ["failed"] = new JsonArray() };
-        }
-
-        /// <summary>Whether saving writes CorelDRAW's own format over the file it was opened from.</summary>
-        public static bool HasItsFile(corel.Document doc)
-        {
-            return !string.IsNullOrEmpty(doc.FilePath) &&
-                   string.Equals(Path.GetExtension(doc.FullFileName), Extension, StringComparison.OrdinalIgnoreCase);
         }
 
         internal static string FreePath(string folder, string name)
