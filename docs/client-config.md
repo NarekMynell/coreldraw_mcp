@@ -158,7 +158,7 @@ Invoke-RestMethod $url -Method Post -ContentType 'application/json' -Body '{"jso
 - **text** — `create_text`, `create_paragraph_text`, `get_text`, `replace_text`,
   `convert_text_to_curves`, `convert_text_type`, `fit_text_to_path`, `place_text_inside`.
   `get_text`, `replace_text` and the untargeted `convert_text_to_curves` cover **every page** of
-  the document, not just the active one.
+  the document, not just the active one, and the text inside groups and PowerClips.
 - **colour & fill** — `set_fill_color`, `set_fill_gradient`, `set_fill_pattern`,
   `set_fill_texture`, `set_fill_postscript`, `set_fill_none`,
   `set_outline_color`, `set_outline_width`, `set_outline_none`,

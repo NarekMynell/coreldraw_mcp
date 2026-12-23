@@ -72,7 +72,7 @@ the four Artistic Media variants), so counting lines and counting buttons are di
 - `[x]` **Artistic / Paragraph text** (Фигурный / простой текст) — `create_text` /
   `create_paragraph_text` / `get_text` / `replace_text` / `convert_text_type` (`get_text`,
   `replace_text` and `convert_text_to_curves` without a shape target cover every page of the
-  document)
+  document, and the text inside groups and PowerClips)
 - `[x]` **Text to curves** (Текст в кривые) — `convert_text_to_curves`
 - `[~]` **Table** (Таблица) — no programmatic interface
 - `[x]` **Text on a path / inside a shape** (Текст по кривой / по фигуре) — `fit_text_to_path` /

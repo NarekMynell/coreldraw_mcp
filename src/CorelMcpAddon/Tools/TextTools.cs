@@ -54,9 +54,8 @@ namespace CorelMcp.Tools
                 {
                     var doc = DocumentTools.RequireActiveDocument();
                     var array = new JsonArray();
-                    foreach (var shape in EnumerateDocumentShapes(doc))
+                    foreach (var shape in EnumerateDocumentTexts(doc))
                     {
-                        if (shape.Type != corel.cdrShapeType.cdrTextShape) continue;
                         var text = CorelJson.Safe(() => shape.Text?.Story?.Text);
                         array.Add(new JsonObject
                         {
@@ -212,9 +211,8 @@ namespace CorelMcp.Tools
                         var doc = DocumentTools.RequireActiveDocument();
                         int changedShapes = 0;
                         int changedOccurrences = 0;
-                        foreach (var shape in EnumerateDocumentShapes(doc))
+                        foreach (var shape in EnumerateDocumentTexts(doc))
                         {
-                            if (shape.Type != corel.cdrShapeType.cdrTextShape) continue;
                             var story = CorelJson.Safe(() => shape.Text?.Story);
                             if (story == null) continue;
                             var current = CorelJson.Safe(() => story.Text);
@@ -263,9 +261,8 @@ namespace CorelMcp.Tools
                         else
                         {
                             var doc = DocumentTools.RequireActiveDocument();
-                            foreach (var shape in EnumerateDocumentShapes(doc))
+                            foreach (var shape in EnumerateDocumentTexts(doc))
                             {
-                                if (shape.Type != corel.cdrShapeType.cdrTextShape) continue;
                                 shape.ConvertToCurves();
                                 converted++;
                             }
@@ -323,6 +320,30 @@ namespace CorelMcp.Tools
                 list.AddRange(EnumerateShapes(current.Shapes));
             }
             return list;
+        }
+
+        /// <summary>
+        /// Every text object of the document, on every page, also inside groups and PowerClips: a page's Shapes holds
+        /// only what lies on the page itself.
+        /// </summary>
+        internal static System.Collections.Generic.List<corel.Shape> EnumerateDocumentTexts(corel.Document document)
+        {
+            var texts = new System.Collections.Generic.List<corel.Shape>();
+            AddTexts(EnumerateDocumentShapes(document), texts);
+            return texts;
+        }
+
+        private static void AddTexts(System.Collections.Generic.List<corel.Shape> shapes,
+            System.Collections.Generic.List<corel.Shape> texts)
+        {
+            foreach (var shape in shapes)
+            {
+                var type = shape.Type;
+                if (type == corel.cdrShapeType.cdrTextShape) texts.Add(shape);
+                else if (type == corel.cdrShapeType.cdrGroupShape) AddTexts(EnumerateShapes(shape.Shapes), texts);
+                var inside = CorelJson.Safe(() => shape.PowerClip?.Shapes);
+                if (inside != null) AddTexts(EnumerateShapes(inside), texts);
+            }
         }
 
         private static int CountOccurrences(string haystack, string needle)
