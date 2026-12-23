@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using CorelMcp;
 using CorelMcp.Config;
@@ -27,6 +28,7 @@ namespace CorelMcpHost.Tests
             Assert.False(settings.Keeper);
             Assert.True(settings.Code);
             Assert.Empty(settings.AllowedRoots);
+            Assert.Null(settings.ToEngine().WorkFolder);
             Assert.EndsWith(@"\CorelMcp\unsaved", settings.Unsaved);
             Assert.False(settings.ToEngine().CheckForUpdates);
         }
@@ -36,17 +38,20 @@ namespace CorelMcpHost.Tests
         {
             var settings = Settings(("CORELDRAW_MCP_BACKGROUND", "1"), ("CORELDRAW_MCP_CODE", "off"),
                 ("CORELDRAW_MCP_ALLOWED_ROOTS", @"C:\a, b;c | C:\d"), ("CORELDRAW_MCP_TIMEOUT", "30"),
-                ("CORELDRAW_MCP_UNSAVED", @"C:\work"), ("CORELDRAW_MCP_READ_ONLY", @"C:\d\sent"));
+                ("CORELDRAW_MCP_UNSAVED", @"C:\work"), ("CORELDRAW_MCP_READ_ONLY", @"C:\d\sent"),
+                ("CORELDRAW_MCP_FOLDER", @" C:\d\sign, 2 "));
             Assert.True(settings.Background);
             Assert.False(settings.Owner);
             Assert.False(settings.Code);
             Assert.Equal(new[] { @"C:\a, b;c", @"C:\d" }, settings.ToEngine().AllowedRootNames());
             Assert.Equal(new[] { @"C:\d\sent" }, settings.ToEngine().ReadOnlyRoots);
+            Assert.Equal(@"C:\d\sign, 2", settings.ToEngine().WorkFolder);
             Assert.Equal(@"C:\work", settings.Unsaved);
             Assert.Equal(30, settings.Timeout.TotalSeconds);
         }
 
         [Theory]
+        [InlineData("")]
         [InlineData(" ")]
         [InlineData("|")]
         [InlineData("work")]
@@ -56,11 +61,39 @@ namespace CorelMcpHost.Tests
         [InlineData("C:\\work\u0001")]
         public void Folders_that_cannot_be_read_hold_the_server_back(string given)
         {
-            foreach (var variable in new[] { "CORELDRAW_MCP_ALLOWED_ROOTS", "CORELDRAW_MCP_READ_ONLY" })
+            foreach (var variable in new[]
+                         { "CORELDRAW_MCP_ALLOWED_ROOTS", "CORELDRAW_MCP_READ_ONLY", "CORELDRAW_MCP_FOLDER" })
             {
                 var refused = Assert.Throws<ArgumentException>(() => Settings((variable, given)));
                 Assert.Contains(variable, refused.Message);
             }
+        }
+
+        [Theory]
+        [InlineData("CORELDRAW_MCP_ALLOWED_ROOTS")]
+        [InlineData("CORELDRAW_MCP_READ_ONLY")]
+        [InlineData("coreldraw_mcp_folder")]
+        public void One_that_is_there_and_empty_holds_the_program_itself_back(string variable)
+        {
+            var start = new ProcessStartInfo(typeof(HostSettings).Assembly.Location, "call server_status")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true
+            };
+            start.EnvironmentVariables[variable] = "";
+            using (var program = Process.Start(start))
+            {
+                var said = program.StandardError.ReadToEnd();
+                Assert.True(program.WaitForExit(20000));
+                Assert.Equal(1, program.ExitCode);
+                Assert.Contains(variable.ToUpperInvariant() + " names no folder", said);
+            }
+        }
+
+        [Fact]
+        public void The_folder_of_the_work_is_one()
+        {
+            var refused = Assert.Throws<ArgumentException>(() => Settings(("CORELDRAW_MCP_FOLDER", @"C:\a|C:\b")));
+            Assert.Contains("more than one", refused.Message);
         }
 
         [Fact]

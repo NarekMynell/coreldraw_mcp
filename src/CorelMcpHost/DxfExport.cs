@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using CorelMcp.Config;
 using CorelMcp.Corel;
 using CorelMcp.Json;
@@ -57,9 +58,10 @@ namespace CorelMcp.Host
                 var range = ExportTools.ResolveRange(args, out _);
                 var before = ExportTools.Written(path);
                 string refused = null;
+                corel.ExportFilter filter = null;
                 try
                 {
-                    var filter = doc.ExportEx(path, corel.cdrFilter.cdrDXF, range, null, null);
+                    filter = doc.ExportEx(path, corel.cdrFilter.cdrDXF, range, null, null);
                     Set(filter, "Units", Number(unit.constant));
                     Set(filter, "Version", Number(version.constant));
                     Set(filter, "TextAsCurves", curves);
@@ -72,12 +74,15 @@ namespace CorelMcp.Host
                 }
                 finally
                 {
+                    // The filter may hold the file for as long as anyone holds the filter.
+                    if (filter != null && Marshal.IsComObject(filter)) Marshal.FinalReleaseComObject(filter);
                     WorkingUnit.Apply(doc);
                 }
 
-                // One that failed on its way may have left half a file.
                 if (refused != null || ExportTools.Written(path) == before)
                 {
+                    // One that failed on its way may have left half a file (never an older whole one: WholeExport).
+                    if (ExportTools.Written(path) != before) File.Delete(path);
                     var plain = (JsonObject)ExportTools.ExportVector(doc, path, "dxf", corel.cdrFilter.cdrDXF, range);
                     plain["note"] = "Written with CorelDRAW's own settings, for it did not take the unit, the version " +
                                     "and the text asked for" + (refused == null ? "" : " (" + refused + ")") +

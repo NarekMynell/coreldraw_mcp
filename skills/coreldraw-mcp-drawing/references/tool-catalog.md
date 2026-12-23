@@ -31,7 +31,7 @@ default `range:"page"` renders the whole active page.
 | `open_document` | `path` | `unit` | Open an existing .cdr file and return its info. CorelDRAW does not keep the document unit in the file when it was set programmatically — the document reopens in inches — so pass 'unit' to set it again after opening. |
 | `save_document` | — | — | Save the active document to its current file name. |
 | `save_document_as` | `path` | — | Save the active document under a new path, leaving the original file untouched. The document stays open. |
-| `close_document` | — | `save` | Close the active document, optionally saving first. |
+| `close_document` | — | `save` | Close the active document. One with changes needs 'save': true writes them into its file first, false gives them up. |
 | `list_documents` | — | — | List the documents open in CorelDRAW, with their paths, page counts and which one is active. |
 | `get_document_info` | — | — | Get info about the active document (name, path, unit, page count). |
 | `get_document_state` | — | `includeShapes`, `shapeLimit` | Get the active document in one call: unit, pages, the active page's layers (with the active one) and the active layer's shapes. Use it instead of chaining get_document_info, list_layers and list_shapes. |

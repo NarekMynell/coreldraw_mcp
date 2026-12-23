@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using CorelMcp.Json;
 using CorelMcp.Config;
 using CorelMcp.Corel;
@@ -26,6 +27,7 @@ namespace CorelMcp.Tools
                         var app = CorelBridge.Application;
                         var doc = app.CreateDocument();
                         doc.Unit = ParseUnit(unit);
+                        if (doc.Dirty) doc.Dirty = false; // nothing is drawn in it yet
                         var info = CorelJson.DocumentToJson(doc, true);
                         Log.Info("Created document '" + info["name"] + "' (" + unit + ").");
                         return info;
@@ -45,8 +47,14 @@ namespace CorelMcp.Tools
                     var unit = ToolArgs.String(args, "unit", null);
                     return CorelBridge.Run(() =>
                     {
-                        var doc = CorelBridge.Application.OpenDocument(path, 0);
+                        var app = CorelBridge.Application;
+                        var open = Find(app, path);
+                        var changed = open != null && open.Dirty;
+                        if (open != null) open.Activate();
+                        var doc = open ?? app.OpenDocument(path, 0);
                         if (!string.IsNullOrEmpty(unit)) doc.Unit = ParseUnit(unit);
+                        // Nobody has changed one that has just opened, though a file of an older version may say so.
+                        if (!changed && doc.Dirty) doc.Dirty = false;
                         var info = CorelJson.DocumentToJson(doc, true);
                         Log.Info("Opened document '" + path + "'.");
                         return info;
@@ -72,10 +80,14 @@ namespace CorelMcp.Tools
                 args =>
                 {
                     var path = PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path");
+                    if (!IsOwnFormat(path))
+                        throw new ToolArgumentException(
+                            "'path' must end in .cdr, CorelDRAW's own format; export writes the others.");
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var doc = RequireActiveDocument();
-                        doc.SaveAs(path, null);
+                        if (string.Equals(doc.FullFileName, path, StringComparison.OrdinalIgnoreCase)) SaveInPlace(doc);
+                        else SaveTo(doc, path);
                         Log.Info("Saved document as '" + path + "'.");
                         return new JsonObject { ["saved"] = true, ["fileName"] = doc.FileName };
                     });
@@ -83,17 +95,35 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "close_document",
-                "Close the active document, optionally saving first.",
-                Schema.Object(new JsonObject { ["save"] = Schema.Bool("Save before closing. Default false.") }),
+                "Close the active document. One with changes needs 'save': true writes them into its file first, " +
+                "false gives them up.",
+                Schema.Object(new JsonObject
+                {
+                    ["save"] = Schema.Bool("true: save the changes first. false: close without them.")
+                }),
                 args =>
                 {
+                    // What can't be read as yes or no is no answer: it takes whichever fallback it is given.
                     var save = ToolArgs.Bool(args, "save", false);
+                    var said = save == ToolArgs.Bool(args, "save", true);
                     return CorelBridge.Run<JsonValue>(() =>
                     {
+                        var app = CorelBridge.Application;
                         var doc = RequireActiveDocument();
                         var name = doc.Name;
                         if (save) SaveInPlace(doc);
+                        if (doc.Dirty)
+                        {
+                            if (!said)
+                                throw new ToolArgumentException(
+                                    "'" + name + "' has changes that no file has: say 'save': true to keep them, or " +
+                                    "false to give them up.");
+                            doc.Dirty = false; // else CorelDRAW asks, in a window
+                        }
+                        int open = app.Documents.Count;
                         doc.Close();
+                        if (app.Documents.Count >= open)
+                            throw new InvalidOperationException("CorelDRAW did not close '" + name + "'.");
                         Log.Info("Closed document '" + name + "'.");
                         return new JsonObject { ["closed"] = true, ["name"] = name };
                     });
@@ -164,8 +194,12 @@ namespace CorelMcp.Tools
         /// </summary>
         internal static bool HasItsFile(corel.Document doc)
         {
-            return !string.IsNullOrEmpty(doc.FilePath) &&
-                   string.Equals(System.IO.Path.GetExtension(doc.FullFileName), ".cdr", StringComparison.OrdinalIgnoreCase);
+            return !string.IsNullOrEmpty(doc.FilePath) && IsOwnFormat(doc.FullFileName);
+        }
+
+        private static bool IsOwnFormat(string path)
+        {
+            return string.Equals(Path.GetExtension(path), ".cdr", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>Save into the document's own file. Without one CorelDRAW would open a window and ask.</summary>
@@ -174,11 +208,48 @@ namespace CorelMcp.Tools
             if (!HasItsFile(doc))
                 throw new InvalidOperationException(
                     "'" + doc.Name + "' has no .cdr file of its own yet. Use save_document_as with a path.");
-            if (PathPolicy.IsReadOnly(doc.FullFileName))
+            var why = PathPolicy.WhyKept(doc.FullFileName);
+            if (why != null)
                 throw new InvalidOperationException(
-                    "'" + doc.Name + "' is in a directory whose files stay as they are. Use save_document_as with a " +
-                    "path in another one.");
+                    "'" + doc.FullFileName + "' " + why + ". Use save_document_as with a path " +
+                    PathPolicy.Elsewhere() + ".");
+            if (!Save(doc))
+                throw new InvalidOperationException(
+                    "CorelDRAW did not save '" + doc.FullFileName + "': the file may be read-only, or open in another " +
+                    "program. Use save_document_as with another path.");
+        }
+
+        /// <summary>
+        /// Save into the document's own file; false when CorelDRAW did not, which it says in a window and to no caller.
+        /// </summary>
+        internal static bool Save(corel.Document doc)
+        {
             doc.Save();
+            return !doc.Dirty;
+        }
+
+        /// <summary>Save as a file of its own at a path; a failure when CorelDRAW wrote none there.</summary>
+        internal static void SaveTo(corel.Document doc, string path)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            var before = ExportTools.Written(path);
+            doc.SaveAs(path, null);
+            if (ExportTools.Written(path) == before)
+                throw new IOException(
+                    "CorelDRAW wrote no file at '" + path + "'" + (before == null ? "" : ": the one there may be " +
+                    "read-only, or open in another program") + ".");
+            PathPolicy.Wrote(path);
+        }
+
+        /// <summary>The open document of a file; null when it isn't open.</summary>
+        internal static corel.Document Find(corel.Application app, string path)
+        {
+            for (int i = 1; i <= app.Documents.Count; i++)
+            {
+                var doc = app.Documents[i];
+                if (string.Equals(doc.FullFileName, path, StringComparison.OrdinalIgnoreCase)) return doc;
+            }
+            return null;
         }
 
         internal static corel.Document RequireActiveDocument()

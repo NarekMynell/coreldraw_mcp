@@ -38,6 +38,12 @@ namespace CorelMcp.Host
         /// <summary>The program's process name.</summary>
         internal const string Program = "CorelDRW";
 
+        /// <summary>Whose turn it is to start one, among all the servers of this person.</summary>
+        internal const string Turn = @"Local\CorelMcp.Start";
+
+        /// <summary>How long one that answers may take to have a window, which tells which process it is.</summary>
+        internal static TimeSpan WindowPatience = TimeSpan.FromSeconds(5);
+
         private readonly HostSettings _settings;
         private readonly HashSet<int> _adopted = new HashSet<int>();
         private volatile string _abandoned;
@@ -84,7 +90,11 @@ namespace CorelMcp.Host
             CorelBridge.Attach(null);
             if (_process != null) _process.Dispose();
             _process = null;
-            if (app == null) return;
+            if (app != null) LetGo(app);
+        }
+
+        private static void LetGo(corel.Application app)
+        {
             try { Marshal.FinalReleaseComObject(app); }
             catch (Exception ex) { Log.Warn("Could not let go of CorelDRAW: " + ex.Message); }
         }
@@ -99,15 +109,10 @@ namespace CorelMcp.Host
 
             var asked = DateTime.Now;
             _abandoned = null;
-            var app = InTurn(() => Create(type));
+            var app = InTurn(() => Create(type), StartPatience);
             var process = OnThisDesktop(app, ProcessOf(app));
             var started = process != null && process.StartTime >= asked.AddSeconds(-1);
-
-            _app = app;
-            _process = process;
-            _pid = process == null ? 0 : process.Id;
-            _started = started;
-            CorelBridge.Attach(app);
+            Hold(app, process, started);
 
             if (started && !_settings.Background) app.Visible = true;
             Adopt();
@@ -117,18 +122,29 @@ namespace CorelMcp.Host
                           "; nothing is open in it.");
         }
 
+        /// <summary>The calls go to this CorelDRAW from now on.</summary>
+        internal void Hold(corel.Application app, Process process, bool started)
+        {
+            _app = app;
+            _process = process;
+            _pid = process == null ? 0 : process.Id;
+            _started = started;
+            CorelBridge.Attach(app);
+        }
+
         /// <summary>
         /// The server works in the CorelDRAW of its own desktop and in no other: one that a person, or another session in
         /// the background, works in, should Windows ever hand it over, is let go untouched.
         /// </summary>
-        private Process OnThisDesktop(corel.Application app, Process process)
+        internal Process OnThisDesktop(corel.Application app, Process process)
         {
             var here = NativeWindows.ProgramsHere(Program);
             if (process == null && here.Length == 1) return Process.GetProcessById(here[0]);
             if (process != null && here.Contains(process.Id)) return process;
-            if (process == null && !_settings.Background) return null; // it answers, and the person sees which it is
+            // It doesn't say which it is, and the person has some on their screen: they see which one answers.
+            if (process == null && !_settings.Background && here.Length > 0) return null;
             if (process != null) process.Dispose();
-            Marshal.FinalReleaseComObject(app);
+            LetGo(app);
             throw new InvalidOperationException(_settings.Background
                 ? "Windows answered with a CorelDRAW that is not this session's own (somebody else works in it), so " +
                   "nothing was done. Tell the person that CorelDRAW can work in the background here only while no other " +
@@ -141,12 +157,12 @@ namespace CorelMcp.Host
         /// Windows starts one CorelDRAW at a time, and a session that asks meanwhile waits for another's: so that none is
         /// handed the one another has just started, they start in turn.
         /// </summary>
-        private static corel.Application InTurn(Func<corel.Application> create)
+        internal static corel.Application InTurn(Func<corel.Application> create, TimeSpan patience)
         {
-            using (var turn = new Mutex(false, @"Local\CorelMcp.Start"))
+            using (var turn = new Mutex(false, Turn))
             {
                 bool mine;
-                try { mine = turn.WaitOne(StartPatience); }
+                try { mine = turn.WaitOne(patience); }
                 catch (AbandonedMutexException) { mine = true; } // the one before ended while it started
                 try { return create(); }
                 finally { if (mine) turn.ReleaseMutex(); }
@@ -261,17 +277,28 @@ namespace CorelMcp.Host
                 : " It waits at a dialog that a person must answer: \"" + dialog.Text + "\".";
         }
 
-        private static Process ProcessOf(corel.Application app)
+        /// <summary>The process of a CorelDRAW, by its window; null when it has none even after a while.</summary>
+        internal static Process ProcessOf(corel.Application app)
         {
-            try
+            var watch = Stopwatch.StartNew();
+            while (true)
             {
-                var pid = NativeWindows.ProcessOf(app.AppWindow.Handle);
-                return pid == 0 ? null : Process.GetProcessById(pid);
-            }
-            catch (Exception ex)
-            {
-                Log.Warn("Could not tell which process CorelDRAW is: " + ex.Message);
-                return null;
+                var why = "it has no window";
+                try
+                {
+                    var pid = NativeWindows.ProcessOf(app.AppWindow.Handle);
+                    if (pid != 0) return Process.GetProcessById(pid);
+                }
+                catch (Exception ex)
+                {
+                    why = ex.Message;
+                }
+                if (watch.Elapsed >= WindowPatience)
+                {
+                    Log.Warn("Could not tell which process CorelDRAW is: " + why);
+                    return null;
+                }
+                Thread.Sleep(100);
             }
         }
 
@@ -324,26 +351,34 @@ namespace CorelMcp.Host
             var lost = new List<string>();
             var app = _app;
             if (app == null) return lost;
-            try
+            Try("Its documents stay open as CorelDRAW ends", () =>
             {
-                for (var i = app.Documents.Count; i >= 1; i--) LetGo(app.Documents[i], lost);
-            }
-            catch (COMException ex)
-            {
-                Log.Warn("Its documents stay open as CorelDRAW ends: " + ex.Message);
-            }
+                for (var i = app.Documents.Count; i >= 1; i--)
+                {
+                    var at = i;
+                    Try("A document stays open as CorelDRAW ends", () => LetGo(app.Documents[at], lost));
+                }
+            });
             var process = _process;
             _process = null; // kept until it has ended
-            if (process == null) app.Quit();
+            if (process == null) Try("CorelDRAW may stay open", app.Quit);
             Drop();
             if (process == null) return lost;
             using (process)
-            {
-                try { process.Kill(); }
-                catch (InvalidOperationException) { return lost; } // it has ended by itself
-                process.WaitForExit(15000);
-            }
+                Try("CorelDRAW may stay open", () =>
+                {
+                    if (process.HasExited) return;
+                    process.Kill();
+                    process.WaitForExit(15000);
+                });
             return lost;
+        }
+
+        /// <summary>One step of an end, which goes on whatever becomes of the step.</summary>
+        private static void Try(string otherwise, Action step)
+        {
+            try { step(); }
+            catch (Exception ex) { Log.Warn(otherwise + ": " + ex.Message); }
         }
 
         /// <summary>Close a document without a question; its changes, if any, are lost.</summary>

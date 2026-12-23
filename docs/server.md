@@ -21,6 +21,9 @@ It adds what the add-on can't do from inside:
 - **Dialogs never hold a call for good.** In a CorelDRAW nobody sees they are closed as Cancel would and the answer says
   so; in a person's own, the answer says what the dialog asks. One nobody sees that answers nothing at all is ended at
   the time limit.
+- **What an answer says was done was done.** A save that CorelDRAW refused only in a window is a failure here, a document
+  with changes is closed only when the call says whether to keep them, and an export is whole or isn't there: CorelDRAW
+  writes it in a hidden folder beside its place, so half a DXF never stands where yesterday's whole one was.
 - Pictures of a page (`preview`, `export_png`) show the page, and not only what lies on it.
 - Numbers are in millimetres in every document. CorelDRAW itself gives scripts inches.
 
@@ -42,7 +45,9 @@ claude mcp add --scope user coreldraw -- C:\path\to\coreldraw-mcp.exe --backgrou
 ```
 
 The first works in the CorelDRAW open on the PC, or starts one. The second always has its own, unseen, which ends with
-the session: what was not saved by then goes into `%LOCALAPPDATA%\CorelMcp\unsaved`, and no file is written over.
+the session, so save what must stay. What was not saved by then goes into `%LOCALAPPDATA%\CorelMcp\unsaved`, as far as
+the client leaves time for it: Claude Code ends a server half a second after it closes its input (measured with
+2.1.357), and a program that ends abruptly may take the server with it at once. No file is written over.
 
 ## Settings
 
@@ -52,6 +57,7 @@ Environment variables; a switch is off at `0`, `false`, `no` or `off`.
 |---|---|---|
 | `CORELDRAW_MCP_ALLOWED_ROOTS` | anywhere | Folders, `\|` between them, that file arguments must lie in. A list that can't be read holds the server back. `run_code` isn't held to it |
 | `CORELDRAW_MCP_READ_ONLY` | none | Folders, written the same way, whose files the tools open and never write over: what a client sent. `run_code` isn't held to it either |
+| `CORELDRAW_MCP_FOLDER` | none | The folder of the work. A file that was there already outside it is opened and never written over; new ones may be made there, and written again. Nor is `run_code` held to it |
 | `CORELDRAW_MCP_DISABLED_TOOLS` | none | Tools the client neither sees nor may call, `,` between them |
 | `CORELDRAW_MCP_CODE` | on | Whether `run_code` is there. Off, together with the folders, is for work given by somebody else |
 | `CORELDRAW_MCP_TIMEOUT` | 900 | The longest one call may take, in seconds; a CorelDRAW nobody sees is ended then |
@@ -100,4 +106,8 @@ On CorelDRAW 2024 (25.2.1): the build, the protocol, the compiler, the stops, th
 letter, in 0.3 s with the server's start).
 
 Not tried live yet, for the CorelDRAW at hand was not signed in: drawing, pictures, exports (the DXF's options among
-them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own.
+them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own. To look at first: what CorelDRAW
+asks after one was ended with work open. Its automatic backups stand in one list for the user, whichever CorelDRAW made
+them (`FileRecovery` in the registry), and the next to start asks about them: a hidden one could stop at that question,
+or answer it for the person whose backup it is. Then what a document says of its changes (`Dirty`): once saved, once a file
+of an older version was opened, once its unit or PDF settings were set.

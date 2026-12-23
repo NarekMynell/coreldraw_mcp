@@ -58,24 +58,54 @@ namespace CorelMcp.Config
                 string.Join(", ", roots) + ".");
         }
 
-        /// <summary>The same for a file about to be written, which a read-only directory refuses.</summary>
+        /// <summary>The same for a file about to be written, which must not be one that stays as it is.</summary>
         public static string EnsureWritable(string path, string argumentName)
         {
             var full = EnsureAllowed(path, argumentName);
-            if (IsReadOnly(full))
+            var why = WhyKept(full);
+            if (why != null)
                 throw new ToolArgumentException(
-                    "'" + argumentName + "' is in a directory whose files stay as they are: '" + full +
-                    "'. Write to another one.");
+                    "'" + argumentName + "' " + why + ": '" + full + "'. Write " + Elsewhere() + ".");
             return full;
         }
 
-        /// <summary>Whether a file lies in one of <see cref="AddonConfig.ReadOnlyRoots"/>.</summary>
-        public static bool IsReadOnly(string path)
+        /// <summary>
+        /// Why the file at a path stays as it is, whatever is asked: it lies in one of
+        /// <see cref="AddonConfig.ReadOnlyRoots"/>, or outside <see cref="AddonConfig.WorkFolder"/>, where it was before
+        /// this work. Null when it may be written.
+        /// </summary>
+        public static string WhyKept(string path)
         {
-            var roots = AddonConfig.Current?.ReadOnlyRoots;
-            if (roots == null || roots.Length == 0 || string.IsNullOrEmpty(path)) return false;
+            var config = AddonConfig.Current;
+            if (config == null || string.IsNullOrEmpty(path)) return null;
             var full = Path.GetFullPath(path);
-            return roots.Any(root => IsInside(full, Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar)));
+            if (config.ReadOnlyRoots != null && config.ReadOnlyRoots.Any(root => IsUnder(full, root)))
+                return "is in a directory whose files stay as they are";
+            if (!string.IsNullOrEmpty(config.WorkFolder) && File.Exists(full) && !IsUnder(full, config.WorkFolder))
+                lock (config.Written)
+                    if (!config.Written.Contains(full))
+                        return "is a file from outside this work's directory, which stays as it is";
+            return null;
+        }
+
+        /// <summary>A tool has written this file: from now on it is one of this work's, wherever it is.</summary>
+        internal static void Wrote(string path)
+        {
+            var config = AddonConfig.Current;
+            if (config == null) return;
+            lock (config.Written) config.Written.Add(Path.GetFullPath(path));
+        }
+
+        /// <summary>Where to write instead, for whoever is told that a file stays as it is.</summary>
+        internal static string Elsewhere()
+        {
+            var folder = AddonConfig.Current?.WorkFolder;
+            return string.IsNullOrEmpty(folder) ? "in another one" : "in '" + folder + "'";
+        }
+
+        private static bool IsUnder(string full, string root)
+        {
+            return IsInside(full, Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar));
         }
 
         /// <summary>

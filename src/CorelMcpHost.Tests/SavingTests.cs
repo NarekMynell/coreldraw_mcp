@@ -1,18 +1,24 @@
 using System;
+using System.IO;
+using System.Linq;
 using CorelMcp;
 using CorelMcp.Config;
 using CorelMcp.Host;
 using CorelMcp.Json;
 using CorelMcp.Tools;
 using Xunit;
+using corel = Corel.Interop.VGCore;
 
 namespace CorelMcpHost.Tests
 {
-    /// <summary>A document is saved into a file of its own, or the call says which tool gives it one.</summary>
+    /// <summary>
+    /// A document is saved into a file of its own, and nowhere else; what a call says was done was done.
+    /// </summary>
     [Collection("corel thread")]
     public sealed class SavingTests : IDisposable
     {
         private readonly FakeCorel _fake = new FakeCorel(open: false);
+        private readonly string _folder = Path.Combine(Path.GetTempPath(), "CorelMcpTests-" + Guid.NewGuid().ToString("N"));
 
         public SavingTests(CorelThread thread)
         {
@@ -24,6 +30,7 @@ namespace CorelMcpHost.Tests
         public void Dispose()
         {
             AddonConfig.Current = null;
+            if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
         }
 
         [Fact]
@@ -87,10 +94,200 @@ namespace CorelMcpHost.Tests
             Assert.Equal(@"C:\work\sentinel\logo.cdr", PathPolicy.EnsureWritable(@"C:\work\sentinel\logo.cdr", "path"));
         }
 
+        [Theory]
+        [InlineData("save_document")]
+        [InlineData("close_document")]
+        public void A_clients_file_from_outside_the_work_is_never_written_over(string tool)
+        {
+            var (work, client) = WorkAndClient();
+            _fake.Open.Add(_fake.Changed("logo", client, "logo.cdr"));
+
+            var refused = Assert.Throws<InvalidOperationException>(
+                () => Call(tool, new JsonObject { ["save"] = true }));
+
+            Assert.Contains("from outside this work's directory", refused.Message);
+            Assert.Contains("save_document_as with a path in '" + work + "'", refused.Message);
+            Assert.DoesNotContain("logo.Save()", _fake.Calls);
+            Assert.DoesNotContain("logo.Close()", _fake.Calls);
+        }
+
+        [Fact]
+        public void Outside_the_work_only_a_new_file_is_written()
+        {
+            var (work, client) = WorkAndClient();
+            _fake.Open.Add(_fake.Changed("sign", "", "Untitled-1"));
+            foreach (var (tool, name) in new[] { ("save_document_as", "logo.cdr"), ("export_dxf", "logo.dxf") })
+            {
+                var refused = Assert.Throws<ToolArgumentException>(
+                    () => Call(tool, new JsonObject { ["path"] = Path.Combine(client, name) }));
+                Assert.Contains("Write in '" + work + "'", refused.Message);
+                Assert.Equal("the client's", File.ReadAllText(Path.Combine(client, name)));
+            }
+
+            Call("save_document_as", new JsonObject { ["path"] = Path.Combine(client, "logo, ours.cdr") });
+            Call("save_document", new JsonObject()); // this work made it: it goes on in it
+            Call("save_document_as", new JsonObject { ["path"] = Path.Combine(work, "logo.cdr") });
+            Call("save_document_as", new JsonObject { ["path"] = Path.Combine(work, "logo.cdr") }); // its own by now
+            Call("save_document_as", new JsonObject { ["path"] = Path.Combine(client, "logo, ours.cdr") });
+
+            Assert.True(File.Exists(Path.Combine(client, "logo, ours.cdr")));
+            Assert.Equal(new[] { "SaveAs", "Save", "SaveAs", "Save", "SaveAs" }, _fake.Calls
+                .Where(call => call.StartsWith("sign.Save")).Select(call => call.Substring(5, call.IndexOf('(') - 5)));
+        }
+
+        [Fact]
+        public void An_export_outside_the_work_may_be_made_again()
+        {
+            var (_, client) = WorkAndClient();
+            var path = Path.Combine(client, "ours.svg");
+            _fake.Open.Add(_fake.Changed("sign", "", "Untitled-1",
+                ("Export", given => { File.WriteAllText((string)given[0], "sign"); return null; })));
+
+            Call("export_svg", new JsonObject { ["path"] = path });
+            Call("export_svg", new JsonObject { ["path"] = path });
+
+            File.WriteAllText(Path.Combine(client, "theirs.svg"), "the client's");
+            Assert.Throws<ToolArgumentException>(
+                () => Call("export_svg", new JsonObject { ["path"] = Path.Combine(client, "theirs.svg") }));
+        }
+
+        [Fact]
+        public void Changes_are_given_up_only_when_the_call_says_so()
+        {
+            _fake.Open.Add(_fake.Changed("draft", @"C:\work", "draft.cdr"));
+            foreach (var said in new JsonValue[] { null, "perhaps", "" })
+            {
+                var asked = new JsonObject();
+                if (said != null) asked["save"] = said;
+                Assert.Contains("say 'save'", Assert.Throws<ToolArgumentException>(() => Call("close_document", asked)).Message);
+            }
+            Assert.Single(_fake.Open);
+
+            Assert.True(Call("close_document", new JsonObject { ["save"] = false })["closed"].Value<bool>());
+
+            Assert.Empty(_fake.Open);
+            Assert.DoesNotContain("draft.Save()", _fake.Calls);
+        }
+
+        [Fact]
+        public void One_without_changes_is_closed_without_a_question()
+        {
+            _fake.Open.Add(_fake.Document("sign", @"C:\work", "sign.cdr"));
+            Call("close_document", new JsonObject());
+            Assert.Empty(_fake.Open);
+        }
+
+        [Fact]
+        public void One_that_stays_open_is_not_said_to_be_closed()
+        {
+            _fake.Open.Add(_fake.Document("sign", @"C:\work", "sign.cdr", ("Close", _ => null)));
+            var failed = Assert.Throws<InvalidOperationException>(() => Call("close_document", new JsonObject()));
+            Assert.Contains("did not close 'sign.cdr'", failed.Message);
+        }
+
+        [Theory]
+        [InlineData("save_document")]
+        [InlineData("close_document")]
+        public void One_that_was_not_saved_is_not_said_to_be(string tool)
+        {
+            _fake.Open.Add(_fake.Changed("sign", @"C:\work", "sign.cdr", ("Save", _ => null))); // a window told it
+            var failed = Assert.Throws<InvalidOperationException>(() => Call(tool, new JsonObject { ["save"] = true }));
+            Assert.Contains("did not save", failed.Message);
+            Assert.Single(_fake.Open);
+        }
+
+        [Fact]
+        public void A_file_that_was_not_written_is_not_said_to_be()
+        {
+            var path = Path.Combine(Directory.CreateDirectory(_folder).FullName, "sign.cdr");
+            _fake.Open.Add(_fake.Changed("sign", "", "Untitled-1", ("SaveAs", _ => null)));
+
+            var none = Assert.Throws<IOException>(() => Call("save_document_as", new JsonObject { ["path"] = path }));
+            Assert.Contains("wrote no file at '" + path + "'.", none.Message);
+
+            File.WriteAllText(path, "yesterday's");
+            var older = Assert.Throws<IOException>(() => Call("save_document_as", new JsonObject { ["path"] = path }));
+            Assert.Contains("open in another program", older.Message);
+        }
+
+        [Theory]
+        [InlineData("sign.pdf")]
+        [InlineData("sign.ai")]
+        [InlineData("sign")]
+        public void A_drawing_is_never_saved_under_another_formats_name(string name)
+        {
+            _fake.Open.Add(_fake.Changed("sign", "", "Untitled-1"));
+            var refused = Assert.Throws<ToolArgumentException>(
+                () => Call("save_document_as", new JsonObject { ["path"] = Path.Combine(_folder, name) }));
+            Assert.Contains("must end in .cdr", refused.Message);
+        }
+
+        [Fact]
+        public void One_only_looked_at_has_nothing_to_save()
+        {
+            // An older version's file is converted as it opens, and says it was changed.
+            _fake.Opens = path => _fake.Changed("old", Path.GetDirectoryName(path), Path.GetFileName(path));
+
+            Call("open_document", new JsonObject { ["path"] = @"C:\work\old.cdr", ["unit"] = "mm" });
+
+            Assert.False(_fake.Open[0].Dirty);
+        }
+
+        [Fact]
+        public void One_that_is_open_already_keeps_what_was_drawn_in_it()
+        {
+            _fake.Open.Add(_fake.Document("other", @"C:\work", "other.cdr"));
+            _fake.Open.Add(_fake.Changed("sign", @"C:\work", "sign.cdr"));
+            _fake.Opens = path => throw new InvalidOperationException("opened twice");
+
+            Call("open_document", new JsonObject { ["path"] = @"C:\WORK\sign.cdr", ["unit"] = "mm" });
+
+            Assert.Contains("sign.Activate()", _fake.Calls);
+            Assert.True(_fake.Open[1].Dirty);
+        }
+
+        [Fact]
+        public void A_new_one_nothing_was_drawn_in_leaves_no_file()
+        {
+            _fake.Creates = () => _fake.Changed("new", "", "Untitled-1"); // its unit was set
+            Call("create_document", new JsonObject());
+            Assert.Equal(0, Unsaved.Save(_fake.App, _folder)["saved"].Count);
+            Assert.False(Directory.Exists(_folder));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void The_unit_numbers_are_in_is_no_change(bool changed)
+        {
+            var dirty = changed;
+            var unit = corel.cdrUnit.cdrInch;
+            var doc = _fake.Document("doc", @"C:\work", "sign.cdr",
+                ("get_Unit", _ => unit), ("set_Unit", given => { unit = (corel.cdrUnit)given[0]; dirty = true; return null; }),
+                ("get_Dirty", _ => dirty), ("set_Dirty", given => dirty = (bool)given[0]));
+
+            WorkingUnit.Apply(doc);
+
+            Assert.Equal(corel.cdrUnit.cdrMillimeter, unit);
+            Assert.Equal(changed, dirty);
+        }
+
+        /// <summary>The folder of the work, and one of a client's with a drawing and a DXF in it.</summary>
+        private (string work, string client) WorkAndClient()
+        {
+            var work = Directory.CreateDirectory(Path.Combine(_folder, "work")).FullName;
+            var client = Directory.CreateDirectory(Path.Combine(_folder, "work of a client")).FullName;
+            foreach (var name in new[] { "logo.cdr", "logo.dxf" })
+                File.WriteAllText(Path.Combine(client, name), "the client's");
+            AddonConfig.Current = new AddonConfig { WorkFolder = work };
+            return (work, client);
+        }
+
         private static JsonValue Call(string name, JsonObject arguments)
         {
             var registry = ToolCatalog.Build();
             DxfExport.Follow(registry);
+            WholeExport.Follow(registry);
             Assert.True(registry.TryGet(name, out var tool));
             return tool.Handler(arguments);
         }

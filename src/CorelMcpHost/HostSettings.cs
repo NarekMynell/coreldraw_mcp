@@ -1,4 +1,6 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using CorelMcp.Config;
@@ -15,6 +17,9 @@ namespace CorelMcp.Host
 
         /// <summary>Folders whose files the tools read and never write (what a client sent).</summary>
         public string[] ReadOnly = new string[0];
+
+        /// <summary>The folder of the work: a file that is there already outside it is never written over.</summary>
+        public string Folder;
 
         /// <summary>Tools the client neither sees nor may call.</summary>
         public string DisabledTools = "";
@@ -39,7 +44,10 @@ namespace CorelMcp.Host
 
         public static HostSettings FromEnvironment()
         {
-            return From(Environment.GetEnvironmentVariable);
+            // Asked for one by one, a variable that is there and empty may pass for one that isn't.
+            var given = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (DictionaryEntry one in Environment.GetEnvironmentVariables()) given[(string)one.Key] = (string)one.Value;
+            return From(name => given.TryGetValue(name, out var value) ? value : null);
         }
 
         internal static HostSettings From(Func<string, string> read)
@@ -47,6 +55,7 @@ namespace CorelMcp.Host
             var settings = new HostSettings();
             settings.AllowedRoots = Folders(read, "CORELDRAW_MCP_ALLOWED_ROOTS");
             settings.ReadOnly = Folders(read, "CORELDRAW_MCP_READ_ONLY");
+            settings.Folder = Folders(read, "CORELDRAW_MCP_FOLDER", one: true).SingleOrDefault();
             settings.DisabledTools = read("CORELDRAW_MCP_DISABLED_TOOLS") ?? "";
             settings.Background = Switch(read(BackgroundVariable), false);
             settings.Owner = settings.Background && Switch(read(OwnerVariable), false);
@@ -62,14 +71,15 @@ namespace CorelMcp.Host
 
         /// <summary>
         /// The folders of a list, '|' between them: the one of the usual separators that no path can hold. A list that
-        /// can't be read holds the server back, for without one every file on the PC is within reach.
+        /// can't be read holds the server back, an empty one too, for without one every file on the PC is within reach.
         /// </summary>
-        private static string[] Folders(Func<string, string> read, string variable)
+        private static string[] Folders(Func<string, string> read, string variable, bool one = false)
         {
             var value = read(variable);
-            if (string.IsNullOrEmpty(value)) return new string[0];
-            var folders = value.Split('|').Select(one => one.Trim()).Where(one => one.Length > 0).ToArray();
-            if (folders.Length == 0) throw new ArgumentException(variable + " names no folder.");
+            if (value == null) return new string[0];
+            var folders = value.Split('|').Select(folder => folder.Trim()).Where(folder => folder.Length > 0).ToArray();
+            if (folders.Length == 0) throw new ArgumentException(variable + " names no folder: name one, or leave it out.");
+            if (one && folders.Length > 1) throw new ArgumentException(variable + " names more than one folder.");
             foreach (var folder in folders)
                 if (!IsWhole(folder))
                     throw new ArgumentException(variable + ": '" + folder + "' is not the full path of a folder.");
@@ -106,6 +116,7 @@ namespace CorelMcp.Host
             {
                 AllowedRootList = AllowedRoots,
                 ReadOnlyRoots = ReadOnly,
+                WorkFolder = Folder,
                 DisabledTools = DisabledTools,
                 CheckForUpdates = false,
                 AutoStart = false

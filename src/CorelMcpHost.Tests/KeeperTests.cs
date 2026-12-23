@@ -94,12 +94,19 @@ namespace CorelMcpHost.Tests
             _fake.Open.Add(_fake.Changed("stuck", "", "stuck",
                 ("SaveAs", _ => { throw new InvalidOperationException("the disk is full"); })));
             _fake.Open.Add(_fake.Changed("silent", "", "silent", ("SaveAs", _ => null)));
+            _fake.Open.Add(_fake.Changed("locked", "", "locked",
+                ("get_Dirty", _ => { throw new UnauthorizedAccessException("no answer"); })));
             _fake.Open.Add(_fake.Changed("sign", _folder, "sign.cdr"));
 
             var said = Unsaved.Save(_fake.App, _folder);
 
             Assert.Equal(new[] { Path.Combine(_folder, "sign.cdr") }, Texts(said["saved"]));
-            Assert.Equal(new[] { "stuck: the disk is full", "silent: CorelDRAW wrote no file" },
+            Assert.Equal(new[]
+                {
+                    "stuck: the disk is full",
+                    "silent: CorelDRAW wrote no file at '" + Path.Combine(_folder, "silent.cdr") + "'.",
+                    "locked: no answer"
+                },
                 ((JsonArray)said["failed"]).Select(one => one["name"].AsString() + ": " + one["error"].AsString()));
         }
 

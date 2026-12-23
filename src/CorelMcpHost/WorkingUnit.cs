@@ -17,10 +17,15 @@ namespace CorelMcp.Host
             Apply(app.ActiveDocument);
         }
 
-        /// <summary>The document itself, its numbers in the working unit from here on.</summary>
+        /// <summary>
+        /// The document itself, its numbers in the working unit from here on: nothing its file has, so nothing to save.
+        /// </summary>
         public static corel.Document Apply(corel.Document doc)
         {
-            if (doc != null && doc.Unit != _unit) doc.Unit = _unit;
+            if (doc == null || doc.Unit == _unit) return doc;
+            var changed = doc.Dirty;
+            doc.Unit = _unit;
+            if (!changed && doc.Dirty) doc.Dirty = false;
             return doc;
         }
 

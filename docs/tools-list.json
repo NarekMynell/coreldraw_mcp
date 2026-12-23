@@ -92,7 +92,7 @@
       "required": [],
       "optional": ["save"],
       "selector": false,
-      "description": "Close the active document, optionally saving first."
+      "description": "Close the active document. One with changes needs 'save': true writes them into its file first, false gives them up."
     },
     {
       "name": "combine_shapes",

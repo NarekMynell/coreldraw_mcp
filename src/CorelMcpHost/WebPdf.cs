@@ -57,7 +57,9 @@ namespace CorelMcp.Host
 
         public static JsonObject Write(corel.Application app, string document, string path)
         {
-            var doc = document == null ? app.ActiveDocument : Find(app, document) ?? app.OpenDocument(document, 0);
+            var doc = document == null
+                ? app.ActiveDocument
+                : DocumentTools.Find(app, document) ?? app.OpenDocument(document, 0);
             if (doc == null) throw new InvalidOperationException("No document is open.");
             WorkingUnit.Apply(doc);
             var folder = Path.GetDirectoryName(path);
@@ -86,16 +88,6 @@ namespace CorelMcp.Host
                 });
             }
             return new JsonObject { ["document"] = doc.FullFileName, ["pdf"] = path, ["pages"] = pages };
-        }
-
-        private static corel.Document Find(corel.Application app, string path)
-        {
-            for (var i = 1; i <= app.Documents.Count; i++)
-            {
-                var doc = app.Documents[i];
-                if (string.Equals(doc.FullFileName, path, StringComparison.OrdinalIgnoreCase)) return doc;
-            }
-            return null;
         }
 
         /// <summary>Set these, a constant by its name; returns what those that changed were.</summary>

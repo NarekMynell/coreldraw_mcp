@@ -26,27 +26,27 @@ namespace CorelMcp.Host
             var failed = new JsonArray();
             for (var i = 1; i <= app.Documents.Count; i++)
             {
-                var doc = app.Documents[i];
-                if (!doc.Dirty) continue;
+                var name = "document " + i;
                 try
                 {
+                    var doc = app.Documents[i];
+                    name = doc.Name;
+                    if (!doc.Dirty) continue;
                     var own = DocumentTools.HasItsFile(doc) ? doc.FullFileName : null;
                     if (own != null && MayChange(own, folder) && IntoItsFile(doc))
                     {
                         saved.Add(own);
                         continue;
                     }
-                    Directory.CreateDirectory(folder);
-                    var path = FreePath(folder, doc.Name);
-                    doc.SaveAs(path, null);
-                    if (!File.Exists(path)) throw new IOException("CorelDRAW wrote no file");
+                    var path = FreePath(folder, name);
+                    DocumentTools.SaveTo(doc, path);
                     saved.Add(path);
                     if (own != null) copies.Add(new JsonObject { ["of"] = own, ["file"] = path });
                 }
                 catch (Exception ex) when (!CorelConnection.IsGone(ex))
                 {
-                    Log.Warn("Could not save '" + doc.Name + "': " + ex.Message);
-                    failed.Add(new JsonObject { ["name"] = doc.Name, ["error"] = ex.Message });
+                    Log.Warn("Could not save '" + name + "': " + ex.Message);
+                    failed.Add(new JsonObject { ["name"] = name, ["error"] = ex.Message });
                 }
             }
             return new JsonObject { ["saved"] = saved, ["copies"] = copies, ["failed"] = failed };
@@ -63,7 +63,7 @@ namespace CorelMcp.Host
 
         private static bool MayChange(string file, string folder)
         {
-            return PathPolicy.IsInside(Path.GetFullPath(file), folder) && !PathPolicy.IsReadOnly(file);
+            return PathPolicy.IsInside(Path.GetFullPath(file), folder) && PathPolicy.WhyKept(file) == null;
         }
 
         /// <summary>Whether a document went into its own file: not into a locked one, or one another program holds.</summary>
@@ -71,8 +71,7 @@ namespace CorelMcp.Host
         {
             try
             {
-                doc.Save();
-                return !doc.Dirty;
+                return DocumentTools.Save(doc);
             }
             catch (Exception ex) when (!CorelConnection.IsGone(ex))
             {

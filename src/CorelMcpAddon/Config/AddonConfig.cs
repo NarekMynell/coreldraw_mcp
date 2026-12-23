@@ -52,6 +52,15 @@ namespace CorelMcp.Config
         public string[] ReadOnlyRoots { get; set; } = new string[0];
 
         /// <summary>
+        /// The directory of the work, when a host names one: a file that is there already outside it is read and never
+        /// written over. Not persisted.
+        /// </summary>
+        public string WorkFolder { get; set; }
+
+        /// <summary>What the tools have written since, wherever it is: that may be written again. Not persisted.</summary>
+        internal HashSet<string> Written { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
         /// Comma-separated names of tools that are hidden from tools/list and rejected by
         /// tools/call. Edited from the tool list in the docker panel.
         /// </summary>

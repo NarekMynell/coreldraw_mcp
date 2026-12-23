@@ -23,6 +23,10 @@ namespace CorelMcpHost.Tests
         /// <summary>The documents open in it.</summary>
         public readonly List<corel.Document> Open = new List<corel.Document>();
 
+        /// <summary>What a path opens as, and what a new document is.</summary>
+        public Func<string, corel.Document> Opens;
+        public Func<corel.Document> Creates;
+
         /// <summary>The font a text gets when none is named.</summary>
         public string UsualFont = "Arial";
 
@@ -55,7 +59,15 @@ namespace CorelMcpHost.Tests
             App = Make<corel.Application>("app",
                 ("get_ActiveDocument", _ => Open.FirstOrDefault()), ("get_Documents", _ => documents),
                 ("get_ActiveShape", _ => Shapes.LastOrDefault()),
+                ("OpenDocument", given => First(Opens((string)given[0]))),
+                ("CreateDocument", _ => First(Creates())),
                 ("CreateStructExportOptions", _ => Make<corel.StructExportOptions>("options")));
+        }
+
+        private corel.Document First(corel.Document doc)
+        {
+            Open.Insert(0, doc);
+            return doc;
         }
 
         /// <summary>A document with a file in that folder, or with none yet; saved as another, it has that one.</summary>
@@ -75,8 +87,10 @@ namespace CorelMcpHost.Tests
         private corel.Document Document(string called, string folder, string name, bool dirty,
             (string member, Func<object[], object> answer)[] answers)
         {
+            corel.Document made = null;
             var usual = new (string member, Func<object[], object> answer)[]
             {
+                ("Close", _ => !dirty && Open.Remove(made)), // with changes it asks in a window, and nobody answers
                 ("get_Name", _ => name), ("get_FilePath", _ => folder),
                 ("get_FullFileName", _ => folder == "" ? "" : Path.Combine(folder, name)),
                 ("get_Dirty", _ => dirty), ("set_Dirty", given => dirty = (bool)given[0]),
@@ -89,7 +103,7 @@ namespace CorelMcpHost.Tests
                     return dirty = false;
                 })
             };
-            return Make<corel.Document>(called,
+            return made = Make<corel.Document>(called,
                 usual.Where(one => answers.All(other => other.member != one.member)).Concat(answers).ToArray());
         }
 
