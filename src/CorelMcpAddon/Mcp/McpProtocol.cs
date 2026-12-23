@@ -53,6 +53,15 @@ namespace CorelMcp.Mcp
         private readonly ToolRegistry _tools;
         private readonly object _executionGate = new object();
 
+        /// <summary>How to use the server, sent to the client as it connects; null says nothing.</summary>
+        public string Instructions { get; set; }
+
+        /// <summary>
+        /// Write tool results without indentation, and what went wrong as plain words: a model reads them as well,
+        /// for a third fewer tokens.
+        /// </summary>
+        public bool CompactResults { get; set; }
+
         /// <summary>
         /// Names hidden from tools/list and rejected by tools/call. Replaced wholesale on every
         /// update so reads from HTTP worker threads never observe a half-updated set.
@@ -155,7 +164,7 @@ namespace CorelMcp.Mcp
             var clientName = parameters?["clientInfo"]?["name"]?.AsString() ?? "unknown";
             Log.Info("MCP client '" + clientName + "' initialised (protocol " + NegotiatedProtocolVersion + ").");
 
-            return new JsonObject
+            var result = new JsonObject
             {
                 ["protocolVersion"] = NegotiatedProtocolVersion,
                 ["capabilities"] = new JsonObject
@@ -168,6 +177,8 @@ namespace CorelMcp.Mcp
                     ["version"] = ServerVersion
                 }
             };
+            if (!string.IsNullOrEmpty(Instructions)) result["instructions"] = Instructions;
+            return result;
         }
 
         private JsonValue ListTools()
@@ -229,12 +240,12 @@ namespace CorelMcp.Mcp
             catch (ToolArgumentException ex)
             {
                 Log.Warn("<-- " + name + " rejected arguments after " + stopwatch.ElapsedMilliseconds + " ms: " + ex.Message);
-                return ContentResult(new JsonObject { ["error"] = ex.Message }, true);
+                return ContentResult(CompactResults ? ex.Message : (JsonValue)new JsonObject { ["error"] = ex.Message }, true);
             }
             catch (Exception ex)
             {
                 Log.Error("<-- " + name + " failed after " + stopwatch.ElapsedMilliseconds + " ms", ex);
-                return ContentResult(new JsonObject
+                return ContentResult(CompactResults ? ex.Message : (JsonValue)new JsonObject
                 {
                     ["error"] = ex.Message,
                     ["type"] = ex.GetType().Name
@@ -253,7 +264,7 @@ namespace CorelMcp.Mcp
             if (text.Length > limit) text = text.Substring(0, limit) + "...";
             return text;
         }
-        private static JsonValue ContentResult(JsonValue payload, bool isError)
+        private JsonValue ContentResult(JsonValue payload, bool isError)
         {
             JsonObject image = null;
             var objectPayload = payload as JsonObject;
@@ -265,7 +276,7 @@ namespace CorelMcp.Mcp
 
             string text = payload == null
                 ? "null"
-                : (payload.Type == JsonType.String ? payload.AsString() : payload.ToString(JsonFormatting.Indented));
+                : (payload.Type == JsonType.String ? payload.AsString() : payload.ToString(CompactResults ? JsonFormatting.Compact : JsonFormatting.Indented));
 
             var content = new JsonArray
             {

@@ -159,8 +159,9 @@ namespace CorelMcp.Tools
             corel.cdrFilter filter, corel.cdrExportRange range)
         {
             var full = FullPath(path);
+            var before = Written(full);
             WithUnitPreserved(doc, () => doc.Export(full, filter, range, null, null));
-            if (!File.Exists(full))
+            if (Written(full) == before)
                 throw new InvalidOperationException("Export produced no file at '" + full + "'.");
             return Done(path, format);
         }
@@ -176,6 +177,19 @@ namespace CorelMcp.Tools
             var publish = selection != null
                 ? corel.pdfExportRange.pdfSelection
                 : (corel.pdfExportRange)(int)range;
+            return Publish(doc, path, publish);
+        }
+
+        /// <summary>Publish every page of a document to one PDF.</summary>
+        internal static JsonValue PublishAll(corel.Document doc, string path)
+        {
+            return Publish(doc, path, corel.pdfExportRange.pdfWholeDocument);
+        }
+
+        private static JsonValue Publish(corel.Document doc, string path, corel.pdfExportRange publish)
+        {
+            var full = FullPath(path);
+            var before = Written(full);
             var previous = doc.PDFSettings.PublishRange;
             try
             {
@@ -187,8 +201,7 @@ namespace CorelMcp.Tools
                 doc.PDFSettings.PublishRange = previous;
             }
 
-            var full = FullPath(path);
-            if (!File.Exists(full))
+            if (Written(full) == before)
                 throw new InvalidOperationException("PDF export produced no file at '" + full + "'.");
             return Done(path, "pdf");
         }
@@ -266,11 +279,12 @@ namespace CorelMcp.Tools
             bool colorProfile, bool maintainLayers, corel.cdrCompressionType compression)
         {
             var full = FullPath(path);
+            var wrote = false;
 
-            WithUnitPreserved(doc, () => TryRasterExport(doc, full, filter, range, widthPx, heightPx, dpi,
+            WithUnitPreserved(doc, () => wrote = TryRasterExport(doc, full, filter, range, widthPx, heightPx, dpi,
                 antiAliasing, dithered, transparent, colorProfile, maintainLayers, compression));
 
-            if (!File.Exists(full))
+            if (!wrote)
                 throw new InvalidOperationException(
                     "Export produced no file at '" + full + "' (tried Export, ExportEx and ExportBitmap).");
         }
@@ -383,6 +397,7 @@ namespace CorelMcp.Tools
         /// <summary>Run one export attempt and report whether it produced the file.</summary>
         private static bool Attempt(string name, string path, Action export)
         {
+            var before = Written(path);
             try
             {
                 export();
@@ -393,9 +408,18 @@ namespace CorelMcp.Tools
                 return false;
             }
 
-            bool wrote = File.Exists(path);
+            bool wrote = Written(path) != before;
             Log.Info("export: " + name + (wrote ? " wrote the file." : " produced no file."));
             return wrote;
+        }
+
+        /// <summary>
+        /// When the file was last written, null when there is none: an export that leaves an older file as it was
+        /// has produced nothing.
+        /// </summary>
+        internal static DateTime? Written(string path)
+        {
+            return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : (DateTime?)null;
         }
 
         private static string FullPath(string path)

@@ -15,6 +15,9 @@ namespace CorelMcp
         private const int MaxInMemory = 500;
         private const int MaxPending = 10000;
 
+        /// <summary>The environment variable that names the log file; else it lies beside the assembly.</summary>
+        public const string PathVariable = "CORELDRAW_MCP_LOG";
+
         private static readonly object Gate = new object();
         private static readonly Queue<string> Recent = new Queue<string>();
         private static readonly Queue<string> Pending = new Queue<string>();
@@ -37,7 +40,8 @@ namespace CorelMcp
         {
             try
             {
-                LogPath = Path.Combine(Config.AddonConfig.AddonDirectory, "corelmcp.log");
+                LogPath = Environment.GetEnvironmentVariable(PathVariable)
+                    ?? Path.Combine(Config.AddonConfig.AddonDirectory, "corelmcp.log");
             }
             catch
             {

@@ -13,14 +13,19 @@ namespace CorelMcp.Tools
         public JsonObject InputSchema;
         public Func<JsonObject, JsonValue> Handler;
 
+        /// <summary>The tool's <c>_meta</c>, for clients that read one; null leaves it out.</summary>
+        public JsonObject Meta;
+
         public JsonObject ToJson()
         {
-            return new JsonObject
+            var json = new JsonObject
             {
                 ["name"] = Name,
                 ["description"] = Description,
                 ["inputSchema"] = InputSchema
             };
+            if (Meta != null) json["_meta"] = Meta;
+            return json;
         }
     }
 

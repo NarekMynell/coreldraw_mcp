@@ -29,12 +29,40 @@ namespace CorelMcp.Corel
         public static bool IsInitialized { get { return _app != null; } }
 
         /// <summary>
+        /// What runs every marshalled call for a server outside CorelDRAW (<c>src/CorelMcpHost</c>), on the
+        /// bridge's thread: it attaches to CorelDRAW first, or again once it was closed. Null inside
+        /// CorelDRAW, whose Application the add-on is handed at startup.
+        /// </summary>
+        private static Func<Func<object>, object> _around;
+
+        /// <summary>
+        /// Make the calling thread (STA, pumping messages) the one every call is marshalled to, before any
+        /// CorelDRAW is attached.
+        /// </summary>
+        public static void InitializeHost(Func<Func<object>, object> around)
+        {
+            if (around == null) throw new ArgumentNullException("around");
+            BindToThisThread(null);
+            _around = around;
+        }
+
+        /// <summary>The CorelDRAW the calls go to from now on; null once it is gone.</summary>
+        public static void Attach(corel.Application application)
+        {
+            _app = application;
+        }
+
+        /// <summary>
         /// Called from the add-on entry point (which CorelDRAW invokes on its UI thread).
         /// </summary>
         public static void Initialize(corel.Application application)
         {
             if (application == null) throw new ArgumentNullException("application");
+            BindToThisThread(application);
+        }
 
+        private static void BindToThisThread(corel.Application application)
+        {
             lock (Gate)
             {
                 _app = application;
@@ -92,7 +120,8 @@ namespace CorelMcp.Corel
         {
             if (func == null) throw new ArgumentNullException("func");
 
-            if (_app == null)
+            var around = _around;
+            if (_app == null && around == null)
                 throw new InvalidOperationException("CorelBridge is not initialised.");
 
             if (Thread.CurrentThread.ManagedThreadId == _uiThreadId)
@@ -102,7 +131,7 @@ namespace CorelMcp.Corel
             if (marshaller == null)
                 throw new InvalidOperationException("CorelBridge marshaller is not available.");
 
-            var call = new ScheduledCall<T>(func);
+            var call = new ScheduledCall<T>(around == null ? func : () => (T)around(() => func()));
             var async = marshaller.BeginInvoke((Action)(() => call.Execute()));
 
             if (!async.AsyncWaitHandle.WaitOne(InvokeTimeoutMs))
