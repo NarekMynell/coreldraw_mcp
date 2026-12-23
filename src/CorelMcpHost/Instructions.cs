@@ -21,7 +21,10 @@ namespace CorelMcp.Host
                 "- A new shape gets CorelDRAW's default outline (a hairline): set or remove it.\n" +
                 "- Indices move when shapes are added, deleted or reordered. Name what you make and find it by name.\n" +
                 "- Look with `preview` at what you changed before you say it is done.\n" +
-                "- For cutting, everything must be a curve: text and effects are converted first, contours closed.\n";
+                "- Text that is not Latin (Armenian, Cyrillic): `list_fonts` names the fonts that have its letters. " +
+                "CorelDRAW does not say when a font lacks them.\n" +
+                "- For cutting, everything must be a curve: text and effects are converted first, contours closed. " +
+                "`export_dxf` writes true size in millimetres.\n";
         }
     }
 }

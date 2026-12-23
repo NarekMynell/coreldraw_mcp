@@ -85,6 +85,8 @@ namespace CorelMcp.Host
 
             var registry = ToolCatalog.Build();
             WorkingUnit.Follow(registry);
+            DxfExport.Follow(registry);
+            Fonts.Watch(registry);
             ToolListing.Shape(registry);
             var protocol = new McpProtocol(registry)
             {

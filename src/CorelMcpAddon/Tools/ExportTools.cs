@@ -155,7 +155,7 @@ namespace CorelMcp.Tools
             });
         }
 
-        private static JsonValue ExportVector(corel.Document doc, string path, string format,
+        internal static JsonValue ExportVector(corel.Document doc, string path, string format,
             corel.cdrFilter filter, corel.cdrExportRange range)
         {
             var full = FullPath(path);
@@ -298,7 +298,7 @@ namespace CorelMcp.Tools
         /// <c>cdrSelection</c> — <paramref name="selection"/> is then the resolved shapes.
         /// Runs on the CorelDRAW thread.
         /// </summary>
-        private static corel.cdrExportRange ResolveRange(JsonObject args, out List<corel.Shape> selection)
+        internal static corel.cdrExportRange ResolveRange(JsonObject args, out List<corel.Shape> selection)
         {
             var value = ToolArgs.String(args, "range", "page").Trim().ToLowerInvariant();
             if (value == "page")

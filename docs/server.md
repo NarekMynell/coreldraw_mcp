@@ -11,6 +11,10 @@ It adds what the add-on can't do from inside:
   time limit, or that the client takes back, is stopped.
 - **`search_api`**: the object model of the CorelDRAW installed here, offline: signatures, Corel's line about each member,
   constants, and the options of the export filters.
+- **`list_fonts`**: the installed fonts that have every letter of a text. CorelDRAW says nothing when a font lacks
+  Armenian or Cyrillic letters and sets others in their place; `create_text` and `create_paragraph_text` tell of it here.
+- **`export_dxf` for a cutting table**: in millimetres (or `unit`), for AutoCAD 2000 (or `version`), text as curves (or
+  not). When CorelDRAW does not take these options the file is written all the same, and the answer says so.
 - **A CorelDRAW of its own** (`--background`): on a Windows desktop no screen shows. It never takes the focus, and it is
   never the one a person or another session works in: should Windows hand that one over, the call refuses it.
 - **Dialogs never hold a call for good.** In a CorelDRAW nobody sees they are closed as Cancel would and the answer says
@@ -89,5 +93,8 @@ of the compiler is one change in three places: `build.ps1` (its version and hash
 
 On CorelDRAW 2024 (25.2.1): the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW started with
 `--background` has all its windows on the hidden desktop, and that one which stops at its sign-in is ended and told of in
-11 s. Not tried live yet, for the CorelDRAW at hand was not signed in: drawing, pictures, exports and saving, two hidden
-CorelDRAWs at work at once, and one beside a person's own.
+11 s. `list_fonts` agrees with the letter tables in the font files themselves (425 fonts, 19 of them with every Armenian
+letter, in 0.3 s with the server's start).
+
+Not tried live yet, for the CorelDRAW at hand was not signed in: drawing, pictures, exports (the DXF's options among
+them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own.

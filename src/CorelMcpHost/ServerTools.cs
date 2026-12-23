@@ -49,6 +49,8 @@ namespace CorelMcp.Tools
                 Schema.Required(("query", Schema.Str("A type, Type.Member, or words."))),
                 args => ApiIndex.Installed.Value.Search(ToolArgs.String(args, "query")));
 
+            Fonts.Register(registry);
+
             registry.Define(
                 "server_status",
                 "The server's version and settings, and which CorelDRAW it works in, if any yet.",

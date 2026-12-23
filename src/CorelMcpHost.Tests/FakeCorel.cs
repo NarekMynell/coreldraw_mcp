@@ -23,6 +23,9 @@ namespace CorelMcpHost.Tests
         /// <summary>The documents open in it.</summary>
         public readonly List<corel.Document> Open = new List<corel.Document>();
 
+        /// <summary>The font a text gets when none is named.</summary>
+        public string UsualFont = "Arial";
+
         public readonly corel.Application App;
         public readonly corel.Document Doc;
 
@@ -36,7 +39,8 @@ namespace CorelMcpHost.Tests
                 ("get_Name", _ => "Layer 1"),
                 ("get_Shapes", _ => shapes),
                 ("CreateRectangle2", given => Shape(corel.cdrShapeType.cdrRectangleShape,
-                    (double)given[0], (double)given[1], (double)given[2], (double)given[3])));
+                    (double)given[0], (double)given[1], (double)given[2], (double)given[3])),
+                ("CreateArtisticText", given => Text((double)given[0], (double)given[1], (string)given[5])));
             var area = Make<corel.Rect>("page area", ("get_Width", _ => 210.0), ("get_Height", _ => 297.0));
             var page = Make<corel.Page>("page",
                 ("get_Name", _ => "Page 1"), ("get_Index", _ => 1), ("get_SizeWidth", _ => 210.0),
@@ -50,6 +54,7 @@ namespace CorelMcpHost.Tests
                 ("get_Count", _ => Open.Count), ("get_Item", given => Open[Convert.ToInt32(given[0]) - 1]));
             App = Make<corel.Application>("app",
                 ("get_ActiveDocument", _ => Open.FirstOrDefault()), ("get_Documents", _ => documents),
+                ("get_ActiveShape", _ => Shapes.LastOrDefault()),
                 ("CreateStructExportOptions", _ => Make<corel.StructExportOptions>("options")));
         }
 
@@ -70,14 +75,23 @@ namespace CorelMcpHost.Tests
             }.Concat(answers).ToArray());
         }
 
-        public corel.Shape Shape(corel.cdrShapeType type, double x, double y, double width, double height)
+        public corel.Shape Shape(corel.cdrShapeType type, double x, double y, double width, double height,
+            corel.Text text = null)
         {
             var number = Shapes.Count + 1;
             var shape = Make<corel.Shape>("shape" + number,
                 ("get_StaticID", _ => number), ("get_Type", _ => type), ("get_LeftX", _ => x), ("get_BottomY", _ => y),
-                ("get_SizeWidth", _ => width), ("get_SizeHeight", _ => height), ("get_Name", null));
+                ("get_SizeWidth", _ => width), ("get_SizeHeight", _ => height), ("get_Name", null),
+                ("get_Text", _ => text));
             Shapes.Add(shape);
             return shape;
+        }
+
+        private corel.Shape Text(double x, double y, string font)
+        {
+            var story = Make<corel.TextRange>("story", ("get_Font", _ => font == "" ? UsualFont : font));
+            return Shape(corel.cdrShapeType.cdrTextShape, x, y, 60, 10,
+                Make<corel.Text>("text", ("get_Story", _ => story)));
         }
 
         /// <summary>An object of the interface: what isn't answered is kept from its setter, else empty.</summary>
