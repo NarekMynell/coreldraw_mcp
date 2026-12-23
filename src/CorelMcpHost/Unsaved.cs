@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using CorelMcp.Config;
 using CorelMcp.Json;
 using CorelMcp.Tools;
 using corel = Corel.Interop.VGCore;
@@ -8,9 +9,9 @@ using corel = Corel.Interop.VGCore;
 namespace CorelMcp.Host
 {
     /// <summary>
-    /// What was drawn and not saved yet, put into files. A CorelDRAW document that has a file goes into it; any other
-    /// goes into the given folder as a new one: one never saved, and one opened from another format (a client's DXF),
-    /// whose file stays as it came.
+    /// What was drawn and not saved yet, put into files of the given folder. A document that has its own there goes into
+    /// it. Any other becomes a new one: one never saved, one opened from another format (a client's DXF) or from another
+    /// folder, whose file stays as it came, and one whose own file can't be written.
     /// </summary>
     internal static class Unsaved
     {
@@ -19,7 +20,9 @@ namespace CorelMcp.Host
         /// <summary>Save every document that has changed; one that can't be is told, and holds up no other.</summary>
         public static JsonObject Save(corel.Application app, string folder)
         {
+            folder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
             var saved = new JsonArray();
+            var copies = new JsonArray();
             var failed = new JsonArray();
             for (var i = 1; i <= app.Documents.Count; i++)
             {
@@ -27,13 +30,18 @@ namespace CorelMcp.Host
                 if (!doc.Dirty) continue;
                 try
                 {
-                    if (DocumentTools.HasItsFile(doc)) doc.Save();
-                    else
+                    var own = DocumentTools.HasItsFile(doc) ? doc.FullFileName : null;
+                    if (own != null && PathPolicy.IsInside(Path.GetFullPath(own), folder) && IntoItsFile(doc))
                     {
-                        Directory.CreateDirectory(folder);
-                        doc.SaveAs(FreePath(folder, doc.Name), null);
+                        saved.Add(own);
+                        continue;
                     }
-                    saved.Add(doc.FullFileName);
+                    Directory.CreateDirectory(folder);
+                    var path = FreePath(folder, doc.Name);
+                    doc.SaveAs(path, null);
+                    if (!File.Exists(path)) throw new IOException("CorelDRAW wrote no file");
+                    saved.Add(path);
+                    if (own != null) copies.Add(new JsonObject { ["of"] = own, ["file"] = path });
                 }
                 catch (Exception ex) when (!CorelConnection.IsGone(ex))
                 {
@@ -41,13 +49,31 @@ namespace CorelMcp.Host
                     failed.Add(new JsonObject { ["name"] = doc.Name, ["error"] = ex.Message });
                 }
             }
-            return new JsonObject { ["saved"] = saved, ["failed"] = failed };
+            return new JsonObject { ["saved"] = saved, ["copies"] = copies, ["failed"] = failed };
         }
 
         /// <summary>The answer when there is no CorelDRAW to save anything in.</summary>
         public static JsonObject Nothing()
         {
-            return new JsonObject { ["saved"] = new JsonArray(), ["failed"] = new JsonArray() };
+            return new JsonObject
+            {
+                ["saved"] = new JsonArray(), ["copies"] = new JsonArray(), ["failed"] = new JsonArray()
+            };
+        }
+
+        /// <summary>Whether a document went into its own file: not into a read-only one, or one another program holds.</summary>
+        private static bool IntoItsFile(corel.Document doc)
+        {
+            try
+            {
+                doc.Save();
+                return !doc.Dirty;
+            }
+            catch (Exception ex) when (!CorelConnection.IsGone(ex))
+            {
+                Log.Warn("Could not write '" + doc.Name + "', so a copy is kept: " + ex.Message);
+                return false;
+            }
         }
 
         internal static string FreePath(string folder, string name)

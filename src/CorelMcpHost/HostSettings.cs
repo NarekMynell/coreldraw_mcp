@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using CorelMcp.Config;
 
 namespace CorelMcp.Host
@@ -9,9 +10,10 @@ namespace CorelMcp.Host
     {
         public const string BackgroundVariable = "CORELDRAW_MCP_BACKGROUND";
         public const string OwnerVariable = "CORELDRAW_MCP_OWNER";
+        private const string RootsVariable = "CORELDRAW_MCP_ALLOWED_ROOTS";
 
-        /// <summary>Folders file arguments must lie in; empty lets them lie anywhere.</summary>
-        public string AllowedRoots = "";
+        /// <summary>Folders file arguments must lie in; none lets them lie anywhere.</summary>
+        public string[] AllowedRoots = new string[0];
 
         /// <summary>Tools the client neither sees nor may call.</summary>
         public string DisabledTools = "";
@@ -28,6 +30,9 @@ namespace CorelMcp.Host
         /// <summary>The program that runs the server's work for it (the Opus app): it gets the tools meant for one.</summary>
         public bool Keeper;
 
+        /// <summary>Where what is not saved goes when the CorelDRAW ends with this server.</summary>
+        public string Unsaved = LocalFolder("unsaved");
+
         /// <summary>The longest one call may take.</summary>
         public TimeSpan Timeout = TimeSpan.FromMinutes(15);
 
@@ -39,16 +44,49 @@ namespace CorelMcp.Host
         internal static HostSettings From(Func<string, string> read)
         {
             var settings = new HostSettings();
-            settings.AllowedRoots = read("CORELDRAW_MCP_ALLOWED_ROOTS") ?? "";
+            settings.AllowedRoots = Folders(read(RootsVariable));
             settings.DisabledTools = read("CORELDRAW_MCP_DISABLED_TOOLS") ?? "";
             settings.Background = Switch(read(BackgroundVariable), false);
             settings.Owner = settings.Background && Switch(read(OwnerVariable), false);
             settings.Code = Switch(read("CORELDRAW_MCP_CODE"), true);
             settings.Keeper = Switch(read("CORELDRAW_MCP_KEEPER"), false);
+            var unsaved = read("CORELDRAW_MCP_UNSAVED");
+            if (!string.IsNullOrWhiteSpace(unsaved)) settings.Unsaved = unsaved;
             int seconds;
             if (int.TryParse(read("CORELDRAW_MCP_TIMEOUT"), out seconds) && seconds > 0)
                 settings.Timeout = TimeSpan.FromSeconds(seconds);
             return settings;
+        }
+
+        /// <summary>
+        /// The folders of a list, '|' between them: the one of the usual separators that no path can hold. A list that
+        /// can't be read holds the server back, for without one every file on the PC is within reach.
+        /// </summary>
+        private static string[] Folders(string value)
+        {
+            if (string.IsNullOrEmpty(value)) return new string[0];
+            var folders = value.Split('|').Select(one => one.Trim()).Where(one => one.Length > 0).ToArray();
+            if (folders.Length == 0) throw new ArgumentException(RootsVariable + " names no folder.");
+            foreach (var folder in folders)
+                if (!IsWhole(folder))
+                    throw new ArgumentException(RootsVariable + ": '" + folder + "' is not the full path of a folder.");
+            return folders;
+        }
+
+        /// <summary>Whether a path means the same whatever folder the server runs in.</summary>
+        private static bool IsWhole(string path)
+        {
+            try { return (Path.GetPathRoot(path) ?? "").Length > 2 && Path.GetFullPath(path).Length > 0; }
+            catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
+            {
+                return false;
+            }
+        }
+
+        private static string LocalFolder(string name)
+        {
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CorelMcp", name);
         }
 
         private static bool Switch(string value, bool otherwise)
@@ -63,7 +101,7 @@ namespace CorelMcp.Host
         {
             return new AddonConfig
             {
-                AllowedRoots = AllowedRoots,
+                AllowedRootList = AllowedRoots,
                 DisabledTools = DisabledTools,
                 CheckForUpdates = false,
                 AutoStart = false
@@ -79,8 +117,7 @@ namespace CorelMcp.Host
             if (Environment.GetEnvironmentVariable(Log.PathVariable) != null) return;
             try
             {
-                var folder = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CorelMcp", "logs");
+                var folder = LocalFolder("logs");
                 Directory.CreateDirectory(folder);
                 var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
                 var id = System.Diagnostics.Process.GetCurrentProcess().Id;

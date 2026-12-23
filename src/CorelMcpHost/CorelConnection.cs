@@ -5,7 +5,6 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using CorelMcp.Corel;
-using CorelMcp.Tools;
 using corel = Corel.Interop.VGCore;
 
 namespace CorelMcp.Host
@@ -100,9 +99,8 @@ namespace CorelMcp.Host
 
             var asked = DateTime.Now;
             _abandoned = null;
-            var app = _settings.Background ? InTurn(() => Create(type)) : Create(type);
-            var process = ProcessOf(app);
-            if (_settings.Background) process = OnThisDesktop(app, process);
+            var app = InTurn(() => Create(type));
+            var process = OnThisDesktop(app, ProcessOf(app));
             var started = process != null && process.StartTime >= asked.AddSeconds(-1);
 
             _app = app;
@@ -120,24 +118,28 @@ namespace CorelMcp.Host
         }
 
         /// <summary>
-        /// In the background the server works in the CorelDRAW of its own desktop and in no other: one a person or another
-        /// session works in, should Windows ever hand it over, is let go untouched.
+        /// The server works in the CorelDRAW of its own desktop and in no other: one that a person, or another session in
+        /// the background, works in, should Windows ever hand it over, is let go untouched.
         /// </summary>
-        private static Process OnThisDesktop(corel.Application app, Process process)
+        private Process OnThisDesktop(corel.Application app, Process process)
         {
             var here = NativeWindows.ProgramsHere(Program);
             if (process == null && here.Length == 1) return Process.GetProcessById(here[0]);
             if (process != null && here.Contains(process.Id)) return process;
+            if (process == null && !_settings.Background) return null; // it answers, and the person sees which it is
             if (process != null) process.Dispose();
             Marshal.FinalReleaseComObject(app);
-            throw new InvalidOperationException(
-                "Windows answered with a CorelDRAW that is not this session's own (somebody else works in it), so nothing " +
-                "was done. Tell the person that CorelDRAW can work in the background here only while no other is open.");
+            throw new InvalidOperationException(_settings.Background
+                ? "Windows answered with a CorelDRAW that is not this session's own (somebody else works in it), so " +
+                  "nothing was done. Tell the person that CorelDRAW can work in the background here only while no other " +
+                  "is open."
+                : "Windows answered with a CorelDRAW that works in the background for somebody else, so nothing was done. " +
+                  "Try again in a moment, or ask the person to open CorelDRAW.");
         }
 
         /// <summary>
         /// Windows starts one CorelDRAW at a time, and a session that asks meanwhile waits for another's: so that none is
-        /// handed the one another has just started, those in the background start in turn.
+        /// handed the one another has just started, they start in turn.
         /// </summary>
         private static corel.Application InTurn(Func<corel.Application> create)
         {
@@ -313,44 +315,61 @@ namespace CorelMcp.Host
         }
 
         /// <summary>
-        /// End the CorelDRAW, one that is nobody's but the server's: the caller sees to that. A document that has its file is
-        /// saved first when asked; the rest is let go without a question. Its documents closed, it is ended and not quit:
-        /// so it never writes its settings and workspace over those of the CorelDRAW a person works in.
+        /// End the CorelDRAW, one that is nobody's but the server's: the caller sees to that, and to what must be saved
+        /// before (<see cref="Unsaved"/>). Returns the documents whose changes went with it. Its documents closed, it is
+        /// ended and not quit: so it never writes its settings and workspace over those of the CorelDRAW a person works in.
         /// </summary>
-        public void End(bool save, List<string> saved, List<string> lost)
+        public List<string> End()
         {
+            var lost = new List<string>();
             var app = _app;
-            if (app == null) return;
-            for (var i = app.Documents.Count; i >= 1; i--)
+            if (app == null) return lost;
+            try
             {
-                var doc = app.Documents[i];
-                if (doc.Dirty)
-                {
-                    var file = doc.FullFileName;
-                    if (save && DocumentTools.HasItsFile(doc))
-                    {
-                        doc.Save();
-                        saved.Add(file);
-                    }
-                    else
-                    {
-                        lost.Add(string.IsNullOrEmpty(file) ? doc.Name : file);
-                        doc.Dirty = false;
-                    }
-                }
-                doc.Close();
+                for (var i = app.Documents.Count; i >= 1; i--) LetGo(app.Documents[i], lost);
+            }
+            catch (COMException ex)
+            {
+                Log.Warn("Its documents stay open as CorelDRAW ends: " + ex.Message);
             }
             var process = _process;
             _process = null; // kept until it has ended
             if (process == null) app.Quit();
             Drop();
-            if (process == null) return;
+            if (process == null) return lost;
             using (process)
             {
                 try { process.Kill(); }
-                catch (InvalidOperationException) { return; } // it has ended by itself
+                catch (InvalidOperationException) { return lost; } // it has ended by itself
                 process.WaitForExit(15000);
             }
+            return lost;
+        }
+
+        /// <summary>Close a document without a question; its changes, if any, are lost.</summary>
+        private static void LetGo(corel.Document doc, List<string> lost)
+        {
+            if (doc.Dirty)
+            {
+                lost.Add(string.IsNullOrEmpty(doc.FullFileName) ? doc.Name : doc.FullFileName);
+                doc.Dirty = false;
+            }
+            doc.Close();
+        }
+
+        /// <summary>The server ends, and the CorelDRAW that is its own with it: what is not saved goes into a folder.</summary>
+        public void Leave()
+        {
+            try
+            {
+                var kept = Unsaved.Save(_app, _settings.Unsaved);
+                if (kept["saved"].Count + kept["failed"].Count > 0) Log.Info("As the server ends: " + kept);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("What was not saved is lost: " + ex.Message);
+            }
+            End();
         }
     }
 }

@@ -110,8 +110,8 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "save_documents",
-                "Save every document that has changed; one that was never saved goes into the folder, under its name.",
-                Schema.Required(("folder", Schema.Str("Where the never saved ones go."))),
+                "Save every document that has changed: one of the folder's into its file, any other as a new file there.",
+                Schema.Required(("folder", Schema.Str("The folder of the work."))),
                 args =>
                 {
                     var folder = PathPolicy.EnsureAllowed(ToolArgs.String(args, "folder"), "folder");
@@ -134,16 +134,14 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "end_coreldraw",
-                "End the CorelDRAW it keeps: documents that have a file are saved first, unless told otherwise.",
-                Schema.Object(new JsonObject { ["save"] = Schema.Bool("Default true.") }),
+                "End the CorelDRAW it keeps. What is not saved is lost: save_documents comes first.",
+                Schema.Object(new JsonObject()),
                 args =>
                 {
-                    var save = ToolArgs.Bool(args, "save", true);
-                    var saved = new List<string>();
                     var lost = new List<string>();
                     if (HostContext.Connection.Pid != 0 && CorelConnection.AnyHere())
-                        CorelBridge.Run(() => HostContext.Connection.End(save, saved, lost));
-                    return new JsonObject { ["saved"] = Strings(saved), ["lost"] = Strings(lost) };
+                        CorelBridge.Run(() => lost.AddRange(HostContext.Connection.End()));
+                    return new JsonObject { ["lost"] = Strings(lost) };
                 });
         }
 
@@ -168,7 +166,7 @@ namespace CorelMcp.Tools
                 ["attached"] = pid != 0,
                 ["background"] = settings.Background,
                 ["code"] = settings.Code,
-                ["allowedRoots"] = settings.AllowedRoots,
+                ["allowedRoots"] = Strings(settings.AllowedRoots),
                 ["tools"] = registry.List().Count,
                 ["log"] = Log.CurrentPath
             };

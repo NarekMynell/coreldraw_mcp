@@ -29,19 +29,18 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void A_changed_document_goes_into_its_file_and_a_new_one_into_the_folder()
         {
-            Directory.CreateDirectory(_folder);
+            var inside = Directory.CreateDirectory(Path.Combine(_folder, "signs")).FullName;
             File.WriteAllText(Path.Combine(_folder, "Untitled-1.cdr"), "somebody's");
-            _fake.Open.Add(_fake.Document("sign", @"C:\work", "sign.cdr", ("get_Dirty", _ => true)));
-            _fake.Open.Add(_fake.Document("kept", @"C:\work", "kept.cdr", ("get_Dirty", _ => false)));
-            _fake.Open.Add(_fake.Document("fresh", "", "Untitled-1", ("get_Dirty", _ => true)));
-            _fake.Open.Add(_fake.Document("client", @"C:\work", "client.dxf", ("get_Dirty", _ => true)));
+            _fake.Open.Add(_fake.Changed("sign", inside, "sign.cdr"));
+            _fake.Open.Add(_fake.Document("kept", _folder, "kept.cdr"));
+            _fake.Open.Add(_fake.Changed("fresh", "", "Untitled-1"));
+            _fake.Open.Add(_fake.Changed("client", _folder, "client.dxf"));
 
-            var said = Unsaved.Save(_fake.App, _folder);
+            var said = Unsaved.Save(_fake.App, _folder.ToUpperInvariant() + @"\");
 
-            Assert.Equal(new[]
-            {
-                @"C:\work\sign.cdr", Path.Combine(_folder, "Untitled-1 (2).cdr"), Path.Combine(_folder, "client.cdr")
-            }, ((JsonArray)said["saved"]).Select(one => one.AsString()));
+            Assert.Equal(new[] { Path.Combine(inside, "sign.cdr"), "Untitled-1 (2).cdr", "client.cdr" },
+                Texts(said["saved"]).Select((file, at) => at == 0 ? file : Path.GetFileName(file)));
+            Assert.Equal(0, said["copies"].Count);
             Assert.Equal(0, said["failed"].Count);
             Assert.Contains("sign.Save()", _fake.Calls);
             Assert.DoesNotContain("client.Save()", _fake.Calls);
@@ -49,17 +48,59 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
-        public void One_that_cannot_be_saved_holds_up_no_other()
+        public void A_file_of_another_folder_stays_as_it_was_and_its_changes_become_a_copy()
         {
-            _fake.Open.Add(_fake.Document("locked", @"C:\work", "locked.cdr", ("get_Dirty", _ => true),
-                ("Save", _ => { throw new InvalidOperationException("the file is read-only"); })));
-            _fake.Open.Add(_fake.Document("sign", @"C:\work", "sign.cdr", ("get_Dirty", _ => true)));
+            Directory.CreateDirectory(_folder);
+            _fake.Open.Add(_fake.Changed("logo", _folder + " of a client", "logo.cdr"));
 
             var said = Unsaved.Save(_fake.App, _folder);
 
-            Assert.Equal(@"C:\work\sign.cdr", said["saved"][0].AsString());
-            Assert.Equal("locked.cdr", said["failed"][0]["name"].AsString());
-            Assert.Equal("the file is read-only", said["failed"][0]["error"].AsString());
+            var copy = Path.Combine(_folder, "logo.cdr");
+            Assert.DoesNotContain("logo.Save()", _fake.Calls);
+            Assert.True(File.Exists(copy));
+            Assert.Equal(new[] { copy }, Texts(said["saved"]));
+            Assert.Equal(Path.Combine(_folder + " of a client", "logo.cdr"), said["copies"][0]["of"].AsString());
+            Assert.Equal(copy, said["copies"][0]["file"].AsString());
+        }
+
+        [Theory]
+        [InlineData(true)] // CorelDRAW says so
+        [InlineData(false)] // a window told it, and was closed: the document is still changed
+        public void What_cannot_go_into_its_own_file_goes_beside_it(bool told)
+        {
+            Directory.CreateDirectory(_folder);
+            File.WriteAllText(Path.Combine(_folder, "sign.cdr"), "read-only");
+            _fake.Open.Add(_fake.Changed("sign", _folder, "sign.cdr", ("Save", _ =>
+            {
+                if (told) throw new InvalidOperationException("the file is read-only");
+                return null;
+            })));
+
+            var said = Unsaved.Save(_fake.App, _folder);
+
+            Assert.Equal("read-only", File.ReadAllText(Path.Combine(_folder, "sign.cdr")));
+            Assert.Equal(Path.Combine(_folder, "sign (2).cdr"), said["copies"][0]["file"].AsString());
+            Assert.Equal(0, said["failed"].Count);
+        }
+
+        [Fact]
+        public void One_that_cannot_be_saved_holds_up_no_other()
+        {
+            _fake.Open.Add(_fake.Changed("stuck", "", "stuck",
+                ("SaveAs", _ => { throw new InvalidOperationException("the disk is full"); })));
+            _fake.Open.Add(_fake.Changed("silent", "", "silent", ("SaveAs", _ => null)));
+            _fake.Open.Add(_fake.Changed("sign", _folder, "sign.cdr"));
+
+            var said = Unsaved.Save(_fake.App, _folder);
+
+            Assert.Equal(new[] { Path.Combine(_folder, "sign.cdr") }, Texts(said["saved"]));
+            Assert.Equal(new[] { "stuck: the disk is full", "silent: CorelDRAW wrote no file" },
+                ((JsonArray)said["failed"]).Select(one => one["name"].AsString() + ": " + one["error"].AsString()));
+        }
+
+        private static string[] Texts(JsonValue array)
+        {
+            return ((JsonArray)array).Select(one => one.AsString()).ToArray();
         }
 
         [Theory]
@@ -82,6 +123,7 @@ namespace CorelMcpHost.Tests
             settings.CropMarks = true;
             settings.EncryptType = corel.pdfEncryptionType.pdfEncryptTypeAES;
             settings.OpenPassword = "secret";
+            settings.Author = "Somebody";
             settings.PublishRange = corel.pdfExportRange.pdfSelection;
             var seen = "";
             var pages = _fake.Make<corel.Pages>("pages", ("get_Count", _ => 2), ("get_Item", given =>
@@ -92,7 +134,8 @@ namespace CorelMcpHost.Tests
                 ("get_Pages", _ => pages), ("PublishToPDF", given =>
                 {
                     seen = settings.ColorMode + " " + settings.CropMarks + " " + settings.TextAsCurves + " " +
-                           settings.EncryptType + " [" + settings.OpenPassword + "] " + settings.PublishRange;
+                           settings.EncryptType + " [" + settings.OpenPassword + settings.Author + "] " +
+                           settings.PublishRange;
                     File.WriteAllText((string)given[0], "%PDF-");
                     return null;
                 })));
@@ -105,6 +148,7 @@ namespace CorelMcpHost.Tests
             Assert.False(settings.TextAsCurves);
             Assert.Equal(corel.pdfEncryptionType.pdfEncryptTypeAES, settings.EncryptType);
             Assert.Equal("secret", settings.OpenPassword);
+            Assert.Equal("Somebody", settings.Author);
             Assert.Equal(corel.pdfExportRange.pdfSelection, settings.PublishRange);
             Assert.Contains("sign.set_Dirty(False)", _fake.Calls);
             Assert.Equal(path, said["pdf"].AsString());

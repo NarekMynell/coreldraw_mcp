@@ -43,9 +43,10 @@ namespace CorelMcp.Config
                 throw new ToolArgumentException("'" + name + "' is not a valid path: " + ex.Message);
             }
 
-            var roots = config == null ? new string[0] : AllowedRoots(config);
-            if (roots.Length == 0) return full;
+            if (config == null || config.AllowedRootNames().Length == 0) return full;
 
+            // A list whose every entry is unreadable allows nothing.
+            var roots = AllowedRoots(config);
             foreach (var root in roots)
             {
                 if (IsInside(full, root)) return full;
@@ -60,7 +61,7 @@ namespace CorelMcp.Config
         /// True when <paramref name="path"/> is <paramref name="root"/> itself or sits below it.
         /// The trailing separator in the prefix keeps "C:\out2" from matching the root "C:\out".
         /// </summary>
-        private static bool IsInside(string path, string root)
+        internal static bool IsInside(string path, string root)
         {
             if (string.Equals(path, root, StringComparison.OrdinalIgnoreCase)) return true;
             return path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);

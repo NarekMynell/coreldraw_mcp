@@ -76,6 +76,19 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void Half_a_file_never_passes_for_a_whole_one()
+        {
+            var filter = new DxfFilter(_path, "the disk is full");
+            Answer("ExportEx", _ => filter);
+            Assert.ThrowsAny<Exception>(() => Export());
+
+            Answer("Export", _ => { File.WriteAllText(_path, "plain"); return null; });
+            var said = Export();
+            Assert.Equal("plain", File.ReadAllText(_path));
+            Assert.Contains("the disk is full", said["note"].AsString());
+        }
+
+        [Fact]
         public void No_file_at_all_is_a_failure()
         {
             Assert.Throws<InvalidOperationException>(() => Export());
@@ -104,10 +117,12 @@ namespace CorelMcpHost.Tests
         {
             public readonly System.Collections.Generic.List<string> Told = new System.Collections.Generic.List<string>();
             private readonly string _path;
+            private readonly string _failure;
 
-            public DxfFilter(string path)
+            public DxfFilter(string path, string failure = null)
             {
                 _path = path;
+                _failure = failure;
             }
 
             public int Units { set { Told.Add("Units " + value); } }
@@ -118,6 +133,7 @@ namespace CorelMcpHost.Tests
             {
                 Told.Add("Finish");
                 File.WriteAllText(_path, "0\nEOF\n");
+                if (_failure != null) throw new IOException(_failure);
             }
 
             public void Reset() { }

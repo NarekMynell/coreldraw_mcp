@@ -75,7 +75,8 @@ namespace CorelMcp.Host
                     WorkingUnit.Apply(doc);
                 }
 
-                if (ExportTools.Written(path) == before)
+                // One that failed on its way may have left half a file.
+                if (refused != null || ExportTools.Written(path) == before)
                 {
                     var plain = (JsonObject)ExportTools.ExportVector(doc, path, "dxf", corel.cdrFilter.cdrDXF, range);
                     plain["note"] = "Written with CorelDRAW's own settings, for it did not take the unit, the version " +

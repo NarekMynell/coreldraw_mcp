@@ -43,6 +43,12 @@ namespace CorelMcp.Config
         public string AllowedRoots { get; set; } = "";
 
         /// <summary>
+        /// The same directories as a list, for a host that has one: a directory's name may hold a comma or a semicolon.
+        /// Null, and AllowedRoots is read. Not persisted.
+        /// </summary>
+        public string[] AllowedRootList { get; set; }
+
+        /// <summary>
         /// Comma-separated names of tools that are hidden from tools/list and rejected by
         /// tools/call. Edited from the tool list in the docker panel.
         /// </summary>
@@ -69,7 +75,7 @@ namespace CorelMcp.Config
         /// </summary>
         public string[] AllowedRootNames()
         {
-            return SplitList(AllowedRoots, ',', ';');
+            return AllowedRootList ?? SplitList(AllowedRoots, ',', ';');
         }
 
         private static string[] SplitList(string value, params char[] separators)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CorelMcp;
+using CorelMcp.Config;
 using CorelMcp.Host;
 using CorelMcp.Json;
 using CorelMcp.Tools;
@@ -25,7 +26,8 @@ namespace CorelMcpHost.Tests
             Assert.False(settings.Owner);
             Assert.False(settings.Keeper);
             Assert.True(settings.Code);
-            Assert.Equal("", settings.AllowedRoots);
+            Assert.Empty(settings.AllowedRoots);
+            Assert.EndsWith(@"\CorelMcp\unsaved", settings.Unsaved);
             Assert.False(settings.ToEngine().CheckForUpdates);
         }
 
@@ -33,12 +35,37 @@ namespace CorelMcpHost.Tests
         public void The_environment_sets_it()
         {
             var settings = Settings(("CORELDRAW_MCP_BACKGROUND", "1"), ("CORELDRAW_MCP_CODE", "off"),
-                ("CORELDRAW_MCP_ALLOWED_ROOTS", @"C:\a;C:\b"), ("CORELDRAW_MCP_TIMEOUT", "30"));
+                ("CORELDRAW_MCP_ALLOWED_ROOTS", @"C:\a, b;c | C:\d"), ("CORELDRAW_MCP_TIMEOUT", "30"),
+                ("CORELDRAW_MCP_UNSAVED", @"C:\work"));
             Assert.True(settings.Background);
             Assert.False(settings.Owner);
             Assert.False(settings.Code);
-            Assert.Equal(new[] { @"C:\a", @"C:\b" }, settings.ToEngine().AllowedRootNames());
+            Assert.Equal(new[] { @"C:\a, b;c", @"C:\d" }, settings.ToEngine().AllowedRootNames());
+            Assert.Equal(@"C:\work", settings.Unsaved);
             Assert.Equal(30, settings.Timeout.TotalSeconds);
+        }
+
+        [Theory]
+        [InlineData(" ")]
+        [InlineData("|")]
+        [InlineData("work")]
+        [InlineData("C:work")]
+        [InlineData(@"\work")]
+        [InlineData(@"C:\work|b")]
+        [InlineData("C:\\work\u0001")]
+        public void Folders_that_cannot_be_read_hold_the_server_back(string given)
+        {
+            var refused = Assert.Throws<ArgumentException>(() => Settings(("CORELDRAW_MCP_ALLOWED_ROOTS", given)));
+            Assert.Contains("CORELDRAW_MCP_ALLOWED_ROOTS", refused.Message);
+        }
+
+        [Fact]
+        public void A_folder_with_a_comma_in_its_name_is_one_folder()
+        {
+            var engine = Settings(("CORELDRAW_MCP_ALLOWED_ROOTS", @"C:\Work\,x")).ToEngine();
+            Assert.Equal(@"C:\Work\,x\a.cdr", PathPolicy.EnsureAllowed(@"C:\Work\,x\a.cdr", "path", engine));
+            foreach (var outside in new[] { @"C:\Work\a.cdr", @"C:\Work\Sign\a.cdr", @"C:\Work\,x\..\a.cdr", @"C:\Work\,xy\a.cdr" })
+                Assert.Throws<ToolArgumentException>(() => PathPolicy.EnsureAllowed(outside, "path", engine));
         }
 
         [Fact]

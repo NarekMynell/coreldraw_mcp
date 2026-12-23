@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -168,8 +167,7 @@ namespace CorelMcp.Host
                 Environment.Exit(failure == null ? 0 : 1);
             }) { IsBackground = true, Name = "CorelMcp.Server" }.Start();
             Application.Run(context);
-            if (HostContext.Settings.Owner && HostContext.Connection.Pid != 0)
-                HostContext.Connection.End(true, new List<string>(), new List<string>());
+            if (HostContext.Settings.Owner && HostContext.Connection.Pid != 0) HostContext.Connection.Leave();
             if (failure != null) throw failure;
         }
     }

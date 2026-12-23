@@ -42,7 +42,7 @@ claude mcp add --scope user coreldraw -- C:\path\to\coreldraw-mcp.exe --backgrou
 ```
 
 The first works in the CorelDRAW open on the PC, or starts one. The second always has its own, unseen, which ends with
-the session: documents that have a file are saved then, the rest is lost.
+the session: what was not saved by then goes into `%LOCALAPPDATA%\CorelMcp\unsaved`, and no file is written over.
 
 ## Settings
 
@@ -50,13 +50,14 @@ Environment variables; a switch is off at `0`, `false`, `no` or `off`.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `CORELDRAW_MCP_ALLOWED_ROOTS` | anywhere | Folders, `;` between them, that file arguments must lie in. `run_code` isn't held to it |
+| `CORELDRAW_MCP_ALLOWED_ROOTS` | anywhere | Folders, `\|` between them, that file arguments must lie in. A list that can't be read holds the server back. `run_code` isn't held to it |
 | `CORELDRAW_MCP_DISABLED_TOOLS` | none | Tools the client neither sees nor may call, `,` between them |
 | `CORELDRAW_MCP_CODE` | on | Whether `run_code` is there. Off, together with the folders, is for work given by somebody else |
 | `CORELDRAW_MCP_TIMEOUT` | 900 | The longest one call may take, in seconds; a CorelDRAW nobody sees is ended then |
 | `CORELDRAW_MCP_LOG` | `%LOCALAPPDATA%\CorelMcp\logs\…` | The log file; the newest 20 are kept |
 | `CORELDRAW_MCP_BACKGROUND` | off | Says that this desktop is one no screen shows (`--background` sets it) |
 | `CORELDRAW_MCP_OWNER` | off | On such a desktop, ends its CorelDRAW with the server (`--background` sets it) |
+| `CORELDRAW_MCP_UNSAVED` | `%LOCALAPPDATA%\CorelMcp\unsaved` | Where what is not saved goes then, as `save_documents` puts it (below) |
 | `CORELDRAW_MCP_KEEPER` | off | Adds the tools of a program that keeps a CorelDRAW for its sessions (below) |
 
 `coreldraw-mcp call TOOL [JSON]` runs one tool from a command line, `--version` names the build.
@@ -68,9 +69,9 @@ With `CORELDRAW_MCP_KEEPER` on, four more tools, not meant for a model:
 | Tool | What it does |
 |---|---|
 | `start_coreldraw` | Attaches to the CorelDRAW on this desktop, or starts one; answers with its process |
-| `save_documents` `{folder}` | Saves every changed document: into its own `.cdr`, or as a new one in the folder (one never saved, or opened from another format, whose file stays as it came). `{saved, failed}` |
+| `save_documents` `{folder}` | Saves every changed document into the folder: into its own `.cdr` when that is there, any other as a new one. So a file from elsewhere stays as it was, and one that can't be written loses nothing (`copies`: which file, and where its changes are). `{saved, copies, failed}` |
 | `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi. The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
-| `end_coreldraw` `{save?}` | Closes its documents (saving those that have a file) and ends it. Ended and not quit, it never writes its settings over those of the CorelDRAW a person works in |
+| `end_coreldraw` | Closes its documents and ends it; what isn't saved by then is lost (`{lost}`). Ended and not quit, it never writes its settings over those of the CorelDRAW a person works in |
 
 A failure only a person can help (a sign-in as CorelDRAW starts, a dialog in a person's own) carries
 `"_meta": {"kind": "needs_person"}`.

@@ -62,17 +62,35 @@ namespace CorelMcpHost.Tests
         public corel.Document Document(string called, string folder, string name,
             params (string member, Func<object[], object> answer)[] answers)
         {
-            return Make<corel.Document>(called, new (string, Func<object[], object>)[]
+            return Document(called, folder, name, false, answers);
+        }
+
+        /// <summary>One with changes that no file has yet.</summary>
+        public corel.Document Changed(string called, string folder, string name,
+            params (string member, Func<object[], object> answer)[] answers)
+        {
+            return Document(called, folder, name, true, answers);
+        }
+
+        private corel.Document Document(string called, string folder, string name, bool dirty,
+            (string member, Func<object[], object> answer)[] answers)
+        {
+            var usual = new (string member, Func<object[], object> answer)[]
             {
                 ("get_Name", _ => name), ("get_FilePath", _ => folder),
                 ("get_FullFileName", _ => folder == "" ? "" : Path.Combine(folder, name)),
+                ("get_Dirty", _ => dirty), ("set_Dirty", given => dirty = (bool)given[0]),
+                ("Save", _ => dirty = false),
                 ("SaveAs", given =>
                 {
                     folder = Path.GetDirectoryName((string)given[0]);
                     name = Path.GetFileName((string)given[0]);
-                    return null;
+                    File.WriteAllText((string)given[0], "a drawing");
+                    return dirty = false;
                 })
-            }.Concat(answers).ToArray());
+            };
+            return Make<corel.Document>(called,
+                usual.Where(one => answers.All(other => other.member != one.member)).Concat(answers).ToArray());
         }
 
         public corel.Shape Shape(corel.cdrShapeType type, double x, double y, double width, double height,

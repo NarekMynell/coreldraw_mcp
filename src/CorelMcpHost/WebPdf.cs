@@ -46,6 +46,10 @@ namespace CorelMcp.Host
             ("Bookmarks", false),
             ("Thumbnails", false),
             ("EmbedFile", false),
+            ("Author", ""),
+            ("Subject", ""),
+            ("Keywords", ""),
+            ("Hyperlinks", false),
             ("EncryptType", "pdfEncryptTypeNone"),
             ("OpenPassword", ""),
             ("PermissionPassword", "")
