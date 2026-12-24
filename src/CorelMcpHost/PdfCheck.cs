@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using CorelMcp.Json;
+using CorelMcp.Tools;
 
 namespace CorelMcp.Host
 {
@@ -32,6 +33,16 @@ namespace CorelMcp.Host
 
         /// <summary>Only some of what is on a page went out: how large it is follows from that.</summary>
         public bool Part;
+
+        /// <summary>
+        /// The spot colours of the drawing, each of which should be an ink of its own in it, by its name; and which of some
+        /// that aren't is one that something was drawn with, for a drawing keeps the names of those it had.
+        /// </summary>
+        public List<string> Spots;
+        public Func<List<string>, List<string>> DrawnWith;
+
+        /// <summary>Its spot colours were to be mixed of the other inks.</summary>
+        public bool Mixed;
     }
 
     /// <summary>
@@ -69,7 +80,7 @@ namespace CorelMcp.Host
         private readonly List<string> _notes = new List<string>();
 
         private readonly Dictionary<string, int> _inks = new Dictionary<string, int>();
-        private readonly HashSet<string> _outside = new HashSet<string>(), _inside = new HashSet<string>();
+        private readonly HashSet<string> _outside = new HashSet<string>(), _inside = new HashSet<string>(), _spots = new HashSet<string>();
         private readonly SortedSet<string> _closed = new SortedSet<string>();
         private readonly Places _wrong = new Places(), _coarse = new Places(), _thin = new Places(), _lost = new Places(),
             _every = new Places(), _damaged = new Places(), _cut = new Places(), _empty = new Places();
@@ -233,6 +244,8 @@ namespace CorelMcp.Host
             Told(PdfTrouble.Line, _problems, "something thin lies along the cut line, and a cut a hair off leaves a part of it: take it away or move it");
             if (_wrong.Count > 0)
                 _problems.Add("not everything is " + _colors + (_colors == _plan.Colors ? "" : ", as PDF/X-1a has it") + ": " + _wrong);
+            if (_plan.Spots != null) Spots();
+            if (_plan.Mixed && _spots.Count > 0) _problems.Add("spot colours are still inks of their own in it: " + string.Join(", ", _spots.Take(8)));
             if (_plan.Curves && fonts.Count > 0) _problems.Add("it still has text, not curves: in " + string.Join(", ", fonts.Take(8)));
             if (_outside.Count > 0)
                 _problems.Add("letters that aren't in the file, so a printer without them puts others: " +
@@ -263,6 +276,17 @@ namespace CorelMcp.Host
             if (_paint.Notes > 0)
                 _notes.Add(Counted(_paint.Notes, "note, stamp or form field in it that prints too", "notes, stamps or form fields in it that print too"));
             if (_plan.Part) _notes.Add("only some of the page's shapes went out, so what it measures was held to nothing");
+        }
+
+        /// <summary>Whether each spot colour that something was drawn with is an ink in it, called by the same name.</summary>
+        private void Spots()
+        {
+            var there = new HashSet<string>(_spots.Select(SpotColors.Key));
+            var lost = _plan.Spots.Where(one => !there.Contains(SpotColors.Key(one))).ToList();
+            if (lost.Count > 0) lost = _plan.DrawnWith(lost);
+            if (lost.Count > 0)
+                _problems.Add("spot colours the drawing has and the file hasn't, so a press or a cutter that goes by their names finds nothing: " +
+                              string.Join(", ", lost.Take(8)));
         }
 
         private void Told(PdfTrouble trouble, List<string> to, string what)
@@ -361,6 +385,7 @@ namespace CorelMcp.Host
 
                 _marks++;
                 if (ink.Named.Contains(PdfInk.Every)) _check._every.Add(What(mark, here[0]));
+                if (ink.Kind == "spot") _check._spots.UnionWith(ink.Named.Where(one => one != PdfInk.Every));
                 foreach (var name in ink.Kind == "spot" ? ink.Named : new[] { ink.Kind })
                 {
                     _check._inks.TryGetValue(name, out var count);

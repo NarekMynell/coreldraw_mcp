@@ -215,6 +215,7 @@ namespace CorelMcp.Host
                 "static Page page => scope.Page;\n" +
                 "static Layer layer => scope.Layer;\n" +
                 "static void print(object value) => scope.Print(value);\n" +
+                "static Color Spot(string name, string look = null) => scope.Spot(name, look);\n" +
                 "static void " + ScriptMarks.Mark + "(int line) => scope.At(line);\n" +
                 "public static object Run(CorelMcp.Host.ScriptScope given) { scope = given;\n").ToString();
         }

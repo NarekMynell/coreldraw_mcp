@@ -27,9 +27,10 @@ namespace CorelMcp.Tools
                 registry.Define(
                     "run_code",
                     "Run C# in CorelDRAW's object model: whatever CorelDRAW can do, in one call and one undo step. In " +
-                    "scope: app, doc, page, layer (the active ones), print(value), every type and every constant by its " +
-                    "bare name (cdrPDF). Give statements, with 'return' for what you want back (an anonymous object, a " +
-                    "list, shapes), or one expression. Collections count from 1 and need a type: " +
+                    "scope: app, doc, page, layer (the active ones), print(value), Spot(\"CutContour\") for a spot colour by " +
+                    "its name (and how one looks that no palette has: Spot(\"Dieline\", \"0,100,0,0\")), every type and every " +
+                    "constant by its bare name (cdrPDF). Give statements, with 'return' for what you want back (an anonymous " +
+                    "object, a list, shapes), or one expression. Collections count from 1 and need a type: " +
                     "foreach (Shape s in layer.Shapes), .Cast<Shape>().",
                     Schema.Required(("code", Schema.Str(
                         "E.g. var r = layer.CreateRectangle2(10, 10, 80, 40); " +

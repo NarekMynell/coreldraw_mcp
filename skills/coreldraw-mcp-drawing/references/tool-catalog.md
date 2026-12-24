@@ -55,8 +55,8 @@ default `range:"page"` renders the whole active page.
 | `create_rectangle` | `left`, `top`, `right`, `bottom` | `cornerRadius` | Create a rectangle on the active layer. Coordinates are in the document unit and measured from the page's bottom-left corner, with Y growing upwards. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill. |
 | `create_ellipse` | `left`, `top`, `right`, `bottom` | — | Create an ellipse on the active layer. Coordinates are in the document unit, with Y growing upwards from the page's bottom-left corner. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill. |
 | `create_line` | `startX`, `startY`, `endX`, `endY` | — | Create a straight line segment on the active layer. Coordinates are in the document unit. |
-| `create_polygon` | `cx`, `cy`, `radius`, `sides` | — | Create a regular polygon on the active layer. The first vertex lies on the positive X axis, so 'sides': 4 already yields a diamond (its vertices sit on the axes) — rotate by 45 for a square. The new shape carries CorelDRAW's default outline. |
-| `create_star` | `cx`, `cy`, `radius`, `points` | `innerRatio` | Create a star on the active layer. The outline is built from 2 x 'points' vertices alternating between 'radius' and 'radius' x 'innerRatio', with the first ray pointing straight up — the shape CorelDRAW's Star tool produces. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill. |
+| `create_polygon` | `cx`, `cy`, `radius`, `sides` | — | Create a regular polygon on the active layer. The first vertex lies on the positive X axis, so 'sides': 4 already yields a diamond (its vertices sit on the axes) — rotate by 45 for a square. |
+| `create_star` | `cx`, `cy`, `radius`, `points` | `innerRatio` | Create a star on the active layer. The outline is built from 2 x 'points' vertices alternating between 'radius' and 'radius' x 'innerRatio', with the first ray pointing straight up — the shape CorelDRAW's Star tool produces. |
 | `create_spiral` | `left`, `top`, `right`, `bottom` | `revolutions`, `spiralType`, `growthRate` | Create a spiral on the active layer. Coordinates are in the document unit. |
 | `create_graph_paper` | `left`, `top`, `right`, `bottom` | `columns`, `rows` | Create graph paper (a grid of rectangles) on the active layer. |
 | `create_curve` | `points` | `mode`, `closed` | Create a polyline or Bezier curve on the active layer. 'points' is an array of points; each point is [x, y] or an object { x, y, c1x, c1y, c2x, c2y }, where c1x/c1y is that point's INCOMING control handle and c2x/c2y its OUTGOING one. A handle the caller omits is smoothed with a Catmull-Rom tangent through the neighbouring points, which reproduces the Freehand / Pen / Bezier tools; with 'closed' the closing seam is smoothed as well. |
@@ -85,15 +85,15 @@ default `range:"page"` renders the whole active page.
 
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
-| `set_fill_color` | — | selector, `color`, `cmyk`, `gray` | Apply a uniform fill. Give 'color' as hex ("#FFCC00"), or 'cmyk' as "C,M,Y,K", or 'gray' as 0-100. |
+| `set_fill_color` | — | selector, `color`, `cmyk`, `gray`, `spot` | Apply a uniform fill: 'color', 'cmyk' or 'gray', or 'spot' for an ink or a cut line with a name of its own. |
 | `set_fill_none` | — | selector | Remove the fill so the shape becomes transparent inside. |
 | `set_fill_gradient` | — | selector, `from`, `to`, `gradientType`, `angle`, `steps`, `midpoint` | Apply a two-colour fountain (gradient) fill. |
 | `set_fill_pattern` | — | selector, `patternType`, `pattern`, `patternIndex`, `foreground`, `background`, `fillWidth` | Apply a pattern fill (two-colour, full-colour or bitmap pattern). |
 | `set_fill_texture` | — | selector, `library`, `texture` | Apply a texture fill from one of CorelDRAW's texture libraries. |
 | `set_fill_postscript` | — | selector, `fill`, `fillIndex` | Apply a PostScript fill by name or by index. |
-| `set_outline_color` | — | selector, `color`, `cmyk`, `gray` | Set the outline colour. Same colour arguments as set_fill_color. |
+| `set_outline_color` | — | selector, `color`, `cmyk`, `gray`, `spot` | Set the outline colour. Same colour arguments as set_fill_color. |
 | `set_outline_width` | — | selector, `width` | Set the outline width, in the document unit. |
-| `set_outline_none` | — | selector | Remove the outline from shapes, leaving a pure fill. Takes the usual shape selector (index / name / type / all); with no selector it applies to the current selection. |
+| `set_outline_none` | — | selector | Remove the outline from shapes, leaving a pure fill. |
 | `list_arrowheads` | — | — | List the arrowhead presets CorelDRAW offers for outlines: index, name and display name. Use one of these with set_outline_arrow instead of drawing an arrowhead with extra line segments. |
 | `set_outline_arrow` | — | selector, `start`, `end` | Put a real CorelDRAW arrowhead on the start and/or end of the outline. This is the correct way to draw an arrow: do not add separate lines for the head. Use list_arrowheads for the available names; 'start' and 'end' accept a name, a display name or an index, and 'none' removes the arrowhead. Arrowheads scale with the outline width, so set_outline_width controls their size. |
 | `set_transparency` | — | selector, `percent` | Apply a uniform transparency to the fill. |
@@ -188,7 +188,7 @@ default `range:"page"` renders the whole active page.
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
 | `export` | `path`, `format` | selector, `range`, `dpi`, `width`, `height`, `colors`, `transparent`, `antiAliasing`, `dithered`, `colorProfile`, `maintainLayers`, `compression` | Export the active page (or the chosen shapes) to any supported file format. Raster formats need an explicit size: pass 'dpi', or 'width'/'height'. Supported formats: eps, ai, pdf, svg, svgz, dxf, plt, wmf, emf (vector); png, jpg, tiff, gif, bmp, webp, psd, pcx, tga (raster). |
-| `export_pdf` | `path` | selector, `range`, `colors`, `bleed`, `cropMarks`, `textAsCurves`, `dpi`, `standard` | Publish the active page (or every one, or the chosen shapes) to a PDF file. What the call doesn't name is as in the document's own PDF settings, which stay as they are. |
+| `export_pdf` | `path` | selector, `range`, `colors`, `bleed`, `cropMarks`, `textAsCurves`, `dpi`, `spotColors`, `standard` | Publish the active page (or every one, or the chosen shapes) to a PDF file. What the call doesn't name is as in the document's own PDF settings, which stay as they are. |
 | `export_png` | `path` | selector, `range`, `dpi`, `width`, `height`, `colors`, `transparent`, `antiAliasing`, `dithered`, `colorProfile`, `maintainLayers`, `compression` | Export the active page (or the chosen shapes) to a PNG file. Needs an explicit size: pass 'dpi', or 'width'/'height'. |
 | `export_svg` | `path` | selector, `range` | Export the active page (or the chosen shapes) to an SVG file. |
 | `export_dxf` | `path` | selector, `range` | Export the active page (or the chosen shapes) to a DXF file (for laser cutting / CAD). |

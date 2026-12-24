@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
 using System.Text;
+using CorelMcp.Json;
+using CorelMcp.Tools;
 using corel = Corel.Interop.VGCore;
 
 namespace CorelMcp.Host
@@ -52,6 +54,16 @@ namespace CorelMcp.Host
         public corel.Page Page { get { return Doc.ActivePage; } }
 
         public corel.Layer Layer { get { return Doc.ActiveLayer; } }
+
+        /// <summary>
+        /// A spot colour by its name, from wherever it is found: the drawing, the palettes. <paramref name="look"/>, "C,M,Y,K"
+        /// or hex, is how one looks that no palette has.
+        /// </summary>
+        public corel.Color Spot(string name, string look = null)
+        {
+            return ShapeTarget.Spot(name ?? "",
+                look == null ? new JsonObject() : ShapeTarget.WithColor(new JsonObject { ["look"] = look }, "look"));
+        }
 
         public void Print(object value)
         {

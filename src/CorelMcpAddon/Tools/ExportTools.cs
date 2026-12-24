@@ -79,6 +79,7 @@ namespace CorelMcp.Tools
                               "Text as its outlines in the PDF, for a printer without the fonts; the drawing keeps its " +
                               "text.")),
                           ("dpi", Schema.Integer("The most its pictures keep: finer ones are brought down to this.")),
+                          ("spotColors", Schema.Bool("Spot colours stay inks of their own (default); false mixes them of the others.")),
                           ("standard", Schema.Str("PDF/X a print shop asks for: x1a, x3 or x4."))),
                 args =>
                 {
@@ -203,7 +204,23 @@ namespace CorelMcp.Tools
             // left alone, CorelDRAW quietly publishes the whole document. cdrExportRange and
             // pdfExportRange share their numeric values (whole 0 / page 1 / selection 2).
             return Ranged(args, doc, (range, _) =>
-                Publish(doc, path, (corel.pdfExportRange)(int)range, PdfOptions(args, doc)));
+                Publish(doc, path, (corel.pdfExportRange)(int)range, PdfOptions(args, doc), SpotOptions(args)));
+        }
+
+        /// <summary>
+        /// Spot colours are inks of their own in the file, for a press or a plotter looks for them by their names, or are
+        /// mixed of the others when the call wants it. Not every CorelDRAW has all three settings; what came of them is
+        /// seen in the file.
+        /// </summary>
+        private static List<(string name, object value)> SpotOptions(JsonObject args)
+        {
+            var stay = ToolArgs.Bool(args, "spotColors", true);
+            var colors = ToolArgs.String(args, "colors", "").Trim().ToLowerInvariant();
+            var mixed = colors == "rgb" ? "pdfSpotAsRGB" : colors == "gray" ? "pdfSpotAsGray" : "pdfSpotAsCMYK";
+            return new List<(string name, object value)>
+            {
+                ("SpotColors", stay), ("ConvertSpotColors", !stay), ("OutputSpotColorsAs", stay ? "pdfSpotAsSpot" : mixed)
+            };
         }
 
         /// <summary>The PDF settings a call names.</summary>
@@ -245,16 +262,17 @@ namespace CorelMcp.Tools
         /// <summary>Publish every page of a document to one PDF.</summary>
         internal static JsonValue PublishAll(corel.Document doc, string path)
         {
-            return Publish(doc, path, corel.pdfExportRange.pdfWholeDocument, new List<(string name, object value)>());
+            var none = new List<(string name, object value)>();
+            return Publish(doc, path, corel.pdfExportRange.pdfWholeDocument, none, none);
         }
 
         private static JsonValue Publish(corel.Document doc, string path, corel.pdfExportRange publish,
-            List<(string name, object value)> options)
+            List<(string name, object value)> must, List<(string name, object value)> may)
         {
             var full = FullPath(path);
             var before = Written(full);
-            options.Add(("PublishRange", publish));
-            WithDocumentPreserved(doc, () => PdfSettings.With(doc, options, true, () => doc.PublishToPDF(path)));
+            must = must.Concat(new (string, object)[] { ("PublishRange", publish) }).ToList();
+            WithDocumentPreserved(doc, () => PdfSettings.With(doc, must, may, () => doc.PublishToPDF(path)));
 
             if (Written(full) == before)
                 throw new InvalidOperationException("PDF export produced no file at '" + full + "'.");

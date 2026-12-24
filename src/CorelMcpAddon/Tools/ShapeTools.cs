@@ -167,8 +167,7 @@ namespace CorelMcp.Tools
                 "create_polygon",
                 "Create a regular polygon on the active layer. The first vertex lies on the " +
                 "positive X axis, so 'sides': 4 already yields a diamond (its vertices sit on the " +
-                "axes) — rotate by 45 for a square. The new shape carries CorelDRAW's default " +
-                "outline.",
+                "axes) — rotate by 45 for a square.",
                 Schema.Required(
                     ("cx", Schema.Number("Centre X coordinate, in document units.")),
                     ("cy", Schema.Number("Centre Y coordinate, in document units.")),
@@ -199,9 +198,7 @@ namespace CorelMcp.Tools
                 "create_star",
                 "Create a star on the active layer. The outline is built from 2 x 'points' " +
                 "vertices alternating between 'radius' and 'radius' x 'innerRatio', with the " +
-                "first ray pointing straight up — the shape CorelDRAW's Star tool produces. The " +
-                "new shape carries CorelDRAW's default outline — call set_outline_none for a " +
-                "stroke-free fill.",
+                "first ray pointing straight up — the shape CorelDRAW's Star tool produces.",
                 Schema.Required(
                     ("cx", Schema.Number("Centre X coordinate, in document units.")),
                     ("cy", Schema.Number("Centre Y coordinate, in document units.")),

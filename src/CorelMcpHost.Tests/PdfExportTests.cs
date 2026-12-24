@@ -34,7 +34,7 @@ namespace CorelMcpHost.Tests
                 return null;
             }
             var settings = _fake.Make<corel.PDFVBASettings>("pdf");
-            _fake.Open.Add(_fake.Document("doc", Path.GetTempPath(), "card.cdr", ("get_ActivePage", _ => _pages[0]),
+            _fake.Open.Add(_fake.Document("doc", Path.GetTempPath(), "card.cdr", ("get_ActivePage", _ => _pages[0]), ("get_Palette", _ => _fake.Own),
                 ("get_Pages", _ => pages), ("get_Unit", _ => _unit), ("get_PDFSettings", _ => settings),
                 ("get_SelectionRange", _ => _fake.Range(_fake.Selected)), ("PublishToPDF", Write), ("Export", Write)));
             _fake.Writes = _ => Card();
@@ -46,14 +46,14 @@ namespace CorelMcpHost.Tests
         }
 
         /// <summary>Pages of 90 x 50 mm with 3 mm of blue bleed.</summary>
-        private static byte[] Card(int pages = 1, string ink = "1 0.6 0 0 k")
+        private static byte[] Card(int pages = 1, string ink = "1 0.6 0 0 k", string resources = "")
         {
             var made = new PdfMade();
             made.Add("<< /Pages 2 0 R >>");
             made.Add("<< /Kids [" + string.Join(" ", Enumerable.Range(0, pages).Select(i => 4 + i + " 0 R")) + "] /MediaBox [0 0 272.126 158.74] >>");
             made.Stream("", ink + " 0 0 273 159 re f");
             for (var i = 0; i < pages; i++)
-                made.Add("<< /Parent 2 0 R /Contents 3 0 R /TrimBox [8.504 8.504 263.622 150.236] /BleedBox [0 0 272.126 158.74] >>");
+                made.Add("<< /Parent 2 0 R /Contents 3 0 R /TrimBox [8.504 8.504 263.622 150.236] /BleedBox [0 0 272.126 158.74] /Resources << " + resources + " >> >>");
             return made.Bytes();
         }
 
@@ -102,6 +102,42 @@ namespace CorelMcpHost.Tests
             Assert.Equal("", Told("export_pdf", "{'range':'selection'}"));
             Assert.Contains("only some of the page's shapes went out, so what it measures was held to nothing",
                 Call("export_pdf", "{'range':'selection'}")["check"]["notes"].ToString());
+        }
+
+        [Fact]
+        public void A_spot_colour_something_is_drawn_with_is_in_the_file_by_its_name()
+        {
+            const string Lost = "spot colours the drawing has and the file hasn't, so a press or a cutter that goes by their names finds nothing: ";
+            corel.Shape Cut(double x, params string[] colors) => _fake.Rectangle(x, 10, 20, 20, ("GetColors", given =>
+            {
+                Assert.Equal(0, given[0]); // the dots of a picture are nobody's spot colours
+                return colors.Select(one => _fake.Color(one)).ToArray();
+            }));
+            void Draw(bool printed, params corel.Shape[] shapes) => _pages[0] = _fake.Page("Page 1", 90, 50, printed, shapes);
+
+            _fake.Own = _fake.Palette("Document", "=Red", "CutContour", "PANTONE 286 C", "Varnish");
+            Draw(true, Cut(10, "=Red"));
+            Assert.Equal("", Told("export_pdf", "{}")); // a drawing keeps the names of the inks it had
+            Draw(true, Cut(10, "=Red"), Cut(40, "=Red", "CutContour"), Cut(60, "Varnish", "CutContour"));
+            Assert.Equal(Lost + "CutContour, Varnish", Told("export_pdf", "{}"));
+            Assert.Equal(Lost + "CutContour, Varnish", Told("export_pdf", "{'range':'all','colors':'cmyk'}"));
+            Draw(false, Cut(40, "CutContour"));
+            Assert.Equal("", Told("export_pdf", "{}"));
+            Draw(true, Cut(-20, "CutContour"), Cut(90, "CutContour")); // beside the page
+            Assert.Equal("", Told("export_pdf", "{}"));
+            Draw(true, _fake.Rectangle(10, 10, 20, 20, ("GetColors", _ => throw new InvalidOperationException("no answer"))));
+            Assert.Equal("", Told("export_pdf", "{}"));
+
+            _fake.Selected.Add(Cut(200, "CutContour")); // wherever it lies: its page is made of it
+            Assert.Equal(Lost + "CutContour", Told("export_pdf", "{'range':'selection'}"));
+
+            Draw(true, Cut(40, "CutContour"), Cut(60, "PANTONE 286 C"));
+            _fake.Writes = _ => Card(1, "/Cut cs 1 scn 0 0 273 159 re f /Blue cs 1 scn", "/ColorSpace << /Cut [/Separation /CutContour /DeviceCMYK 5 0 R] " +
+                "/Blue [/Separation /PANTONE#20286C /DeviceCMYK 5 0 R] >>");
+            Assert.Equal("", Told("export_pdf", "{}"));
+            Assert.Equal("spot colours are still inks of their own in it: CutContour, PANTONE 286C", Told("export_pdf", "{'spotColors':false}"));
+            _fake.Writes = _ => Card();
+            Assert.Equal("", Told("export_pdf", "{'spotColors':false}"));
         }
 
         [Fact]

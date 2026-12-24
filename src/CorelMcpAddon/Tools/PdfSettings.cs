@@ -14,24 +14,27 @@ namespace CorelMcp.Tools
     internal static class PdfSettings
     {
         /// <summary>
-        /// Publish with these set, a constant by its name. One that this CorelDRAW lacks or refuses stays as it is, or
-        /// nothing is published when it must be so.
+        /// Publish with these set, a constant by its name. Without one that must be so nothing is published; one that may be
+        /// stays as it is when this CorelDRAW lacks or refuses it.
         /// </summary>
-        public static void With(corel.Document doc, IEnumerable<(string name, object value)> values, bool must,
-            Action publish)
+        public static void With(corel.Document doc, IEnumerable<(string name, object value)> must,
+            IEnumerable<(string name, object value)> may, Action publish)
         {
             var settings = doc.PDFSettings;
             var before = All(settings);
             try
             {
-                foreach (var one in values)
+                foreach (var one in must)
                 {
                     var refused = Set(settings, one.name, one.value);
-                    if (refused == null) continue;
-                    if (must)
+                    if (refused != null)
                         throw new InvalidOperationException(
                             "This CorelDRAW does not take the PDF setting " + one.name + " = " + one.value + ": " + refused);
-                    Log.Warn("PDF setting " + one.name + " was left as it is: " + refused);
+                }
+                foreach (var one in may)
+                {
+                    var refused = Set(settings, one.name, one.value);
+                    if (refused != null) Log.Warn("PDF setting " + one.name + " was left as it is: " + refused);
                 }
                 publish();
             }

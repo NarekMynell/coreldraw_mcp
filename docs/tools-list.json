@@ -204,7 +204,7 @@
       "required": ["cx", "cy", "radius", "sides"],
       "optional": [],
       "selector": false,
-      "description": "Create a regular polygon on the active layer. The first vertex lies on the positive X axis, so 'sides': 4 already yields a diamond (its vertices sit on the axes) — rotate by 45 for a square. The new shape carries CorelDRAW's default outline."
+      "description": "Create a regular polygon on the active layer. The first vertex lies on the positive X axis, so 'sides': 4 already yields a diamond (its vertices sit on the axes) — rotate by 45 for a square."
     },
     {
       "name": "create_rectangle",
@@ -225,7 +225,7 @@
       "required": ["cx", "cy", "radius", "points"],
       "optional": ["innerRatio"],
       "selector": false,
-      "description": "Create a star on the active layer. The outline is built from 2 x 'points' vertices alternating between 'radius' and 'radius' x 'innerRatio', with the first ray pointing straight up — the shape CorelDRAW's Star tool produces. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill."
+      "description": "Create a star on the active layer. The outline is built from 2 x 'points' vertices alternating between 'radius' and 'radius' x 'innerRatio', with the first ray pointing straight up — the shape CorelDRAW's Star tool produces."
     },
     {
       "name": "create_text",
@@ -300,7 +300,7 @@
     {
       "name": "export_pdf",
       "required": ["path"],
-      "optional": ["range", "colors", "bleed", "cropMarks", "textAsCurves", "dpi", "standard"],
+      "optional": ["range", "colors", "bleed", "cropMarks", "textAsCurves", "dpi", "spotColors", "standard"],
       "selector": true,
       "description": "Publish the active page (or every one, or the chosen shapes) to a PDF file. What the call doesn't name is as in the document's own PDF settings, which stay as they are."
     },
@@ -629,9 +629,9 @@
     {
       "name": "set_fill_color",
       "required": [],
-      "optional": ["color", "cmyk", "gray"],
+      "optional": ["color", "cmyk", "gray", "spot"],
       "selector": true,
-      "description": "Apply a uniform fill. Give 'color' as hex (\"#FFCC00\"), or 'cmyk' as \"C,M,Y,K\", or 'gray' as 0-100."
+      "description": "Apply a uniform fill: 'color', 'cmyk' or 'gray', or 'spot' for an ink or a cut line with a name of its own."
     },
     {
       "name": "set_fill_gradient",
@@ -706,7 +706,7 @@
     {
       "name": "set_outline_color",
       "required": [],
-      "optional": ["color", "cmyk", "gray"],
+      "optional": ["color", "cmyk", "gray", "spot"],
       "selector": true,
       "description": "Set the outline colour. Same colour arguments as set_fill_color."
     },
@@ -715,7 +715,7 @@
       "required": [],
       "optional": [],
       "selector": true,
-      "description": "Remove the outline from shapes, leaving a pure fill. Takes the usual shape selector (index / name / type / all); with no selector it applies to the current selection."
+      "description": "Remove the outline from shapes, leaving a pure fill."
     },
     {
       "name": "set_outline_width",

@@ -82,6 +82,11 @@ namespace CorelMcpHost.Tests
         /// <summary>The master page of every document.</summary>
         public corel.Page Master;
 
+        /// <summary>The drawing's own palette, the palettes loaded, and the folder CorelDRAW is in.</summary>
+        public corel.Palette Own;
+        public readonly List<corel.Palette> Palettes = new List<corel.Palette>();
+        public string Setup = @"Z:\nowhere";
+
         /// <summary>What importing a file into that layer does, and what a new range of shapes is.</summary>
         public Action<string> Imports = _ => { };
         public Func<List<corel.Shape>, corel.ShapeRange> Ranges;
@@ -108,7 +113,10 @@ namespace CorelMcpHost.Tests
                 ("get_SizeHeight", _ => 297.0), ("get_Shapes", _ => shapes), ("get_ActiveLayer", _ => layer),
                 ("get_Layers", _ => layers), ("get_BoundingBox", _ => area));
             var pages = Make<corel.Pages>("pages", ("get_Count", _ => 1), ("get_Item", _ => page));
-            Doc = Document("doc", "", "Untitled-1",
+            var palettes = Make<corel.PaletteManager>("palettes",
+                ("get_PaletteCount", _ => Palettes.Count), ("GetPalette", given => Palettes[Convert.ToInt32(given[0]) - 1]),
+                ("LoadPalette", given => Loaded((string)given[0])));
+            Doc = Document("doc", "", "Untitled-1", ("get_Palette", _ => Own),
                 ("get_ActivePage", _ => page), ("get_ActiveLayer", _ => layer), ("get_Pages", _ => pages),
                 ("get_SelectionRange", _ => Range(Selected)), ("ClearSelection", _ => { Selected.Clear(); return null; }));
             if (open) Open.Add(Doc);
@@ -116,7 +124,8 @@ namespace CorelMcpHost.Tests
                 ("get_Count", _ => Open.Count), ("get_Item", given => Open[Convert.ToInt32(given[0]) - 1]));
             App = Make<corel.Application>("app",
                 ("get_ActiveDocument", _ => Open.FirstOrDefault()), ("get_Documents", _ => documents),
-                ("get_ActiveShape", _ => Shapes.LastOrDefault()),
+                ("get_ActiveShape", _ => Shapes.LastOrDefault()), ("get_PaletteManager", _ => palettes),
+                ("get_SetupPath", _ => Setup), ("get_UserDataPath", _ => Path.Combine(Setup, "mine")),
                 ("OpenDocument", given => First(Opens((string)given[0]))),
                 ("CreateDocument", _ => First(Creates())),
                 ("CreateStructExportOptions", _ => Make<corel.StructExportOptions>("options")),
@@ -125,6 +134,31 @@ namespace CorelMcpHost.Tests
                 ("CreateGrayColor", _ => Make<corel.Color>("color")), ("CreateRGBColor", _ => Make<corel.Color>("color")),
                 ("CreateCMYKColor", _ => Make<corel.Color>("color")), ("get_VersionMajor", _ => 25));
             Ranges = shapesOf => Range(shapesOf);
+        }
+
+        /// <summary>A palette of spot colours with these names; one that is only mixed of the usual inks begins with "=".</summary>
+        public corel.Palette Palette(string name, params string[] colors)
+        {
+            corel.Palette palette = null;
+            return palette = Make<corel.Palette>("palette " + name, ("get_Name", _ => name), ("get_ColorCount", _ => colors.Length),
+                ("FindColor", given => Array.FindIndex(colors, one => one.TrimStart('=') == (string)given[0]) + 1),
+                ("get_Color", given => Color(colors[(int)given[0] - 1], palette)));
+        }
+
+        public corel.Color Color(string name, corel.Palette palette = null)
+        {
+            return Make<corel.Color>(name, ("get_IsSpot", _ => name[0] != '='), ("get_Palette", _ => palette),
+                ("get_SpotColorName", _ => name[0] == '=' ? throw new InvalidOperationException("no spot colour") : name));
+        }
+
+        /// <summary>A palette's file as CorelDRAW loads it.</summary>
+        private corel.Palette Loaded(string file)
+        {
+            var written = System.Xml.Linq.XElement.Load(file);
+            var made = Palette((string)written.Attribute("name"),
+                written.Element("colors").Element("page").Elements("color").Select(one => (string)one.Attribute("name")).ToArray());
+            Palettes.Add(made);
+            return made;
         }
 
         /// <summary>Shapes as CorelDRAW hands them out together, with what these answer besides.</summary>
@@ -172,10 +206,12 @@ namespace CorelMcpHost.Tests
         /// <summary>One whose only layer may not go out with it.</summary>
         public corel.Page Page(string name, double width, double height, bool printable, params corel.Shape[] shapes)
         {
-            var layer = Make<corel.Layer>("layer", ("get_Printable", _ => printable), ("get_Shapes", _ => Holding(shapes)));
+            var layer = Make<corel.Layer>("layer", ("get_Printable", _ => printable), ("get_Visible", _ => true),
+                ("get_Shapes", _ => Holding(shapes)));
             var layers = Make<corel.Layers>("layers", ("GetEnumerator", _ => ((IEnumerable)new[] { layer }).GetEnumerator()));
-            return Make<corel.Page>("page", ("get_Name", _ => name), ("get_SizeWidth", _ => width),
-                ("get_SizeHeight", _ => height), ("get_Layers", _ => layers), ("get_Shapes", _ => layer.Shapes));
+            return Make<corel.Page>("page", ("get_Name", _ => name), ("get_SizeWidth", _ => width), ("get_RightX", _ => width),
+                ("get_SizeHeight", _ => height), ("get_TopY", _ => height), ("get_Layers", _ => layers), ("get_AllLayers", _ => layers),
+                ("get_Shapes", _ => layer.Shapes));
         }
 
         /// <summary>A shape that shows of these what lies in it, or a group of them.</summary>

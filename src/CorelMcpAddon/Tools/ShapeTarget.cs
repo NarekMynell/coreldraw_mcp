@@ -428,21 +428,22 @@ namespace CorelMcp.Tools
 
         /// <summary>
         /// Parse a colour from tool arguments. Accepted forms:
-        ///   "color": "#RRGGBB" (or "RRGGBB"), "cmyk": "C,M,Y,K", "gray": 0-100.
+        ///   "color": "#RRGGBB" (or "RRGGBB"), "cmyk": "C,M,Y,K", "gray": 0-100, and "spot": a spot colour's name, beside
+        ///   which "cmyk" or "color" is how one looks that no palette has.
         /// </summary>
         public static corel.Color ResolveColor(JsonObject args)
         {
             var app = CorelBridge.Application;
-
             var cmyk = ToolArgs.String(args, "cmyk", null);
-            if (!string.IsNullOrEmpty(cmyk))
+            var hex = ToolArgs.String(args, "color", null);
+
+            var spot = ToolArgs.String(args, "spot", null);
+            if (spot != null) return Spot(spot, args);
+
+            if (cmyk != null)
             {
-                var parts = cmyk.Split(',');
-                if (parts.Length != 4)
-                    throw new ToolArgumentException("'cmyk' must be four values, e.g. \"0,80,60,10\".");
-                return app.CreateCMYKColor(
-                    ParsePercent(parts[0], "cmyk"), ParsePercent(parts[1], "cmyk"),
-                    ParsePercent(parts[2], "cmyk"), ParsePercent(parts[3], "cmyk"));
+                var inks = Inks(cmyk);
+                return app.CreateCMYKColor(inks[0], inks[1], inks[2], inks[3]);
             }
 
             if (args.ContainsKey("gray"))
@@ -452,30 +453,53 @@ namespace CorelMcp.Tools
                 return app.CreateGrayColor((int)Math.Round(white * 255 / 100, MidpointRounding.AwayFromZero));
             }
 
-            var hex = ToolArgs.String(args, "color", null);
-            if (!string.IsNullOrEmpty(hex))
+            if (hex != null)
             {
-                var text = hex.Trim().TrimStart('#');
-                if (text.Length == 3)
-                    text = new string(new[] { text[0], text[0], text[1], text[1], text[2], text[2] });
-                if (text.Length != 6)
-                    throw new ToolArgumentException("'color' must be hex like \"#FFCC00\" or \"FFCC00\".");
-
-                int r, g, b;
-                try
-                {
-                    r = int.Parse(text.Substring(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-                    g = int.Parse(text.Substring(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-                    b = int.Parse(text.Substring(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
-                }
-                catch (FormatException)
-                {
-                    throw new ToolArgumentException("'color' must be hex like \"#FFCC00\".");
-                }
-                return app.CreateRGBColor(r, g, b);
+                var lights = Lights(hex);
+                return app.CreateRGBColor(lights[0], lights[1], lights[2]);
             }
 
             throw new ToolArgumentException("No colour given. Use 'color' (hex), 'cmyk' (\"C,M,Y,K\") or 'gray' (0-100).");
+        }
+
+        /// <summary>
+        /// The spot colour of this name. What <paramref name="look"/> has as "cmyk" or "color" is how one looks that no palette has.
+        /// </summary>
+        internal static corel.Color Spot(string name, JsonObject look)
+        {
+            if (look.ContainsKey("gray")) throw new ToolArgumentException("How a spot colour looks is said by 'cmyk' or 'color', not 'gray'.");
+            var cmyk = ToolArgs.String(look, "cmyk", null);
+            var hex = ToolArgs.String(look, "color", null);
+            return SpotColors.Find(name, cmyk != null ? SpotColors.Look("CMYK", Inks(cmyk).Select(one => one / 100.0).ToArray())
+                : hex != null ? SpotColors.Look("RGB", Lights(hex).Select(one => one / 255.0).ToArray()) : null);
+        }
+
+        /// <summary>The four inks of "C,M,Y,K", in whole percents.</summary>
+        private static int[] Inks(string cmyk)
+        {
+            var parts = cmyk.Split(',');
+            if (parts.Length != 4)
+                throw new ToolArgumentException("'cmyk' must be four values, e.g. \"0,80,60,10\".");
+            return parts.Select(one => ParsePercent(one, "cmyk")).ToArray();
+        }
+
+        /// <summary>Red, green and blue of "#RRGGBB", "RRGGBB" or "#RGB", from 0 to 255.</summary>
+        private static int[] Lights(string hex)
+        {
+            var text = hex.Trim().TrimStart('#');
+            if (text.Length == 3)
+                text = new string(new[] { text[0], text[0], text[1], text[1], text[2], text[2] });
+            if (text.Length != 6)
+                throw new ToolArgumentException("'color' must be hex like \"#FFCC00\" or \"FFCC00\".");
+            try
+            {
+                return new[] { 0, 2, 4 }
+                    .Select(at => int.Parse(text.Substring(at, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture)).ToArray();
+            }
+            catch (FormatException)
+            {
+                throw new ToolArgumentException("'color' must be hex like \"#FFCC00\".");
+            }
         }
 
         /// <summary>A whole percent, as CorelDRAW counts its inks.</summary>

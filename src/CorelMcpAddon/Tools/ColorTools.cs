@@ -9,21 +9,24 @@ namespace CorelMcp.Tools
     /// <summary>Fill, outline and transparency tools.</summary>
     public static class ColorTools
     {
+        /// <summary>The ways a call says one colour.</summary>
+        private static (string name, JsonObject schema)[] Colour => new[]
+        {
+            ("color", Schema.Str("Hex colour, e.g. \"#C9A227\".")),
+            ("cmyk", Schema.Str("CMYK values, e.g. \"0,25,90,20\".")),
+            ("gray", Schema.Number("Grey level 0-100 (0 is black, 100 is white).")),
+            ("spot", Schema.Name("A spot colour's name, as the shop or its machine knows it: PANTONE 286 C, CutContour. For one that " +
+                                 "no palette has, 'cmyk' or 'color' beside it is how it looks."))
+        };
+
         public static void Register(ToolRegistry registry)
         {
             registry.Define(
                 "set_fill_color",
-                "Apply a uniform fill. Give 'color' as hex (\"#FFCC00\"), or 'cmyk' as " +
-                "\"C,M,Y,K\", or 'gray' as 0-100.",
-                Schema.WithTarget(
-                    ("color", Schema.Str("Hex colour, e.g. \"#C9A227\".")),
-                    ("cmyk", Schema.Str("CMYK values, e.g. \"0,25,90,20\".")),
-                    ("gray", Schema.Number("Grey level 0-100 (0 is black, 100 is white)."))),
+                "Apply a uniform fill: 'color', 'cmyk' or 'gray', or 'spot' for an ink or a cut line with a name of its own.",
+                Schema.WithTarget(Colour),
                 args => CorelBridge.Run<JsonValue>(() =>
-                {
-                    var color = ShapeTarget.ResolveColor(args);
-                    return ShapeTarget.Apply(args, shape => shape.Fill.ApplyUniformFill(color));
-                }));
+                    Paint(args, (shape, color) => shape.Fill.ApplyUniformFill(color))));
 
             registry.Define(
                 "set_fill_gradient",
@@ -137,19 +140,13 @@ namespace CorelMcp.Tools
             registry.Define(
                 "set_outline_color",
                 "Set the outline colour. Same colour arguments as set_fill_color.",
-                Schema.WithTarget(
-                    ("color", Schema.Str("Hex colour, e.g. \"#C9A227\".")),
-                    ("cmyk", Schema.Str("CMYK values, e.g. \"0,25,90,20\".")),
-                    ("gray", Schema.Number("Grey level 0-100 (0 is black, 100 is white)."))),
+                Schema.WithTarget(Colour),
                 args => CorelBridge.Run<JsonValue>(() =>
-                {
-                    var color = ShapeTarget.ResolveColor(args);
-                    return ShapeTarget.Apply(args, shape =>
+                    Paint(args, (shape, color) =>
                     {
                         shape.Outline.Type = corel.cdrOutlineType.cdrOutline;
                         shape.Outline.Color = color;
-                    });
-                }));
+                    })));
 
             registry.Define(
                 "set_outline_width",
@@ -169,7 +166,7 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "set_outline_none",
-                "Remove the outline from shapes, leaving a pure fill. Takes the usual shape selector (index / name / type / all); with no selector it applies to the current selection.",
+                "Remove the outline from shapes, leaving a pure fill.",
                 Schema.WithTarget(),
                 args => CorelBridge.Run<JsonValue>(() =>
                     ShapeTarget.Apply(args, shape =>
@@ -485,6 +482,20 @@ namespace CorelMcp.Tools
                     else outline.StartArrow = fresh;
                 }
             }
+        }
+
+        /// <summary>
+        /// Give the shapes the colour a call says. A spot colour is told by the name it goes out under and the palette it is
+        /// from: the look a call says is taken only for one that no palette has.
+        /// </summary>
+        private static JsonObject Paint(JsonObject args, Action<corel.Shape, corel.Color> paint)
+        {
+            var color = ShapeTarget.ResolveColor(args);
+            var said = ShapeTarget.Apply(args, shape => paint(shape, color));
+            if (ToolArgs.String(args, "spot", null) == null) return said;
+            said["spot"] = CorelJson.Safe(() => color.SpotColorName);
+            said["palette"] = CorelJson.Safe(() => color.Palette.Name);
+            return said;
         }
 
         /// <summary>

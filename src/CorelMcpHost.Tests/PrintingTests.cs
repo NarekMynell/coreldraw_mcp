@@ -22,6 +22,7 @@ namespace CorelMcpHost.Tests
         private corel.cdrUnit _unit = corel.cdrUnit.cdrMillimeter;
         private string _published;
         private string _dots;
+        private string _spots;
 
         public PrintingTests(CorelThread thread)
         {
@@ -58,6 +59,32 @@ namespace CorelMcpHost.Tests
             _settings.ColorMode = corel.pdfColorMode.pdfNative;
             Publish(("range", "all"));
             Assert.Equal("pdfNative bleed False 0 marks False curves False 0 0 False pdfVersion12 pdfWholeDocument", _published);
+        }
+
+        [Theory]
+        [InlineData(null, "cmyk", "True False pdfSpotAsSpot")]
+        [InlineData(true, null, "True False pdfSpotAsSpot")]
+        [InlineData(false, null, "False True pdfSpotAsCMYK")]
+        [InlineData(false, "RGB", "False True pdfSpotAsRGB")]
+        [InlineData(false, "gray", "False True pdfSpotAsGray")]
+        public void Spot_colours_stay_inks_of_their_own_unless_they_are_to_be_mixed(bool? stay, string colors, string spots)
+        {
+            _settings.ConvertSpotColors = stay != false; // the document has it the other way round
+            _settings.OutputSpotColorsAs = corel.pdfSpotType.pdfSpotAsGray;
+            Publish(new (string, JsonValue)[] { ("spotColors", stay == null ? null : (JsonValue)stay.Value), ("colors", colors) }
+                .Where(one => one.Item2 != null && one.Item2.Type != JsonType.Null).ToArray());
+            Assert.Equal(spots, _spots);
+            Assert.Equal((stay != false, corel.pdfSpotType.pdfSpotAsGray), (_settings.ConvertSpotColors, _settings.OutputSpotColorsAs));
+        }
+
+        [Fact]
+        public void One_that_does_not_take_a_setting_for_spot_colours_publishes_without_it()
+        {
+            _fake.Open.Clear();
+            _fake.Open.Add(Document(Settings(("set_OutputSpotColorsAs", _ => throw new ArgumentException("not in this one")),
+                ("get_OutputSpotColorsAs", _ => corel.pdfSpotType.pdfSpotAsCMYK))));
+            Publish(("bleed", 3));
+            Assert.Equal("True False pdfSpotAsCMYK", _spots); // what came of it is seen in the file
         }
 
         [Theory]
@@ -163,7 +190,7 @@ namespace CorelMcpHost.Tests
         public void The_webs_pictures_are_as_fine_as_a_phone_can_hold(double width, double height, double picture, string dots)
         {
             Web(_settings, width, height, picture);
-            Assert.Equal(dots, _dots);
+            Assert.Equal((dots, "False True pdfSpotAsRGB"), (_dots, _spots)); // a screen has no inks
         }
 
         [Fact]
@@ -253,6 +280,7 @@ namespace CorelMcpHost.Tests
                 {
                     _published = Now();
                     _dots = settings.ColorResolution + " " + settings.GrayResolution + " " + settings.MonoResolution;
+                    _spots = settings.SpotColors + " " + settings.ConvertSpotColors + " " + settings.OutputSpotColorsAs;
                 }
                 File.WriteAllBytes((string)given[0], _fake.Writes((string)given[0]));
                 return null;

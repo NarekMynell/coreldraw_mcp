@@ -139,6 +139,10 @@ versions merge:
   `PositionX` and `SetSize` follow the document's reference point, which anybody may have changed.
 - `gray` is 0 (black) to 100 (white): CorelDRAW counts to 255. A colour is read in its own model and converted for the
   rest; a spot colour has its name.
+- `spot` in the colour tools, and `Spot("CutContour")` in `run_code`, take a spot colour by the name a press or a cutter
+  knows it by: the drawing's own, else a loaded palette's, else one from the palette files of whoever draws and of CorelDRAW
+  (PANTONE, HKS, the cutters' own), loaded without being shown. One that none has is refused with the nearest names, or
+  made when the call says how it looks: a palette with that one colour in `%LOCALAPPDATA%\CorelMcp\palettes`.
 - What a tool sets has a name of its own (`patternIndex`, `fill`, `symbol`, `from`), for the selector's names chose the
   shapes with it. `layer` or `group` alone is refused, where it took whatever was selected; to look or export, a layer
   alone is all that is on it.
@@ -156,7 +160,9 @@ versions merge:
 - `save_document_as` with `version` writes a copy for an older CorelDRAW, checked by the version the file itself names;
   a document whose file is an older version's says so before and after it is saved.
 - `export_pdf` takes a print shop's settings and refuses to publish without one of them, and the document's own are what
-  they were afterwards, those that changed along with another too; `export` takes `colors`.
+  they were afterwards, those that changed along with another too; `export` takes `colors`. Spot colours stay inks of
+  their own whatever the document says (`spotColors` false mixes them), and one that something is drawn with and the file
+  hasn't is a problem.
 
 ```powershell
 dotnet build src/CorelMcpHost/CorelMcpHost.csproj -c Release -p:CorelDrawVersion=25

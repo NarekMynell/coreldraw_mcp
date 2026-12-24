@@ -105,11 +105,46 @@ namespace CorelMcp.Host
             };
             if (plan.Colors == "native") plan.Colors = null;
             if (args.ContainsKey("bleed")) plan.Bleed = Units.ToMillimeters(ToolArgs.Number(args, "bleed"), doc);
+            plan.Mixed = !ToolArgs.Bool(args, "spotColors", true);
+            if (!plan.Mixed) plan.Spots = SpotColors.Of(doc);
             var range = ExportTools.RangeOf(args, "page", "all", "selection");
-            if (plan.Part = range == "selection") return plan;
-            var pages = range == "all" ? Enumerable.Range(1, doc.Pages.Count).Select(i => doc.Pages[i]) : new[] { doc.ActivePage };
+            plan.Part = range == "selection";
+            var pages = plan.Part ? new List<corel.Page>()
+                : range == "all" ? Enumerable.Range(1, doc.Pages.Count).Select(i => doc.Pages[i]).ToList() : new List<corel.Page> { doc.ActivePage };
+            plan.DrawnWith = spots => CorelBridge.Run(() => DrawnWith(plan.Part ? ShapeTarget.ResolveToShow(args) : pages.SelectMany(Printed), spots));
+            if (plan.Part) return plan;
             plan.Drawn = pages.Select(page => (Units.ToMillimeters(page.SizeWidth, doc), Units.ToMillimeters(page.SizeHeight, doc))).ToList();
             return plan;
+        }
+
+        /// <summary>What is printed of a page: what lies beside it, or on a layer that isn't printed, is in no file.</summary>
+        private static IEnumerable<corel.Shape> Printed(corel.Page page)
+        {
+            double left = page.LeftX, right = page.RightX, bottom = page.BottomY, top = page.TopY;
+            return page.AllLayers.Cast<corel.Layer>().Where(layer => layer.Printable)
+                .SelectMany(layer => layer.Shapes.Cast<corel.Shape>())
+                .Where(shape => shape.RightX > left && shape.LeftX < right && shape.TopY > bottom && shape.BottomY < top);
+        }
+
+        /// <summary>Which of these spot colours one of the shapes has, in a group or a frame too.</summary>
+        private static List<string> DrawnWith(IEnumerable<corel.Shape> shapes, List<string> spots)
+        {
+            var found = new List<string>();
+            try
+            {
+                foreach (var shape in shapes)
+                {
+                    if (found.Count == spots.Count) break;
+                    foreach (var color in shape.GetColors(0)) // none of its pictures' dots
+                        if (color.IsSpot)
+                            found.AddRange(spots.Except(found).Where(one => one == color.SpotColorName).ToList());
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("What is drawn in spot colours could not be looked through: " + ex.Message);
+            }
+            return found;
         }
 
         private static string Named(JsonObject args, string argument, string[] known)

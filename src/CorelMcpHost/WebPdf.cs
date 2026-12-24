@@ -30,6 +30,7 @@ namespace CorelMcp.Host
             ("UseColorProfile", true),
             ("ConvertSpotColors", true),
             ("SpotColors", false),
+            ("OutputSpotColorsAs", "pdfSpotAsRGB"),
             ("Overprints", false),
             ("Halftones", false),
             ("TextAsCurves", true),
@@ -73,7 +74,7 @@ namespace CorelMcp.Host
                 ("MonoResolution", Math.Min(600, fine))
             }));
             WholeExport.Make(path, "pdf", () => ExportTools.WithDocumentPreserved(doc,
-                () => PdfSettings.With(doc, settings, false, () => ExportTools.PublishAll(doc, path))));
+                () => PdfSettings.With(doc, new (string, object)[0], settings, () => ExportTools.PublishAll(doc, path))));
             var pages = new JsonArray();
             for (var i = 1; i <= doc.Pages.Count; i++)
             {
