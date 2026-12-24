@@ -164,7 +164,7 @@ namespace CorelMcp.Host
                 var doc = DocumentTools.RequireActiveDocument();
                 plan.Drawn = Drawn(doc, range, selection);
                 if (selection == null) plan.Unseen = ExportTools.Unseen(doc, range == corel.cdrExportRange.cdrAllPages);
-                var before = ExportTools.Written(path);
+                var before = ExportTools.Before(path);
                 string refused = null;
                 ExportTools.WithDocumentPreserved(doc, () =>
                 {

@@ -242,7 +242,7 @@ namespace CorelMcp.Tools
         internal static void Save(corel.Document doc)
         {
             var path = doc.FullFileName;
-            var before = ExportTools.Written(path);
+            var before = ExportTools.Before(path);
             doc.Save();
             if (ExportTools.Written(path) != before) Saved(doc, path);
             else if (doc.Dirty)
@@ -255,7 +255,7 @@ namespace CorelMcp.Tools
         internal static void SaveTo(corel.Document doc, string path)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            var before = ExportTools.Written(path);
+            var before = ExportTools.Before(path);
             doc.SaveAs(path, null);
             if (ExportTools.Written(path) == before)
                 throw new IOException(
@@ -278,7 +278,7 @@ namespace CorelMcp.Tools
             options.Overwrite = true;
             options.KeepAppearance = true;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
-            var before = ExportTools.Written(path);
+            var before = ExportTools.Before(path);
             var changed = doc.Dirty;
             try { doc.SaveAsCopy(path, options); }
             finally { if (doc.Dirty != changed) doc.Dirty = changed; }

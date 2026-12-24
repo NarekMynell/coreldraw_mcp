@@ -20,6 +20,14 @@ namespace CorelMcpHost.Tests
                 Assert.Equal(before, ExportTools.Written(path));
                 File.WriteAllText(path, "new");
                 Assert.NotEqual(before, ExportTools.Written(path));
+
+                // However soon the next comes after it.
+                for (var i = 0; i < 9; i++)
+                {
+                    before = ExportTools.Before(path);
+                    File.WriteAllText(path, "new");
+                    Assert.NotEqual(before, ExportTools.Written(path));
+                }
             }
             finally
             {

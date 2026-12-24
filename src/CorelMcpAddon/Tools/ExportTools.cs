@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using CorelMcp.Config;
 using CorelMcp.Json;
 using CorelMcp.Corel;
@@ -12,6 +13,8 @@ namespace CorelMcp.Tools
     /// <summary>Export tools: one generic exporter plus per-format shortcuts.</summary>
     public static class ExportTools
     {
+        private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(20);
+
         /// <summary>
         /// Supported "format" values, mapped to a CorelDRAW filter and to raster/vector. A filter goes by its name: an
         /// older CorelDRAW has no WebP, and offers none then.
@@ -189,7 +192,7 @@ namespace CorelMcp.Tools
             corel.cdrFilter filter, corel.cdrExportRange range)
         {
             var full = FullPath(path);
-            var before = Written(full);
+            var before = Before(full);
             WithDocumentPreserved(doc, () => doc.Export(full, filter, range, null, null));
             if (Written(full) == before)
                 throw new InvalidOperationException("Export produced no file at '" + full + "'.");
@@ -270,7 +273,7 @@ namespace CorelMcp.Tools
             List<(string name, object value)> must, List<(string name, object value)> may)
         {
             var full = FullPath(path);
-            var before = Written(full);
+            var before = Before(full);
             must = must.Concat(new (string, object)[] { ("PublishRange", publish) }).ToList();
             WithDocumentPreserved(doc, () => PdfSettings.With(doc, must, may, () => doc.PublishToPDF(path)));
 
@@ -560,7 +563,7 @@ namespace CorelMcp.Tools
         /// <summary>Run one export attempt and report whether it produced the file.</summary>
         private static bool Attempt(string name, string path, Action export)
         {
-            var before = Written(path);
+            var before = Before(path);
             try
             {
                 export();
@@ -583,6 +586,17 @@ namespace CorelMcp.Tools
         internal static DateTime? Written(string path)
         {
             return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : (DateTime?)null;
+        }
+
+        /// <summary>
+        /// The same, asked before it is written anew. Files take their time from a clock that ticks 64 times a second: after one
+        /// that was written this very moment a tick is let pass, or the next time would be no other.
+        /// </summary>
+        internal static DateTime? Before(string path)
+        {
+            var written = Written(path);
+            if (DateTime.UtcNow - written < Tick) Thread.Sleep(Tick);
+            return written;
         }
 
         private static string FullPath(string path)
