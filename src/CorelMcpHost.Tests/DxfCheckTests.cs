@@ -78,6 +78,41 @@ namespace CorelMcpHost.Tests
                 Only(Checked(Outline(new[] { (0.0, 0.0, 0.0), (50, 30, 0), (50, 0, 0), (0, 30, 0) })), "problems"));
         }
 
+        [Theory]
+        [InlineData(0.0005, true)]
+        [InlineData(0.002, true)]
+        [InlineData(0.019, true)]
+        [InlineData(0.021, false)]
+        public void Cuts_nearer_than_a_table_can_tell_apart_touch(double apart, bool touch)
+        {
+            void Is(string entities, string at)
+            {
+                var said = Checked(entities);
+                Assert.Equal(!touch, said["clean"].Value<bool>());
+                if (touch) Assert.Equal("contours cross or touch at " + at, Only(said, "problems"));
+            }
+            // A corner of a hole before the plate's edge, two holes corner to corner, and a notch that all but cuts it in two.
+            string Diamond(double x) => Outline(new[] { (x, 25.0, 0.0), (x + 10, 15, 0), (x + 20, 25, 0), (x + 10, 35, 0) });
+            Is(Rectangle(0, 0, 100, 50) + Diamond(apart), "(0, 25)");
+            Is(Rectangle(0, 0, 100, 50) + Diamond(20) + Diamond(40 + apart), "(40, 25)");
+            Is(Outline(new[] { (0.0, 0.0, 0.0), (20, 0, 0), (30, 30 - apart, 0), (40, 0, 0), (60, 0, 0), (60, 30, 0), (0, 30, 0) }),
+                "(30, 30)");
+            // The blunt end of a point is the contour going on.
+            Assert.True(Checked(Outline(new[] { (0.0, 0.0, 0.0), (60, 15 - apart / 2, 0), (60, 15 + apart / 2, 0), (0, 30, 0) }))
+                ["clean"].Value<bool>());
+        }
+
+        [Fact]
+        public void Circles_that_touch_do_so_whatever_way_they_lie()
+        {
+            for (var degrees = 0; degrees < 360; degrees += 7)
+            {
+                double x = 40 * Math.Cos(degrees * Math.PI / 180), y = 40 * Math.Sin(degrees * Math.PI / 180);
+                Assert.Contains(Texts(Checked(Circle(0, 0, 20) + Circle(x, y, 20)), "problems"),
+                    one => one.StartsWith("contours cross or touch at"));
+            }
+        }
+
         [Fact]
         public void Long_slanting_lines_are_seen_to_cross_among_short_ones()
         {

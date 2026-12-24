@@ -228,11 +228,8 @@ namespace CorelMcp.Host
                         }
                         double least = reach[of], far = least + size + c.To(d), dx = c.X - a.X, dy = c.Y - a.Y;
                         if (dx * dx + dy * dy > far * far) continue;
-                        double apart = Contours.Off(a, c, d), next = Contours.Off(b, c, d);
-                        var place = a;
-                        if (next < apart) (apart, place) = (next, b);
-                        if ((next = Contours.Off(c, a, b)) < apart) (apart, place) = (next, c);
-                        if ((next = Contours.Off(d, a, b)) < apart) (apart, place) = (next, d);
+                        Spot place;
+                        var apart = Contours.Apart(a, b, c, d, out place);
                         if (apart <= Straits.Same || apart >= least) continue;
                         reach[of] = apart;
                         if (holders[of] == holders[n] || holders[of] == n || holders[n] == of) found[(of, n)] = (apart, place);
@@ -273,7 +270,7 @@ namespace CorelMcp.Host
         private const double Full = 0.75;
 
         /// <summary>A jag less deep than this, mm, is the cut's roughness, and no part of its own.</summary>
-        private const double Deep = 1;
+        public const double Deep = 1;
 
         /// <summary>Where a side starts, its direction and length; the way along the contour to its start, and twice the area
         /// swept on that way.</summary>

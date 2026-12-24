@@ -44,6 +44,17 @@ namespace CorelMcp.Host
             return spot.To(new Spot(a.X + t * dx, a.Y + t * dy));
         }
 
+        /// <summary>How far apart two sides are that don't cross, and the corner of one where they are nearest.</summary>
+        public static double Apart(Spot a, Spot b, Spot c, Spot d, out Spot place)
+        {
+            double apart = Off(a, c, d), next = Off(b, c, d);
+            place = a;
+            if (next < apart) (apart, place) = (next, b);
+            if ((next = Off(c, a, b)) < apart) (apart, place) = (next, c);
+            if ((next = Off(d, a, b)) < apart) (apart, place) = (next, d);
+            return apart;
+        }
+
         public static double Length(List<Spot> points)
         {
             var length = 0.0;

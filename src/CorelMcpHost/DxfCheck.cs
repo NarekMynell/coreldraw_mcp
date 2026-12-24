@@ -355,10 +355,11 @@ namespace CorelMcp.Host
                 foreach (var j in near)
                 {
                     var other = sides[j];
-                    Spot c = contours[other.of][other.at];
+                    Spot c = contours[other.of][other.at], d = contours[other.of][other.at + 1];
                     double shared;
                     Spot place;
-                    if (!Meet(a, b, c, contours[other.of][other.at + 1], out shared, out place)) continue;
+                    var meet = Meet(a, b, c, d, out shared, out place);
+                    if (!meet && !Touch(a, b, c, d, out place)) continue;
                     if (shared > 0)
                     {
                         doubled += shared;
@@ -367,10 +368,11 @@ namespace CorelMcp.Host
                     }
                     if (of == other.of)
                     {
-                        // Neighbours along one contour meet at their corner: that is the contour going on.
+                        // Neighbours along one contour meet at their corner: that is the contour going on. So it is where it
+                        // comes near itself round no more than a jag.
                         var apart = Math.Abs(along + a.To(place) - (other.along + c.To(place)));
                         var ring = contours[of][0].To(contours[of][contours[of].Count - 1]) <= Same;
-                        if (Math.Min(apart, ring ? totals[of] - apart : apart) <= Same) continue;
+                        if (Math.Min(apart, ring ? totals[of] - apart : apart) <= (meet ? Same : 2 * Straits.Deep)) continue;
                     }
                     cross.Add(place);
                 }
@@ -405,6 +407,15 @@ namespace CorelMcp.Host
             if (t < -edge / lu || t > 1 + edge / lu || s < -edge / lv || s > 1 + edge / lv) return false;
             at = new Spot(a.X + t * ux, a.Y + t * uy);
             return true;
+        }
+
+        /// <summary>Whether two sides that don't meet come so near each other that the cuts run into one.</summary>
+        private static bool Touch(Spot a, Spot b, Spot c, Spot d, out Spot at)
+        {
+            at = a;
+            return Math.Max(Math.Min(a.X, b.X), Math.Min(c.X, d.X)) - Math.Min(Math.Max(a.X, b.X), Math.Max(c.X, d.X)) <= Same &&
+                   Math.Max(Math.Min(a.Y, b.Y), Math.Min(c.Y, d.Y)) - Math.Min(Math.Max(a.Y, b.Y), Math.Max(c.Y, d.Y)) <= Same &&
+                   Contours.Apart(a, b, c, d, out at) <= Same;
         }
 
         /// <summary>Of places next to each other only the first stays.</summary>
