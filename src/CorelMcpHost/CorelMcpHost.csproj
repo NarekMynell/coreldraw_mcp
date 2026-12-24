@@ -31,6 +31,7 @@
       <EmbedInteropTypes>false</EmbedInteropTypes>
     </Reference>
     <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.IO.Compression" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.13.0" />
   </ItemGroup>
 

@@ -80,7 +80,7 @@ With `CORELDRAW_MCP_KEEPER` on, four more tools, not meant for a model:
 |---|---|
 | `start_coreldraw` | Attaches to the CorelDRAW on this desktop, or starts one; answers with its process |
 | `save_documents` `{folder}` | Saves every changed document into the folder: into its own `.cdr` when that is there, any other as a new one. So a file from elsewhere or from a read-only folder stays as it was, and the changes of one that can't be written aren't lost. `{saved, new: [{of, file}], failed}`: `new` names each new file and the one it came from, if any |
-| `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi. The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
+| `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi, fewer on a page so large that a phone couldn't hold them (a 6 x 3 m banner: 23). The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
 | `end_coreldraw` | Closes its documents and ends it; what isn't saved by then is lost (`{lost}`). Ended and not quit, it never writes its settings over those of the CorelDRAW a person works in |
 
 A failure only a person can help (a sign-in as CorelDRAW starts, a dialog in a person's own) carries
@@ -90,7 +90,21 @@ A failure only a person can help (a sign-in as CorelDRAW starts, a dialog in a p
 
 `src/CorelMcpHost` compiles the add-on's sources, without its panel, updater and HTTP server, together with its own. The
 engine has a few hooks for it (`CorelBridge.InitializeHost`, `McpProtocol.Instructions` and `CompactResults`,
-`ToolDescriptor.Meta`) and is otherwise the upstream's, so its new versions merge.
+`ToolDescriptor.Meta`). Else it differs from the upstream's only where that did another thing than it said, so its new
+versions merge:
+
+- `trim_shapes` cuts the first shape out of every other one (it cut what was left of the first cut out of the third), and
+  the boolean tools say what they made; a step that makes nothing is a failure.
+- Positions are a shape's bottom-left corner, and sizes change about a corner or centre that is named: CorelDRAW's
+  `PositionX` and `SetSize` follow the document's reference point, which anybody may have changed.
+- `gray` is 0 (black) to 100 (white): CorelDRAW counts to 255. A colour is read in its own model and converted for the
+  rest; a spot colour has its name.
+- What a tool sets has a name of its own (`patternIndex`, `fill`, `symbol`, `from`), for the selector's names chose the
+  shapes with it. `layer` or `group` alone is refused, where it took whatever was selected.
+- An import that brings nothing in, a file that isn't there and one that doesn't open are failures.
+- `save_document_as` with `version` writes a copy for an older CorelDRAW, checked by the version the file itself names;
+  a document whose file is an older version's says so before and after it is saved.
+- `export_pdf` takes a print shop's settings and refuses to publish without one of them; `export` takes `colors`.
 
 ```powershell
 dotnet build src/CorelMcpHost/CorelMcpHost.csproj -c Release -p:CorelDrawVersion=25

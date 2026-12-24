@@ -249,8 +249,7 @@ Worth knowing before you script against the API — the reasoning, and the rest 
 [`docs/client-config.md`](docs/client-config.md#tool-behaviour-worth-knowing):
 
 - **Coordinates are in the document unit, Y growing upwards from the page's bottom-left corner.**
-  The `referencePoint` reported by `get_document_info` is a ruler display setting and does not move
-  the origin.
+  A shape's position is its own bottom-left corner, whatever reference point the document has set.
 - **`create_*` primitives keep CorelDRAW's default hairline outline.** Call `set_outline_none` when a
   shape should be a pure fill.
 - **Shape indices are a moving target.** `drop_shadow` inserts a group shape and shifts every lower

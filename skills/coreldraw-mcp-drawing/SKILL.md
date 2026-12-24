@@ -24,7 +24,7 @@ lands in CorelDRAW's own undo history. There is no sandbox copy: a wrong call ed
 
 - Origin is the **bottom-left corner of the page**; `top` is numerically larger than `bottom`.
   A 100 mm tall page: `top = 100`, `bottom = 0`.
-- `get_document_info.referencePoint` is a ruler display setting. It does **not** move the origin.
+- A shape's position is its own **bottom-left corner**, whatever reference point the document has set.
 - Sizes and offsets are the same unit — `set_shape_size(100, 50)` means 100 × 50 document units.
 - Shapes on a page other than the first report positions in a **document-wide frame**. Address them
   by `index` or `name`, not by absolute coordinates, or call `set_active_page` first and re-read.
@@ -92,11 +92,9 @@ Colours are `color` hex (`"#C9A227"`), `cmyk` (`"0,25,90,20"`) or `gray` (`0`–
 forms on every fill and outline tool.
 
 - The gradient tool's argument is `gradientType`; plain `type` still selects shapes by type.
-- `set_fill_pattern` and `set_fill_postscript` read `index` as the **pattern/entry number**, while the
-  selector reads the same key as the **shape** index — `{"index": 3}` means shape 3 *and* entry 3.
-  Pick the shapes with `indices` instead: `{"indices": [1,3], "index": 5}` is unambiguous.
-- `get_shape_color` returns fill type and colours in hex/RGB/CMYK, outline colour and the
-  transparency level — use it to verify instead of assuming.
+- A pattern's entry is `patternIndex`, a PostScript fill's `fillIndex`; `index` is the **shape**.
+- `get_shape_color` returns fill type and colours (model, a spot colour's name, hex/RGB/CMYK), outline
+  colour and the transparency level — use it to verify instead of assuming.
 - **Arrowheads are outline ends, not extra lines.** `set_outline_arrow` (names from
   `list_arrowheads`) puts a real head at `start`/`end`; it scales with `set_outline_width`.
 
@@ -104,6 +102,8 @@ forms on every fill and outline tool.
 
 Boolean and group tools take the same selector, including `indices`; with no selector they use the
 current selection. No `select_shapes` round trip is needed unless the user should see the highlight.
+`trim_shapes` cuts the **first** of `indices` out of each of the others, and that one is gone. Each
+answers with what it made.
 
 **Restructure in place — never rebuild the artwork.** To group, ungroup, reorder, rename or move
 existing objects, call `group_shapes`, `ungroup_shapes`, `order_shape`, `move_shapes_to_layer` or

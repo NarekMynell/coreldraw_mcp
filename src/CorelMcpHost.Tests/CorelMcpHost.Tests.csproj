@@ -27,6 +27,7 @@
       <EmbedInteropTypes>false</EmbedInteropTypes>
     </Reference>
     <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.IO.Compression" />
   </ItemGroup>
 
 </Project>

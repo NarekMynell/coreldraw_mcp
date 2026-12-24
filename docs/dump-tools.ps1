@@ -16,16 +16,19 @@
   with the tool schema on every call. What the model cannot see there is the map as a whole.
 
   Re-run it whenever a tool or an argument changes, then re-run generate-tool-catalog.ps1.
-  CorelDRAW must be running with the MCP server started (the docker's Start button).
+  CorelDRAW must be running with the MCP server started (the docker's Start button). With -Assembly
+  the built add-on is asked instead, and CorelDRAW is not needed.
 
   Run it from anywhere:
     .\docs\dump-tools.ps1
+    .\docs\dump-tools.ps1 -Assembly src\CorelMcpAddon.Tests\bin\Debug\CorelMcp.dll
     .\docs\dump-tools.ps1 -Endpoint http://127.0.0.1:8765/mcp -AuthToken <token>
 #>
 [CmdletBinding()]
 param(
     [string]$Endpoint = 'http://127.0.0.1:8765/mcp',
     [string]$AuthToken,
+    [string]$Assembly,
     [string]$Path
 )
 
@@ -40,16 +43,23 @@ if ($AuthToken) { $headers['Authorization'] = "Bearer $AuthToken" }
 
 $body = @{ jsonrpc = '2.0'; id = 1; method = 'tools/list'; params = @{} } | ConvertTo-Json -Depth 5
 
-# Written to a file and read back as UTF-8 on purpose: Windows PowerShell 5.1 decodes a response
-# without a charset as ISO-8859-1, which turns every dash and quote in a description into mojibake.
-$tempFile = [System.IO.Path]::GetTempFileName()
-try {
-    Invoke-WebRequest -Uri $Endpoint -Method Post -Body $body -ContentType 'application/json' `
-        -Headers $headers -UseBasicParsing -OutFile $tempFile
-    $payload = [System.IO.File]::ReadAllText($tempFile, $utf8)
+if ($Assembly) {
+    $Endpoint = (Resolve-Path $Assembly).Path
+    [void][System.Reflection.Assembly]::LoadFrom($Endpoint)
+    $payload = '{"result":{"tools":' + [CorelMcp.ToolCatalog]::Build().ListAsJson().ToString() + '}}'
 }
-finally {
-    Remove-Item $tempFile -Force -ErrorAction SilentlyContinue
+else {
+    # Written to a file and read back as UTF-8 on purpose: Windows PowerShell 5.1 decodes a response
+    # without a charset as ISO-8859-1, which turns every dash and quote in a description into mojibake.
+    $tempFile = [System.IO.Path]::GetTempFileName()
+    try {
+        Invoke-WebRequest -Uri $Endpoint -Method Post -Body $body -ContentType 'application/json' `
+            -Headers $headers -UseBasicParsing -OutFile $tempFile
+        $payload = [System.IO.File]::ReadAllText($tempFile, $utf8)
+    }
+    finally {
+        Remove-Item $tempFile -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # Streamable HTTP may answer as SSE ("event: message\ndata: {...}").

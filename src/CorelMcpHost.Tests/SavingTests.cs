@@ -346,8 +346,10 @@ namespace CorelMcpHost.Tests
         {
             // An older version's file is converted as it opens, and says it was changed.
             _fake.Opens = path => _fake.Changed("old", Path.GetDirectoryName(path), Path.GetFileName(path));
+            var old = Path.Combine(Directory.CreateDirectory(_folder).FullName, "old.cdr");
+            File.WriteAllText(old, FakeCorel.Drawing);
 
-            Call("open_document", new JsonObject { ["path"] = @"C:\work\old.cdr", ["unit"] = "mm" });
+            Call("open_document", new JsonObject { ["path"] = old, ["unit"] = "mm" });
 
             Assert.False(_fake.Open[0].Dirty);
         }

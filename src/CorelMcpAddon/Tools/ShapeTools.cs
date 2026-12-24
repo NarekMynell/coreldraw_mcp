@@ -14,8 +14,7 @@ namespace CorelMcp.Tools
             registry.Define(
                 "create_rectangle",
                 "Create a rectangle on the active layer. Coordinates are in the document unit and " +
-                "measured from the page's bottom-left corner, with Y growing upwards; the " +
-                "'referencePoint' that get_document_info reports only affects the ruler display. " +
+                "measured from the page's bottom-left corner, with Y growing upwards. " +
                 "The new shape carries CorelDRAW's default outline — call set_outline_none for a " +
                 "stroke-free fill.",
                 Schema.Required(
@@ -87,39 +86,21 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "import_image",
-                "Import a bitmap or vector file into the active layer (auto-detects the format).",
+                "Import a bitmap or vector file into the active layer (auto-detects the format). What came " +
+                "in is selected afterwards.",
                 Schema.Required(("path", Schema.Str("Absolute path to the file to import."))),
-                args =>
-                {
-                    var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
-                    return CorelBridge.Run<JsonValue>(() =>
-                    {
-                        var layer = RequireActiveLayer();
-                        layer.Import(path, corel.cdrFilter.cdrAutoSense, null);
-                        Log.Info("Imported '" + path + "'.");
-                        return new JsonObject { ["imported"] = true, ["path"] = path, ["shapes"] = layer.Shapes.Count };
-                    });
-                });
+                args => Import(args, corel.cdrFilter.cdrAutoSense));
 
             registry.Define(
                 "import_svg",
-                "Import an SVG file into the active layer.",
+                "Import an SVG file into the active layer. What came in is selected afterwards.",
                 Schema.Required(("path", Schema.Str("Absolute path to the .svg file."))),
-                args =>
-                {
-                    var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
-                    return CorelBridge.Run<JsonValue>(() =>
-                    {
-                        var layer = RequireActiveLayer();
-                        layer.Import(path, corel.cdrFilter.cdrSVG, null);
-                        Log.Info("Imported SVG '" + path + "'.");
-                        return new JsonObject { ["imported"] = true, ["path"] = path, ["shapes"] = layer.Shapes.Count };
-                    });
-                });
+                args => Import(args, corel.cdrFilter.cdrSVG));
 
             registry.Define(
                 "list_shapes",
-                "List the shapes on the active layer in stacking order, 1-based from the top, with name, type and bounding box.",
+                "List the shapes on the active layer in stacking order, 1-based from the top, with name, type, " +
+                "size and bottom-left corner.",
                 Schema.Object(new JsonObject()),
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
@@ -155,13 +136,13 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "set_shape_position",
-                "Move a shape to absolute coordinates on the active layer.",
+                "Move a shape so that its bottom-left corner lies at x, y.",
                 Schema.Object(new JsonObject
                 {
                     ["index"] = Schema.Integer("1-based index on the active layer."),
                     ["name"] = Schema.Str("Shape name (used when index is omitted)."),
-                    ["x"] = Schema.Number("Target X coordinate, in document units."),
-                    ["y"] = Schema.Number("Target Y coordinate, in document units.")
+                    ["x"] = Schema.Number("X of its left edge, in document units."),
+                    ["y"] = Schema.Number("Y of its bottom edge, in document units.")
                 }, "x", "y"),
                 args =>
                 {
@@ -174,7 +155,7 @@ namespace CorelMcp.Tools
                         var layer = RequireActiveLayer();
                         var shape = CorelJson.FindShape(layer, index, name);
                         if (shape == null) throw new ToolArgumentException("Shape not found.");
-                        shape.SetPosition(x, y);
+                        shape.SetPositionEx(corel.cdrReferencePoint.cdrBottomLeft, x, y);
                         return CorelJson.ShapeToJson(shape, index > 0 ? index : -1);
                     });
                 });
@@ -284,6 +265,35 @@ namespace CorelMcp.Tools
                         return CorelJson.ShapeToJson(shape, CorelJson.IndexOn(layer, shape));
                     });
                 });
+        }
+
+        /// <summary>Import a file into the active layer; a failure when nothing came of it.</summary>
+        private static JsonValue Import(JsonObject args, corel.cdrFilter filter)
+        {
+            var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
+            if (!System.IO.File.Exists(path)) throw new ToolArgumentException("There is no file at '" + path + "'.");
+            return CorelBridge.Run<JsonValue>(() =>
+            {
+                var doc = DocumentTools.RequireActiveDocument();
+                var layer = RequireActiveLayer();
+                doc.ClearSelection();
+                layer.Import(path, filter, null);
+                var came = doc.SelectionRange; // CorelDRAW selects what it has imported
+                if (came == null || came.Count == 0)
+                    throw new InvalidOperationException(
+                        "Nothing came in from '" + path + "': CorelDRAW can't read it, or there is nothing in it.");
+                Log.Info("Imported '" + path + "': " + came.Count + " shape(s).");
+                return new JsonObject
+                {
+                    ["imported"] = came.Count,
+                    ["path"] = path,
+                    ["positionX"] = CorelJson.SafeNumber(() => came.LeftX),
+                    ["positionY"] = CorelJson.SafeNumber(() => came.BottomY),
+                    ["width"] = CorelJson.SafeNumber(() => came.SizeWidth),
+                    ["height"] = CorelJson.SafeNumber(() => came.SizeHeight),
+                    ["selected"] = true
+                };
+            });
         }
 
         internal static corel.Layer RequireActiveLayer()

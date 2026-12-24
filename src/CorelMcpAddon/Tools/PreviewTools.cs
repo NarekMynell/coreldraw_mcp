@@ -139,15 +139,15 @@ namespace CorelMcp.Tools
             if (options.Range == "selection")
             {
                 shapes = ShapeTarget.ResolveForSelection(args);
-                var size = ExportTools.SelectionSizeMm(shapes, doc.Unit);
+                var size = ExportTools.SelectionSizeMm(shapes, doc);
                 widthMm = size.widthMm;
                 heightMm = size.heightMm;
                 targetKey = TargetKey(shapes);
             }
             else
             {
-                widthMm = Units.ToMillimeters(page.SizeWidth, doc.Unit);
-                heightMm = Units.ToMillimeters(page.SizeHeight, doc.Unit);
+                widthMm = Units.ToMillimeters(page.SizeWidth, doc);
+                heightMm = Units.ToMillimeters(page.SizeHeight, doc);
                 targetKey = "page";
             }
 
@@ -230,7 +230,8 @@ namespace CorelMcp.Tools
                     options.Range == "page"
                         ? corel.cdrExportRange.cdrCurrentPage
                         : corel.cdrExportRange.cdrSelection,
-                    widthPx, heightPx, dpi, corel.cdrAntiAliasingType.cdrNormalAntiAliasing,
+                    widthPx, heightPx, dpi, corel.cdrImageType.cdrRGBColorImage,
+                    corel.cdrAntiAliasingType.cdrNormalAntiAliasing,
                     false, false, true, true, compression);
             }
             finally

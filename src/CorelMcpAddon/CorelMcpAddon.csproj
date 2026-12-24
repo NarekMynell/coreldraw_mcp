@@ -32,6 +32,7 @@
     </Reference>
     <!-- GitHub release check and package download. Part of .NET Framework, not a NuGet package. -->
     <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
   </ItemGroup>
 
   <ItemGroup>

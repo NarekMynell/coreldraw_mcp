@@ -74,7 +74,7 @@ namespace CorelMcp.Tools
                 Schema.WithTarget(
                     ("patternType", Schema.Str("twoColor (default), fullColor or bitmap.")),
                     ("pattern", Schema.Str("Pattern name, or the path of a bitmap pattern.")),
-                    ("index", Schema.Integer("Index of the pattern in the pattern list. Default 1.")),
+                    ("patternIndex", Schema.Integer("Index of the pattern in the pattern list. Default 1.")),
                     ("foreground", Schema.Str("Foreground colour as hex, e.g. \"#FFCC00\".")),
                     ("background", Schema.Str("Background colour as hex, e.g. \"#FFFFFF\".")),
                     ("fillWidth", Schema.Bool("Stretch the pattern to fill the shape. Default false."))),
@@ -88,7 +88,7 @@ namespace CorelMcp.Tools
                     else throw new ToolArgumentException("'patternType' must be twoColor, fullColor or bitmap.");
 
                     var pattern = AllowedPattern(ToolArgs.String(args, "pattern", ""));
-                    var index = ToolArgs.Int(args, "index", 1);
+                    var index = ToolArgs.Int(args, "patternIndex", 1);
                     var fillWidth = ToolArgs.Bool(args, "fillWidth", false);
 
                     return CorelBridge.Run<JsonValue>(() =>
@@ -118,18 +118,18 @@ namespace CorelMcp.Tools
                 "set_fill_postscript",
                 "Apply a PostScript fill by name or by index.",
                 Schema.WithTarget(
-                    ("name", Schema.Str("Name of a PostScript fill, as listed by CorelDRAW.")),
-                    ("index", Schema.Integer("Index of the fill in the PostScript fill list."))),
+                    ("fill", Schema.Str("Name of a PostScript fill, as listed by CorelDRAW.")),
+                    ("fillIndex", Schema.Integer("Index of the fill in the PostScript fill list."))),
                 args =>
                 {
-                    var name = ToolArgs.String(args, "name", null);
+                    var name = ToolArgs.String(args, "fill", null);
                     if (!string.IsNullOrEmpty(name))
                         return CorelBridge.Run<JsonValue>(() =>
                             ShapeTarget.Apply(args, shape => shape.Fill.ApplyPostscriptFill(name)));
 
-                    var index = ToolArgs.Int(args, "index", 0);
+                    var index = ToolArgs.Int(args, "fillIndex", 0);
                     if (index <= 0)
-                        throw new ToolArgumentException("Give 'name' or a positive 'index'.");
+                        throw new ToolArgumentException("Give 'fill' or a positive 'fillIndex'.");
                     return CorelBridge.Run<JsonValue>(() =>
                         ShapeTarget.Apply(args, shape => shape.Fill.ApplyPostscriptFill(index)));
                 });
@@ -487,23 +487,34 @@ namespace CorelMcp.Tools
             }
         }
 
-        /// <summary>A colour as hex plus its RGB and CMYK components; null when there is none.</summary>
+        /// <summary>
+        /// A colour: the model it is in, a spot colour's name, its hex, and its RGB and CMYK components; null when there is
+        /// none. A colour has the components of its own model alone, so the others are read off a converted copy.
+        /// </summary>
         private static JsonObject ColorJson(corel.Color color)
         {
             if (color == null) return null;
-            return new JsonObject
+            var model = CorelJson.Safe(() => color.Type.ToString());
+            var json = new JsonObject { ["model"] = model == null ? null : model.Replace("cdrColor", "") };
+            if (CorelJson.SafeInt(() => color.IsSpot ? 1 : 0) == 1) json["name"] = CorelJson.Safe(() => color.get_Name(false));
+            json["hex"] = CorelJson.Safe(() => color.HexValue);
+            json["rgb"] = Components(color, corel.cdrColorType.cdrColorRGB, one => one.ConvertToRGB(),
+                one => new JsonArray(one.RGBRed, one.RGBGreen, one.RGBBlue));
+            json["cmyk"] = Components(color, corel.cdrColorType.cdrColorCMYK, one => one.ConvertToCMYK(),
+                one => new JsonArray(one.CMYKCyan, one.CMYKMagenta, one.CMYKYellow, one.CMYKBlack));
+            return json;
+        }
+
+        private static JsonArray Components(corel.Color color, corel.cdrColorType model, Action<corel.Color> convert,
+            Func<corel.Color, JsonArray> read)
+        {
+            return CorelJson.Safe(() =>
             {
-                ["hex"] = CorelJson.Safe(() => color.HexValue),
-                ["rgb"] = new JsonArray(
-                    CorelJson.SafeNumber(() => color.RGBRed) ?? 0,
-                    CorelJson.SafeNumber(() => color.RGBGreen) ?? 0,
-                    CorelJson.SafeNumber(() => color.RGBBlue) ?? 0),
-                ["cmyk"] = new JsonArray(
-                    CorelJson.SafeNumber(() => color.CMYKCyan) ?? 0,
-                    CorelJson.SafeNumber(() => color.CMYKMagenta) ?? 0,
-                    CorelJson.SafeNumber(() => color.CMYYellow) ?? 0,
-                    CorelJson.SafeNumber(() => color.CMYKBlack) ?? 0)
-            };
+                if (color.Type == model) return read(color);
+                var copy = color.GetCopy();
+                convert(copy);
+                return read(copy);
+            });
         }
 
         /// <summary>

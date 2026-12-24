@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using CorelMcp.Config;
+using CorelMcp.Corel;
 using CorelMcp.Json;
 using CorelMcp.Tools;
 
@@ -38,6 +39,18 @@ namespace CorelMcp.Host
                 var export = tool.Handler;
                 tool.Handler = args => Run(export, args, one.format ?? ToolArgs.String(args, "format", ""));
             }
+
+            // A copy for an older version is an export too; the document's own file CorelDRAW saves itself.
+            ToolDescriptor saveAs;
+            if (!registry.TryGet("save_document_as", out saveAs)) return;
+            var save = saveAs.Handler;
+            saveAs.Handler = args =>
+            {
+                if (string.IsNullOrEmpty(ToolArgs.String(args, "version", null))) return save(args);
+                var path = PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path");
+                CorelBridge.Run(() => DocumentTools.NotOpen(CorelBridge.Application, path));
+                return Run(save, args, "cdr");
+            };
         }
 
         private static JsonValue Run(Func<JsonObject, JsonValue> export, JsonObject args, string format)

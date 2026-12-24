@@ -34,8 +34,9 @@ namespace CorelMcp.Tools
                 ["index"] = index,
                 ["type"] = ShapeTypeName(shape.Type),
                 ["name"] = Safe(() => shape.Name),
-                ["positionX"] = SafeNumber(() => shape.PositionX),
-                ["positionY"] = SafeNumber(() => shape.PositionY),
+                // Its bottom left corner. PositionX and PositionY follow the document's reference point.
+                ["positionX"] = SafeNumber(() => shape.LeftX),
+                ["positionY"] = SafeNumber(() => shape.BottomY),
                 ["width"] = SafeNumber(() => shape.SizeWidth),
                 ["height"] = SafeNumber(() => shape.SizeHeight)
             };
@@ -48,30 +49,56 @@ namespace CorelMcp.Tools
             return json;
         }
 
+        /// <summary>A shape with its index on the layer it is on.</summary>
+        public static JsonObject ShapeWhereItIs(corel.Shape shape)
+        {
+            return ShapeToJson(shape, IndexOn(Safe(() => shape.Layer), shape));
+        }
+
         public static JsonObject DocumentToJson(corel.Document document, bool makeActive)
         {
             if (document == null) return null;
-            return new JsonObject
+            var path = Safe(() => document.FullFileName);
+            var json = new JsonObject
             {
                 ["name"] = Safe(() => document.Name),
                 ["fileName"] = Safe(() => document.FileName),
+                ["path"] = string.IsNullOrEmpty(path) ? null : path,
                 ["active"] = makeActive,
                 ["unit"] = Safe(() => document.Unit.ToString()),
                 ["pages"] = SafeNumber(() => document.Pages.Count),
-                ["referencePoint"] = Safe(() => document.ReferencePoint.ToString()),
-                ["origin"] = "page bottom-left corner, Y up (the document reference point does not affect tool coordinates)"
+                ["origin"] = "page bottom-left corner, Y up; a shape's position is its own bottom-left corner"
             };
+            var older = CdrVersion.Older(document);
+            if (older != null)
+            {
+                json["fileVersion"] = CdrVersion.Name(older.Value);
+                json["note"] = "Saving writes the file anew for this CorelDRAW, and version " +
+                               CdrVersion.Name(older.Value) + " can't open it then: save_document_as with 'version' " +
+                               "writes a copy that it can.";
+            }
+            return json;
         }
 
         public static JsonObject PageToJson(corel.Page page)
         {
-            return new JsonObject
+            var json = new JsonObject
             {
                 ["index"] = SafeNumber(() => page.Index),
                 ["name"] = Safe(() => page.Name),
                 ["width"] = SafeNumber(() => page.SizeWidth),
                 ["height"] = SafeNumber(() => page.SizeHeight)
             };
+            // Where its bottom left corner is, when that is not at 0, 0: somebody moved the rulers' zero, or another
+            // page is the active one.
+            var left = SafeNumber(() => page.LeftX) ?? 0;
+            var bottom = SafeNumber(() => page.BottomY) ?? 0;
+            if (Math.Abs(left) > 0.0001 || Math.Abs(bottom) > 0.0001)
+            {
+                json["left"] = left;
+                json["bottom"] = bottom;
+            }
+            return json;
         }
 
         /// <summary>Enumerate the shapes of a collection into a JSON array.</summary>

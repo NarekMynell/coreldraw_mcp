@@ -17,7 +17,7 @@ namespace CorelMcp.Tools
                 "Create a new CorelDRAW document. Sets the document unit (default mm) and returns document info.",
                 Schema.Object(new JsonObject
                 {
-                    ["unit"] = Schema.Str("Document unit: mm, cm, inch, px. Default mm.")
+                    ["unit"] = Schema.Str("Document unit: mm, cm, inch, px or pt. Default mm.")
                 }),
                 args =>
                 {
@@ -40,7 +40,7 @@ namespace CorelMcp.Tools
                 "document unit in the file when it was set programmatically — the document " +
                 "reopens in inches — so pass 'unit' to set it again after opening.",
                 Schema.Required(("path", Schema.Str("Absolute path to the .cdr file.")))
-                    .WithOptional(("unit", Schema.Str("Unit to apply after opening: mm, cm, inch, px."))),
+                    .WithOptional(("unit", Schema.Str("Unit to apply after opening: mm, cm, inch, px or pt."))),
                 args =>
                 {
                     var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
@@ -63,17 +63,22 @@ namespace CorelMcp.Tools
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
                     var doc = RequireActiveDocument();
-                    SaveInPlace(doc);
+                    var note = SaveInPlace(doc);
                     Log.Info("Saved document '" + doc.Name + "'.");
-                    return new JsonObject { ["saved"] = true, ["fileName"] = doc.FileName };
+                    return Told(doc, note);
                 }));
 
             registry.Define(
                 "save_document_as",
-                "Save the active document under a new path, leaving the original file untouched. The document stays open.",
-                Schema.Required(("path", Schema.Str("Destination file path, e.g. C:\\out\\drawing.cdr"))),
+                "Save the active document under a new path, leaving the original file untouched. The document stays open, " +
+                "as the new file; with 'version' it stays the old one, and a copy for an older CorelDRAW is written.",
+                Schema.Required(("path", Schema.Str("Destination file path, e.g. C:\\out\\drawing.cdr")))
+                    .WithOptional(("version", Schema.Str(
+                        "The oldest CorelDRAW that must open the copy: X4 to X8, a year from 2017 on, or its number " +
+                        "(17 is X7). What that one can't edit is kept as it looks."))),
                 args =>
                 {
+                    var version = ToolArgs.String(args, "version", null);
                     var path = PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path");
                     if (!IsOwnFormat(path))
                         throw new ToolArgumentException(
@@ -81,10 +86,12 @@ namespace CorelMcp.Tools
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var doc = RequireActiveDocument();
-                        if (string.Equals(doc.FullFileName, path, StringComparison.OrdinalIgnoreCase)) SaveInPlace(doc);
+                        if (!string.IsNullOrEmpty(version)) return SaveCopy(doc, path, version);
+                        string note = null;
+                        if (string.Equals(doc.FullFileName, path, StringComparison.OrdinalIgnoreCase)) note = SaveInPlace(doc);
                         else SaveTo(doc, path);
                         Log.Info("Saved document as '" + path + "'.");
-                        return new JsonObject { ["saved"] = true, ["fileName"] = doc.FileName };
+                        return Told(doc, note);
                     });
                 });
 
@@ -100,16 +107,16 @@ namespace CorelMcp.Tools
                 {
                     // What can't be read as yes or no is no answer: it takes whichever fallback it is given.
                     var save = ToolArgs.Bool(args, "save", false);
-                    var said = save == ToolArgs.Bool(args, "save", true);
+                    var answered = save == ToolArgs.Bool(args, "save", true);
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var app = CorelBridge.Application;
                         var doc = RequireActiveDocument();
                         var name = doc.Name;
-                        if (save) SaveInPlace(doc);
+                        var note = save ? SaveInPlace(doc) : null;
                         if (doc.Dirty)
                         {
-                            if (!said)
+                            if (!answered)
                                 throw new ToolArgumentException(
                                     "'" + name + "' has changes that no file has: say 'save': true to keep them, or " +
                                     "false to give them up.");
@@ -120,7 +127,9 @@ namespace CorelMcp.Tools
                         if (app.Documents.Count >= open)
                             throw new InvalidOperationException("CorelDRAW did not close '" + name + "'.");
                         Log.Info("Closed document '" + name + "'.");
-                        return new JsonObject { ["closed"] = true, ["name"] = name };
+                        var said = new JsonObject { ["closed"] = true, ["name"] = name };
+                        if (note != null) said["note"] = note;
+                        return said;
                     });
                 });
 
@@ -197,8 +206,18 @@ namespace CorelMcp.Tools
             return string.Equals(Path.GetExtension(path), ".cdr", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Save into the document's own file. Without one CorelDRAW would open a window and ask.</summary>
-        private static void SaveInPlace(corel.Document doc)
+        private static JsonObject Told(corel.Document doc, string note)
+        {
+            var said = new JsonObject { ["saved"] = true, ["fileName"] = doc.FileName, ["path"] = doc.FullFileName };
+            if (note != null) said["note"] = note;
+            return said;
+        }
+
+        /// <summary>
+        /// Save into the document's own file. Without one CorelDRAW would open a window and ask. Returns what whoever has an
+        /// older CorelDRAW must know of the file: that it was for theirs, and is no more.
+        /// </summary>
+        private static string SaveInPlace(corel.Document doc)
         {
             if (!HasItsFile(doc))
                 throw new InvalidOperationException(
@@ -208,8 +227,12 @@ namespace CorelMcp.Tools
                 throw new InvalidOperationException(
                     "'" + doc.FullFileName + "' " + why + ". Use save_document_as with a path " +
                     PathPolicy.Elsewhere() + ".");
+            var older = CdrVersion.Older(doc);
             Save(doc);
             PathPolicy.Wrote(doc.FullFileName);
+            if (older == null || CdrVersion.Of(doc.FullFileName) == older) return null;
+            return "The file was one of CorelDRAW " + CdrVersion.Name(older.Value) + ", which opens it no more: it is this " +
+                   "version's now. save_document_as with 'version' writes a copy that it opens.";
         }
 
         /// <summary>
@@ -242,6 +265,38 @@ namespace CorelMcp.Tools
             PathPolicy.Wrote(path);
         }
 
+        /// <summary>A copy that an older CorelDRAW opens. The document stays its own file, saved or not as it was.</summary>
+        private static JsonValue SaveCopy(corel.Document doc, string path, string version)
+        {
+            var app = CorelBridge.Application;
+            var wanted = CdrVersion.Parse(version, app.VersionMajor);
+            NotOpen(app, path);
+            var options = app.CreateStructSaveAsOptions();
+            options.Filter = corel.cdrFilter.cdrCDR;
+            options.Range = corel.cdrExportRange.cdrAllPages;
+            options.Version = (corel.cdrFileVersion)wanted;
+            options.Overwrite = true;
+            options.KeepAppearance = true;
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            var before = ExportTools.Written(path);
+            var changed = doc.Dirty;
+            try { doc.SaveAsCopy(path, options); }
+            finally { if (doc.Dirty != changed) doc.Dirty = changed; }
+            if (ExportTools.Written(path) == before || WholeFile.Is(path, "cdr") == false)
+                throw new IOException("CorelDRAW did not write the copy for version " + CdrVersion.Name(wanted) + ".");
+            var written = CdrVersion.Of(path);
+            if (written > wanted)
+                throw new IOException(
+                    "CorelDRAW wrote the copy for version " + CdrVersion.Name(written.Value) + ", not " +
+                    CdrVersion.Name(wanted) + ".");
+            PathPolicy.Wrote(path);
+            Log.Info("Wrote a copy for version " + wanted + ": '" + path + "'.");
+            return new JsonObject
+            {
+                ["saved"] = true, ["copy"] = true, ["path"] = path, ["fileVersion"] = CdrVersion.Name(wanted)
+            };
+        }
+
         /// <summary>The file just written has the document as it stands, unless a part of it is missing.</summary>
         private static void Saved(corel.Document doc, string path)
         {
@@ -270,9 +325,20 @@ namespace CorelMcp.Tools
         {
             var doc = Find(app, path);
             if (doc != null) return doc;
+            if (!File.Exists(path)) throw new FileNotFoundException("There is no file at '" + path + "'.");
             doc = app.OpenDocument(path, 0);
+            if (doc == null)
+                throw new IOException(
+                    "CorelDRAW did not open '" + path + "': it may be damaged, a newer version's, or no drawing.");
             if (doc.Dirty) doc.Dirty = false;
             return doc;
+        }
+
+        /// <summary>A copy never goes over the file of a document that is open.</summary>
+        internal static void NotOpen(corel.Application app, string path)
+        {
+            if (Find(app, path) != null)
+                throw new ToolArgumentException("'" + path + "' is open in CorelDRAW: give the copy another path.");
         }
 
         /// <summary>The open document of a file; null when it isn't open.</summary>

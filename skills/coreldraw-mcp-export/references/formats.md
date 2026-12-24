@@ -15,7 +15,7 @@
 
 ## Raster formats
 
-`png`, `jpg`/`jpeg`, `tif`/`tiff`, `gif`, `bmp`, `webp`, `psd`, `pcx`, `tga`, `ico`
+`png`, `jpg`/`jpeg`, `tif`/`tiff`, `gif`, `bmp`, `webp`, `psd`, `pcx`, `tga`
 
 A size is mandatory: `dpi` between 18 and 1200, or `width`/`height` in pixels given **together**.
 `width` and `height` override `dpi`.
@@ -26,7 +26,8 @@ A size is mandatory: `dpi` between 18 and 1200, or `width`/`height` in pixels gi
 | `width` / `height` | — | all raster | pixel size, overrides `dpi` |
 | `transparent` | `false` | formats with alpha (png, webp, tiff, psd) | transparent background |
 | `antiAliasing` | `normal` | all raster | `none`, `normal`, `supersampling` |
-| `dithered` | `false` | indexed formats (gif, ico, pcx) | dithering of the palette |
+| `colors` | `rgb` | all raster (`cmyk`: tiff, jpg, psd; `bw`: not jpg, webp, tga) | `rgb`, `cmyk`, `gray`, `bw` (black and white, no grey between) |
+| `dithered` | `false` | indexed formats (gif, pcx) | dithering of the palette |
 | `colorProfile` | `true` | all raster | embed/convert with the document colour profile |
 | `maintainLayers` | `true` | layered formats (psd, tiff) | keep layers as separate objects |
 | `compression` | `zip` | tiff, and others that support it | `none`, `zip`, `lzw` |
@@ -41,8 +42,22 @@ A size is mandatory: `dpi` between 18 and 1200, or `width`/`height` in pixels gi
 | `export_dxf` | `export(format: "dxf")` |
 
 They take `path` and `range`. `export_png` still needs a size, `export_pdf` takes none. For anything
-else — `jpg`, `tiff`, `eps`, `ai`, `webp`, `psd`, `plt`, `wmf`, `emf`, `gif`, `bmp`, `pcx`, `tga`,
-`ico` — call `export` with `format`.
+else — `jpg`, `tiff`, `eps`, `ai`, `webp`, `psd`, `plt`, `wmf`, `emf`, `gif`, `bmp`, `pcx`, `tga` —
+call `export` with `format`.
+
+## A PDF for print
+
+`export_pdf` takes what a print shop asks for. What a call doesn't name is as in the document's own
+PDF settings, and those stay as they were.
+
+| Option | Meaning |
+|---|---|
+| `colors` | `native` (each as it is drawn), `rgb`, `cmyk`, `gray` |
+| `bleed` | how far round the page the PDF goes on, in document units; what is drawn there fills it |
+| `cropMarks` | marks where the page is cut |
+| `textAsCurves` | text as its outlines in the PDF alone, for a printer without the fonts |
+| `dpi` | the most its pictures keep: finer ones are brought down to this |
+| `standard` | PDF/X: `x1a`, `x3` or `x4` |
 
 ## Choosing dpi
 
@@ -59,5 +74,6 @@ Pixel maths when the user gives a target size instead of a dpi: `px = mm / 25.4 
 ## Importing
 
 `import_image` and `import_svg` read from `AllowedRoots`-restricted paths and place the file on the
-active layer. After import: `list_shapes` for the new index, then `set_shape_size` /
-`set_shape_position`. SVG arrives as curves — recolour with `set_fill_color`, `set_outline_color`.
+active layer. What came in is selected, so the next tool without a selector acts on it
+(`set_shape_size`, `move_shape`); the answer has its size and place. SVG arrives as curves —
+recolour with `set_fill_color`, `set_outline_color`.

@@ -12,20 +12,16 @@ from the page's bottom-left.
   otherwise `name`/`type`/`all` are applied inside the container named by `group`, else by `layer`,
   else in the active layer; with none of those the tool uses the current CorelDRAW selection.
 - **`layer` and `group` do not select on their own.** They narrow where `indices`/`name`/`type`/`all`
-  look. `{"group": "Logo"}` alone falls back to the current selection — pass `all: true` for "every
-  object in that group".
+  look. `{"group": "Logo"}` alone is refused — pass `all: true` for "every object in that group".
 - **Four tools take only `index` or `name`**: `get_shape_info`, `set_shape_position`, `delete_shape`
   and `convert_text_to_curves` address the active layer directly and reject `type`/`all`/`indices`.
-- **`index` is overloaded in `set_fill_pattern` and `set_fill_postscript`**: those two read `index`
-  as the pattern/PostScript entry number, while the selector reads the same key as the shape index.
-  `{"index": 3}` therefore means *shape 3 **and** entry 3*. Pass `indices` for the shapes and `index`
-  for the entry — `{"indices": [1,3], "index": 5}` is unambiguous. The `pattern` form of the fill
-  avoids the number entirely.
-- `convert_to_symbol` takes the **new symbol's** name in `name`, so `name` cannot also pick the
-  shape there; use `indices` for the shapes.
-- `rotate_shape` honours `centerX`/`centerY` only when **both** are given; one alone is ignored and
-  the rotation happens around the page origin (0, 0). Same shape of trap in `extrude_shape`
-  (`vpX`/`vpY`) and `distort_shape` (`originX`/`originY`).
+- What a tool sets has a name of its own, and the selector's keys always mean the shapes: the entry
+  is `patternIndex` in `set_fill_pattern` and `fill`/`fillIndex` in `set_fill_postscript`, the new
+  symbol's name `symbol` in `convert_to_symbol`. The one exception is `move_shapes_to_layer`: `layer`
+  is where the shapes go, `from` the layer they are looked for on.
+- `rotate_shape` turns each shape round its own centre, or round `centerX`, `centerY`, which go
+  together. `extrude_shape` (`vpX`/`vpY`) and `distort_shape` (`originX`/`originY`) take the page
+  origin (0, 0) when they are left out.
 
 ## Object paths
 
@@ -45,10 +41,12 @@ a linear one needs exactly two.
 
 ## Composition and effects
 
-- Boolean tools (`combine_shapes`, `break_apart_shapes`, `weld_shapes`, `trim_shapes`,
-  `intersect_shapes`) and `blend_shapes` take the standard selector, including `indices`; with no
-  selector they act on the current selection. Boolean tools need at least two shapes, blend exactly
-  two. `select_shapes` is only needed to show the user the highlight.
+- Boolean tools (`combine_shapes`, `weld_shapes`, `trim_shapes`, `intersect_shapes`), `blend_shapes`
+  and `break_apart_shapes` take the standard selector, including `indices`; with no selector they act
+  on the current selection. Boolean tools need at least two shapes, blend exactly two, breaking apart
+  one. `select_shapes` is only needed to show the user the highlight.
+- **`trim_shapes` cuts the first shape out of each of the others** and deletes it; its `results` are
+  the shapes that were cut. Shapes with no common area give nothing back, and the answer says so.
 - **`group_shapes` restructures, it does not rebuild.** The matched shapes are moved into the new
   group with their geometry, fill, outline, effects and stacking order unchanged; nothing is
   deleted or recreated. `ungroup_shapes` reverses exactly one level by default, keeping nested and

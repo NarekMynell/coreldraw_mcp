@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using CorelMcp;
+using CorelMcp.Host;
+using CorelMcp.Json;
+using CorelMcp.Tools;
+using Xunit;
+using corel = Corel.Interop.VGCore;
+
+namespace CorelMcpHost.Tests
+{
+    /// <summary>What the drawing tools ask of CorelDRAW, and what they say came of it.</summary>
+    [Collection("corel thread")]
+    public sealed class DrawingToolsTests
+    {
+        private readonly FakeCorel _fake = new FakeCorel();
+        private readonly ToolRegistry _registry;
+
+        public DrawingToolsTests(CorelThread thread)
+        {
+            thread.Use(_fake);
+            HostContext.Settings = new HostSettings();
+            _registry = ToolCatalog.Build();
+        }
+
+        // ------------------------------------------------------------ cutting and joining
+
+        [Fact]
+        public void The_first_shape_cuts_every_other_and_then_goes()
+        {
+            var plates = new List<corel.Shape>();
+            _fake.Rectangle(0, 0, 10, 10, ("Trim", given => given[0]));
+            plates.Add(_fake.Rectangle(5, 0, 30, 20));
+            plates.Add(_fake.Rectangle(5, 40, 50, 20));
+
+            var said = Call("trim_shapes", ("indices", new JsonArray(1, 2, 3)));
+
+            Assert.Equal(new[] { "shape1.Trim(shape2, True, False)", "shape1.Trim(shape3, True, False)", "shape1.Delete()" },
+                _fake.Calls.Where(call => call.StartsWith("shape1.")));
+            Assert.Equal(2, Number(said["cut"]));
+            Assert.Equal(new[] { 30.0, 50 }, ((JsonArray)said["results"]).Select(one => Number(one["width"])));
+            Assert.Equal(new[] { 2.0, 3 }, ((JsonArray)said["results"]).Select(one => Number(one["index"])));
+            Assert.Null(said["note"]);
+        }
+
+        [Fact]
+        public void A_shape_the_cut_leaves_nothing_of_is_told()
+        {
+            _fake.Rectangle(0, 0, 100, 100); // CorelDRAW gives nothing back
+            _fake.Rectangle(5, 5, 10, 10);
+            var said = Call("trim_shapes", ("indices", new JsonArray(1, 2)));
+            Assert.Equal(0, said["results"].Count);
+            Assert.Contains("nothing back for 1 of them", said["note"].AsString());
+        }
+
+        [Theory]
+        [InlineData("weld_shapes", "Weld")]
+        [InlineData("intersect_shapes", "Intersect")]
+        public void What_one_step_makes_goes_into_the_next(string tool, string member)
+        {
+            var whole = _fake.Rectangle(0, 0, 90, 10);
+            _fake.Shapes.Clear();
+            var half = _fake.Make<corel.Shape>("half", (member, _ => whole));
+            _fake.Rectangle(0, 0, 30, 10, (member, _ => half));
+            _fake.Rectangle(30, 0, 30, 10);
+            _fake.Rectangle(60, 0, 30, 10);
+
+            var said = Call(tool, ("all", true));
+
+            Assert.Contains("shape1." + member + "(shape2, False, False)", _fake.Calls);
+            Assert.Contains("half." + member + "(shape3, False, False)", _fake.Calls);
+            Assert.Equal(90, Number(said["result"]["width"]));
+        }
+
+        [Fact]
+        public void Shapes_with_nothing_in_common_are_a_failure()
+        {
+            _fake.Rectangle(0, 0, 10, 10);
+            _fake.Rectangle(50, 0, 10, 10);
+            var failed = Assert.Throws<InvalidOperationException>(() => Call("intersect_shapes", ("all", true)));
+            Assert.Contains("CorelDRAW made nothing of it (intersect, at shape 2 of 2)", failed.Message);
+        }
+
+        [Fact]
+        public void One_curve_is_broken_apart_too()
+        {
+            var parts = new List<corel.Shape> { null, null, null };
+            _fake.Rectangle(0, 0, 10, 10);
+            _fake.Ranges = shapes => _fake.Range(shapes, ("BreakApartEx", _ => _fake.Range(parts)));
+            var said = Call("break_apart_shapes", ("index", 1));
+            Assert.Equal(new[] { 1.0, 3 }, new[] { Number(said["brokenApart"]), Number(said["into"]) });
+        }
+
+        // ------------------------------------------------------------ where shapes are
+
+        [Fact]
+        public void A_position_is_the_bottom_left_corner_whatever_the_document_counts_from()
+        {
+            _fake.Rectangle(7, 8, 20, 10, ("get_PositionX", _ => 17.0), ("get_PositionY", _ => 13.0));
+            var listed = Call("list_shapes")["shapes"][0];
+            Assert.Equal(new[] { 7.0, 8 }, new[] { Number(listed["positionX"]), Number(listed["positionY"]) });
+
+            Call("set_shape_position", ("index", 1), ("x", 40), ("y", 50));
+            Call("set_shape_size", ("index", 1), ("width", 60), ("height", 30));
+            Call("scale_shape", ("index", 1), ("factor", 2));
+
+            Assert.Equal(new[]
+            {
+                "shape1.SetPositionEx(cdrBottomLeft, 40, 50)", "shape1.SetSizeEx(7, 8, 60, 30)", "shape1.SetSizeEx(17, 13, 40, 20)"
+            }, _fake.Calls.Where(call => call.StartsWith("shape1.Set")));
+        }
+
+        [Fact]
+        public void A_shape_turns_round_its_own_centre_or_the_one_that_is_named()
+        {
+            _fake.Rectangle(7, 8, 20, 10);
+            Call("rotate_shape", ("index", 1), ("angle", 30));
+            Call("rotate_shape", ("index", 1), ("angle", 30), ("centerX", 0), ("centerY", 5));
+            Assert.Equal(new[] { "shape1.RotateEx(30, 17, 13)", "shape1.RotateEx(30, 0, 5)" },
+                _fake.Calls.Where(call => call.StartsWith("shape1.Rotate")));
+            Assert.Contains("Give both", Assert.Throws<ToolArgumentException>(
+                () => Call("rotate_shape", ("index", 1), ("angle", 30), ("centerX", 4))).Message);
+        }
+
+        [Fact]
+        public void Where_to_look_is_not_which_to_change()
+        {
+            _fake.Rectangle(0, 0, 10, 10);
+            foreach (var place in new[] { "layer", "group" })
+            {
+                var refused = Assert.Throws<ToolArgumentException>(
+                    () => Call("set_shape_size", (place, "Layer 1"), ("width", 60), ("height", 30)));
+                Assert.Contains("only say where to look", refused.Message);
+            }
+            Assert.DoesNotContain(_fake.Calls, call => call.StartsWith("shape1.Set"));
+        }
+
+        // ------------------------------------------------------------ what comes in
+
+        [Fact]
+        public void What_came_in_is_told_and_nothing_come_in_is_a_failure()
+        {
+            var path = Path.GetTempFileName();
+            try
+            {
+                _fake.Imports = _ => _fake.Selected.Add(_fake.Rectangle(3, 4, 120, 80));
+                _fake.Selected.Add(_fake.Rectangle(0, 0, 1, 1)); // was selected before
+                var said = Call("import_image", ("path", path));
+                Assert.Equal(new[] { 1.0, 3, 4, 120, 80 },
+                    new[] { "imported", "positionX", "positionY", "width", "height" }.Select(name => Number(said[name])));
+
+                _fake.Imports = _ => { };
+                Assert.Contains("Nothing came in from",
+                    Assert.Throws<InvalidOperationException>(() => Call("import_svg", ("path", path))).Message);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+            Assert.Contains("There is no file at",
+                Assert.Throws<ToolArgumentException>(() => Call("import_image", ("path", path))).Message);
+        }
+
+        // ------------------------------------------------------------ colours
+
+        [Theory]
+        [InlineData("gray", "0", "app.CreateGrayColor(0)")]
+        [InlineData("gray", "50", "app.CreateGrayColor(128)")]
+        [InlineData("gray", "100", "app.CreateGrayColor(255)")]
+        [InlineData("cmyk", "0, 80.5, 60%, 10", "app.CreateCMYKColor(0, 81, 60, 10)")]
+        [InlineData("color", "#FC0", "app.CreateRGBColor(255, 204, 0)")]
+        public void A_colour_is_what_was_said(string argument, string value, string made)
+        {
+            _fake.Rectangle(0, 0, 10, 10, ("get_Fill", _ => _fake.Make<corel.Fill>("fill")));
+            Call("set_fill_color", ("index", 1), (argument, value));
+            Assert.Contains(made, _fake.Calls);
+        }
+
+        [Fact]
+        public void A_spot_colour_is_read_with_its_name_and_its_parts()
+        {
+            var parts = new Dictionary<string, object>
+            {
+                { "get_RGBRed", 255 }, { "get_RGBGreen", 0 }, { "get_RGBBlue", 128 }, { "get_CMYKCyan", 0 },
+                { "get_CMYKMagenta", 100 }, { "get_CMYKYellow", 20 }, { "get_CMYKBlack", 0 }
+            };
+            corel.Color Copy() => _fake.Make<corel.Color>("copy",
+                parts.Select(one => (one.Key, (Func<object[], object>)(_ => one.Value))).ToArray());
+            var spot = _fake.Make<corel.Color>("spot", ("get_Type", _ => corel.cdrColorType.cdrColorSpot),
+                ("get_IsSpot", _ => true), ("get_Name", _ => "CutContour"), ("get_HexValue", _ => "#FF0080"),
+                ("GetCopy", _ => Copy()));
+            var fill = _fake.Make<corel.Fill>("fill", ("get_Type", _ => corel.cdrFillType.cdrUniformFill),
+                ("get_UniformColor", _ => spot));
+            _fake.Rectangle(0, 0, 10, 10, ("get_Fill", _ => fill));
+
+            var said = Call("get_shape_color", ("index", 1)).ToString();
+
+            Assert.Contains("{\"model\":\"Spot\",\"name\":\"CutContour\",\"hex\":\"#FF0080\",\"rgb\":[255,0,128]," +
+                            "\"cmyk\":[0,100,20,0]}", said.Replace(" ", ""));
+            Assert.Contains("copy.ConvertToRGB()", _fake.Calls);
+            Assert.DoesNotContain(_fake.Calls, call => call.StartsWith("spot.Convert")); // the shape's own stays spot
+        }
+
+        // ------------------------------------------------------------ the rest
+
+        [Fact]
+        public void Effects_that_would_not_go_are_a_failure()
+        {
+            var left = 2;
+            var effects = _fake.Make<corel.Effects>("effects", ("get_Count", _ => left));
+            Func<object[], object> clear = _ => { left = 0; return null; };
+            _fake.Rectangle(0, 0, 10, 10, ("get_Effects", _ => effects), ("ClearEffect", given => clear(given)));
+
+            var said = Call("clear_effect", ("index", 1));
+            Assert.Equal(new[] { 2.0, 0 }, new[] { Number(said["effectsBefore"]), Number(said["effectsLeft"]) });
+
+            clear = _ => throw new InvalidOperationException("the layer is locked");
+            Assert.Contains("the layer is locked",
+                Assert.Throws<InvalidOperationException>(() => Call("clear_effect", ("index", 1))).Message);
+        }
+
+        [Fact]
+        public void The_layer_shapes_go_to_is_not_where_they_are_looked_for()
+        {
+            var there = _fake.Make<corel.Layer>("there", ("get_Name", _ => "Cut"));
+            _fake.Layers = new[] { _fake.Layers[0], there };
+            _fake.Rectangle(0, 0, 10, 10);
+            Assert.Equal(1, Number(Call("move_shapes_to_layer", ("index", 1), ("layer", "Cut"))["moved"]));
+            Assert.Contains("shape1.MoveToLayer(there)", _fake.Calls);
+        }
+
+        private JsonObject Call(string name, params (string name, JsonValue value)[] given)
+        {
+            Assert.True(_registry.TryGet(name, out var tool), name);
+            var args = new JsonObject();
+            foreach (var one in given) args[one.name] = one.value;
+            return (JsonObject)tool.Handler(args);
+        }
+
+        private static double Number(JsonValue value)
+        {
+            return value.Value<double>();
+        }
+    }
+}

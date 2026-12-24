@@ -23,7 +23,8 @@ you point it, with CorelDRAW's own exporter and its colour management.
 | `selection` | the current selection — call `select_shapes` first; the shapes resolved by the selector also **become** the CorelDRAW selection, replacing what the user had picked |
 
 `export_pdf`, `export_png`, `export_svg`, `export_dxf` take the same `range` and are shortcuts for
-`export` with a fixed format. `export_pdf` takes no size arguments at all.
+`export` with a fixed format. `export_pdf` takes no size arguments; `colors`, `bleed`, `cropMarks`,
+`textAsCurves`, `dpi` and `standard` are for a print shop (`references/formats.md`).
 
 **To look at the drawing, use `preview`, not `export_png`.** `preview` renders at screen size and
 returns the image inline in the tool result, so an agent sees it in one call instead of exporting a
@@ -68,9 +69,10 @@ place the file.
 ### Step 5: Importing assets into a document
 
 `import_image(path)` and `import_svg(path)` place a file on the **active layer** of the active
-document. Same `AllowedRoots` rule. After importing, `list_shapes` gives the new shape's index (it
-sits at the top) and `set_shape_position` / `set_shape_size` place it. An SVG comes in as curves, so
-it can be recoloured with `set_fill_color` / `set_outline_color` afterwards.
+document. Same `AllowedRoots` rule. What came in is selected afterwards and its size is in the
+answer: `set_shape_size` without a selector acts on it, `set_shape_position` takes its index (it sits
+at the top). An SVG comes in as curves, so it can be recoloured with `set_fill_color` /
+`set_outline_color` afterwards. A file that brings nothing in is a failure.
 
 ## Examples
 
@@ -126,7 +128,8 @@ set_shape_position index=1 x=70 y=8
 - CorelDRAW may export with its current colour profile; if the user cares about exact colour, say
   which profile was used (`colorProfile` is on by default).
 - Export does not save the drawing. If the user wants the `.cdr` itself, call `save_document` (or
-  `save_document_as` with a path) — a different operation from `export`.
+  `save_document_as` with a path) — a different operation from `export`. For somebody with an older
+  CorelDRAW, `save_document_as` with `version` (X7, 2020 …) writes a copy that theirs opens.
 - Multi-page PDF: `range: "all"` produces one PDF with all pages; per-page files need one call per
   page with `set_active_page` between them.
 

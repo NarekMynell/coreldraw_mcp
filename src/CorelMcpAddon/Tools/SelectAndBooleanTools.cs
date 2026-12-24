@@ -66,8 +66,7 @@ namespace CorelMcp.Tools
         {
             registry.Define(
                 "combine_shapes",
-                "Combine two or more shapes into a single curve. Use the selector, including " +
-                "'indices', or select the shapes in CorelDRAW first.",
+                "Combine two or more shapes into a single curve.",
                 Schema.Target(),
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
@@ -78,39 +77,36 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "break_apart_shapes",
-                "Break two or more shapes apart into their sub-paths. Use the selector, including " +
-                "'indices', or select the shapes in CorelDRAW first.",
+                "Break shapes apart: a curve into a shape for each sub-path, a text into its lines, words " +
+                "or letters.",
                 Schema.Target(),
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
-                    var shapes = SelectionOrIndices(args);
-                    ShapeTarget.ToRange(shapes).BreakApart();
-                    return new JsonObject { ["brokenApart"] = shapes.Count };
+                    var shapes = ShapeTarget.ResolveForSelection(args);
+                    var parts = ShapeTarget.ToRange(shapes).BreakApartEx();
+                    return new JsonObject { ["brokenApart"] = shapes.Count, ["into"] = parts.Count };
                 }));
 
             registry.Define(
                 "weld_shapes",
-                "Weld two or more shapes together (the first shape receives the rest). Use the " +
-                "selector, including 'indices', or select the shapes in CorelDRAW first.",
+                "Weld two or more shapes into one.",
                 Schema.Target(),
                 args => CorelBridge.Run<JsonValue>(() =>
-                    WeldLike(args, "weld", (source, target) => source.Weld(target, false, false))));
+                    Merge(args, "weld", (source, target) => source.Weld(target, false, false))));
 
             registry.Define(
                 "trim_shapes",
-                "Trim two or more shapes (the first shape trims the rest). Use the selector, " +
-                "including 'indices', or select the shapes in CorelDRAW first.",
+                "Cut the first shape out of each of the others; the first one is gone afterwards. " +
+                "'indices' say which comes first.",
                 Schema.Target(),
-                args => CorelBridge.Run<JsonValue>(() =>
-                    WeldLike(args, "trim", (source, target) => source.Trim(target, false, false))));
+                args => CorelBridge.Run<JsonValue>(() => Trim(SelectionOrIndices(args))));
 
             registry.Define(
                 "intersect_shapes",
-                "Keep only the intersection of two or more shapes. Use the selector, including " +
-                "'indices', or select the shapes in CorelDRAW first.",
+                "Keep only the intersection of two or more shapes.",
                 Schema.Target(),
                 args => CorelBridge.Run<JsonValue>(() =>
-                    WeldLike(args, "intersect", (source, target) => source.Intersect(target, false, false))));
+                    Merge(args, "intersect", (source, target) => source.Intersect(target, false, false))));
 
             registry.Define(
                 "fillet_shape",
@@ -165,12 +161,49 @@ namespace CorelMcp.Tools
             return shapes;
         }
 
-        private static JsonValue WeldLike(JsonObject args, string name, System.Func<corel.Shape, corel.Shape, corel.Shape> operation)
+        /// <summary>One shape out of all of them: what each step makes goes into the next.</summary>
+        private static JsonValue Merge(JsonObject args, string name, System.Func<corel.Shape, corel.Shape, corel.Shape> operation)
         {
             var shapes = SelectionOrIndices(args);
-            var source = shapes[0];
-            for (var i = 1; i < shapes.Count; i++) source = operation(source, shapes[i]);
-            return new JsonObject { ["operation"] = name, ["shapes"] = shapes.Count };
+            var made = shapes[0];
+            for (var i = 1; i < shapes.Count; i++)
+            {
+                made = operation(made, shapes[i]);
+                if (made == null)
+                    throw new InvalidOperationException(
+                        "CorelDRAW made nothing of it (" + name + ", at shape " + (i + 1) + " of " + shapes.Count +
+                        "): the shapes may have no common area. Look at what is left before you go on.");
+            }
+            return new JsonObject
+            {
+                ["operation"] = name, ["shapes"] = shapes.Count, ["result"] = CorelJson.ShapeWhereItIs(made)
+            };
+        }
+
+        /// <summary>
+        /// The first shape cut out of each of the others. It stays until the last one is cut: what a cut gives back is the
+        /// shape that was cut, and never what cuts the next.
+        /// </summary>
+        private static JsonValue Trim(System.Collections.Generic.List<corel.Shape> shapes)
+        {
+            var cutter = shapes[0];
+            var left = new System.Collections.Generic.List<corel.Shape>();
+            for (var i = 1; i < shapes.Count; i++)
+            {
+                var rest = cutter.Trim(shapes[i], true, false);
+                if (rest != null) left.Add(rest);
+            }
+            cutter.Delete();
+            var results = new JsonArray();
+            foreach (var shape in left) results.Add(CorelJson.ShapeWhereItIs(shape));
+            var said = new JsonObject
+            {
+                ["operation"] = "trim", ["cut"] = shapes.Count - 1, ["results"] = results
+            };
+            if (left.Count < shapes.Count - 1)
+                said["note"] = "CorelDRAW gave nothing back for " + (shapes.Count - 1 - left.Count) + " of them: such a " +
+                               "shape lies whole under the first one, or clear of it. Look at what is left.";
+            return said;
         }
     }
 }

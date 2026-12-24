@@ -14,10 +14,10 @@ namespace CorelMcp.Tools
             registry.Define(
                 "convert_to_symbol",
                 "Convert the shapes that match the selector into a symbol (the Symbol Manager).",
-                Schema.WithTarget(("name", Schema.Str("Name of the symbol in the document library."))),
+                Schema.Required(("symbol", Schema.Str("Name the symbol gets in the document library."))).WithTarget(),
                 args =>
                 {
-                    var name = ToolArgs.String(args, "name");
+                    var name = ToolArgs.String(args, "symbol");
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var shapes = ShapeTarget.Resolve(args);
@@ -89,9 +89,9 @@ namespace CorelMcp.Tools
                 Schema.WithTarget(),
                 args =>
                 {
-                    var shapes = ShapeTarget.Resolve(args);
                     return CorelBridge.Run<JsonValue>(() =>
                     {
+                        var shapes = ShapeTarget.Resolve(args);
                         var extracted = 0;
                         foreach (var shape in shapes)
                         {

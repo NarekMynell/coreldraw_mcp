@@ -138,7 +138,7 @@ try {
 
     $framework = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
     $references = @(
-        'mscorlib', 'netstandard', 'System', 'System.Core', 'System.Drawing', 'System.Numerics',
+        'mscorlib', 'netstandard', 'System', 'System.Core', 'System.Drawing', 'System.IO.Compression', 'System.Numerics',
         'System.Runtime.Serialization', 'System.Windows.Forms', 'System.Xml', 'System.Xml.Linq', 'Microsoft.CSharp' |
             ForEach-Object { Join-Path $framework "$_.dll" }
         Join-Path $compiler 'Microsoft.CodeAnalysis.dll'

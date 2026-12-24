@@ -182,9 +182,12 @@ Invoke-RestMethod $url -Method Post -ContentType 'application/json' -Body '{"jso
 - **export** — `export` (any format via `format`), plus the shortcuts `export_pdf`, `export_png`,
   `export_svg`, `export_dxf`. All take `range: "page" | "all" | "selection"` (default `page`).
   Vector formats: `eps`, `ai`, `pdf`, `svg`, `svgz`, `dxf`, `plt`, `wmf`, `emf`. Raster formats:
-  `png`, `jpg`, `tiff`, `gif`, `bmp`, `webp`, `psd`, `pcx`, `tga`, `ico`. Raster export needs an
-  explicit size (`dpi`, or `width`/`height`) and also takes `transparent`, `antiAliasing`,
-  `dithered`, `colorProfile`, `maintainLayers`, `compression`.
+  `png`, `jpg`, `tiff`, `gif`, `bmp`, `webp`, `psd`, `pcx`, `tga`. Raster export needs an
+  explicit size (`dpi`, or `width`/`height`) and also takes `colors` (`rgb`, `cmyk`, `gray`, `bw`),
+  `transparent`, `antiAliasing`, `dithered`, `colorProfile`, `maintainLayers`, `compression`.
+  `export_pdf` takes what a print shop asks for: `colors`, `bleed`, `cropMarks`, `textAsCurves`,
+  `dpi`, `standard` (PDF/X); what a call doesn't name is as in the document's own PDF settings,
+  which stay as they are.
 - **server** — `server_status`, `server_log` (recent tool calls, arguments and timings)
 
 ### Tool behaviour worth knowing
@@ -196,8 +199,14 @@ Invoke-RestMethod $url -Method Post -ContentType 'application/json' -Body '{"jso
 - `create_curve` never uses the length/angle `AppendCurveSegment` overload — that one silently
   mangles the path. Smoothing is a Catmull-Rom tangent through the neighbouring points, so any
   handle the caller omits still curves; `closed` smooths the closing seam too.
-- `get_shape_color` reports the actual colour of a uniform or fountain fill (hex, RGB and CMYK),
-  the outline colour, and the transparency level next to the type.
+- `get_shape_color` reports the actual colour of a uniform or fountain fill (its model, a spot
+  colour's name, hex, RGB and CMYK), the outline colour, and the transparency level next to the type.
+- `trim_shapes` cuts the first shape out of each of the others, and the first one is gone afterwards;
+  `weld_shapes` and `intersect_shapes` make one shape of all. Each answers with what it made.
+- `save_document_as` with `version` (X7, 2020 …) writes a copy that an older CorelDRAW opens, and the
+  document stays the file it was. A document whose file is an older version's says so
+  (`fileVersion`): saving it writes the file anew for this CorelDRAW.
+- `import_image` and `import_svg` leave what came in selected, and answer with its size and place.
 - `set_outline_arrow` puts a real CorelDRAW arrowhead on an outline's `start` and/or `end`
   (a name or index from `list_arrowheads`, or `none`); arrowheads scale with `set_outline_width`.
 - `ungroup_shapes` breaks one level by default, so nested and text/effect groups survive; `path`
@@ -243,8 +252,7 @@ shape count.
 Every tool that takes the selector also accepts `indices`, so blending, grouping and boolean
 operations no longer need a prior `select_shapes`: `{"indices": [1,3]}` on `weld_shapes` is
 enough. `select_shapes` remains for when the user should see the highlight. `indices` wins over
-`index` for choosing shapes; in `set_fill_pattern` and `set_fill_postscript` the same `index`
-key still means the pattern entry, so `{"indices": [1,3], "index": 5}` is valid.
+`index` for choosing shapes. `layer` and `group` only say where to look: alone they choose nothing.
 
 `group_shapes` and `ungroup_shapes` restructure the objects that already exist: they move shapes
 into or out of a group without deleting or recreating anything, so their geometry, fill, outline

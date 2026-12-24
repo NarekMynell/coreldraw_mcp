@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using CorelMcp.Config;
 using CorelMcp.Json;
 using CorelMcp.Corel;
@@ -11,48 +12,74 @@ namespace CorelMcp.Tools
     /// <summary>Export tools: one generic exporter plus per-format shortcuts.</summary>
     public static class ExportTools
     {
-        /// <summary>Supported "format" values, mapped to a CorelDRAW filter and to raster/vector.</summary>
-        private static readonly Dictionary<string, (corel.cdrFilter filter, bool raster)> Formats =
-            new Dictionary<string, (corel.cdrFilter, bool)>(StringComparer.OrdinalIgnoreCase)
-            {
-                // vector
-                { "eps", (corel.cdrFilter.cdrEPS, false) },
-                { "ai", (corel.cdrFilter.cdrAI, false) },
-                { "pdf", (corel.cdrFilter.cdrPDF, false) },
-                { "svg", (corel.cdrFilter.cdrSVG, false) },
-                { "svgz", (corel.cdrFilter.cdrSVGZ, false) },
-                { "dxf", (corel.cdrFilter.cdrDXF, false) },
-                { "plt", (corel.cdrFilter.cdrHPGL, false) },
-                { "wmf", (corel.cdrFilter.cdrWMF, false) },
-                { "emf", (corel.cdrFilter.cdrEMF, false) },
-                // raster
-                { "png", (corel.cdrFilter.cdrPNG, true) },
-                { "jpg", (corel.cdrFilter.cdrJPEG, true) },
-                { "jpeg", (corel.cdrFilter.cdrJPEG, true) },
-                { "tif", (corel.cdrFilter.cdrTIFF, true) },
-                { "tiff", (corel.cdrFilter.cdrTIFF, true) },
-                { "gif", (corel.cdrFilter.cdrGIF, true) },
-                { "bmp", (corel.cdrFilter.cdrBMP, true) },
-                { "webp", (corel.cdrFilter.cdrWEBP, true) },
-                { "psd", (corel.cdrFilter.cdrPSD, true) },
-                { "pcx", (corel.cdrFilter.cdrPCX, true) },
-                { "tga", (corel.cdrFilter.cdrTGA, true) },
-                { "ico", (corel.cdrFilter.cdrICO, true) }
-            };
+        /// <summary>
+        /// Supported "format" values, mapped to a CorelDRAW filter and to raster/vector. A filter goes by its name: an
+        /// older CorelDRAW has no WebP, and offers none then.
+        /// </summary>
+        private static readonly Dictionary<string, (corel.cdrFilter filter, bool raster)> Formats = Known(
+            ("eps", "cdrEPS", false), ("ai", "cdrAI", false), ("pdf", "cdrPDF", false), ("svg", "cdrSVG", false),
+            ("svgz", "cdrSVGZ", false), ("dxf", "cdrDXF", false), ("plt", "cdrHPGL", false), ("wmf", "cdrWMF", false),
+            ("emf", "cdrEMF", false),
+            ("png", "cdrPNG", true), ("jpg", "cdrJPEG", true), ("jpeg", "cdrJPEG", true), ("tif", "cdrTIFF", true),
+            ("tiff", "cdrTIFF", true), ("gif", "cdrGIF", true), ("bmp", "cdrBMP", true), ("webp", "cdrWEBP", true),
+            ("psd", "cdrPSD", true), ("pcx", "cdrPCX", true), ("tga", "cdrTGA", true));
 
-        private const string FormatList =
-            "eps, ai, pdf, svg, svgz, dxf, plt, wmf, emf (vector); " +
-            "png, jpg, tiff, gif, bmp, webp, psd, pcx, tga, ico (raster)";
+        private static readonly string FormatList =
+            string.Join(", ", Formats.Where(one => !one.Value.raster).Select(one => one.Key)) + " (vector); " +
+            string.Join(", ", Formats.Where(one => one.Value.raster && one.Key != "jpeg" && one.Key != "tif")
+                .Select(one => one.Key)) + " (raster)";
+
+        /// <summary>What a picture's colours may be, and the formats that hold them; null: every one.</summary>
+        private static readonly (string name, corel.cdrImageType type, string[] formats)[] PictureColors =
+        {
+            ("rgb", corel.cdrImageType.cdrRGBColorImage, null),
+            ("cmyk", corel.cdrImageType.cdrCMYKColorImage, new[] { "tiff", "tif", "jpg", "jpeg", "psd" }),
+            ("gray", corel.cdrImageType.cdrGrayscaleImage, null),
+            ("bw", corel.cdrImageType.cdrBlackAndWhiteImage, new[] { "png", "tiff", "tif", "gif", "bmp", "pcx", "psd" })
+        };
+
+        /// <summary>What a PDF's colours may be, and its versions for print shops, each by CorelDRAW's constant.</summary>
+        private static readonly (string name, string constant)[] PdfColors =
+        {
+            ("native", "pdfNative"), ("rgb", "pdfRGB"), ("cmyk", "pdfCMYK"), ("gray", "pdfGrayscale")
+        };
+
+        private static readonly (string name, string constant)[] PdfStandards =
+        {
+            ("x1a", "pdfVersionPDFX1a"), ("x3", "pdfVersionPDFX3"), ("x4", "pdfVersionPDFX4")
+        };
+
+        private static Dictionary<string, (corel.cdrFilter filter, bool raster)> Known(
+            params (string format, string filter, bool raster)[] all)
+        {
+            var known = new Dictionary<string, (corel.cdrFilter, bool)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var one in all)
+            {
+                corel.cdrFilter filter;
+                if (Enum.TryParse(one.filter, out filter)) known[one.format] = (filter, one.raster);
+            }
+            return known;
+        }
 
         public static void Register(ToolRegistry registry)
         {
             registry.Define(
                 "export_pdf",
-                "Publish the active document to a PDF file (print-ready). 'range' selects what is " +
-                "published: 'page' (the default) publishes the active page only, 'all' publishes " +
-                "every page, 'selection' only the chosen shapes.",
+                "Publish the active page (or every one, or the chosen shapes) to a PDF file. What the call " +
+                "doesn't name is as in the document's own PDF settings, which stay as they are.",
                 Schema.Required(("path", Schema.Str("Destination .pdf file path.")))
-                      .WithTarget(("range", Schema.Str("'page' (default), 'all' or 'selection'."))),
+                      .WithTarget(
+                          ("range", Schema.Str("'page' (default), 'all' or 'selection'.")),
+                          ("colors", Schema.Str("native (each as it is drawn), rgb, cmyk or gray.")),
+                          ("bleed", Schema.Number(
+                              "How far round the page the PDF goes on, in document units; what is drawn there fills it. " +
+                              "0: none.")),
+                          ("cropMarks", Schema.Bool("Marks where the page is cut.")),
+                          ("textAsCurves", Schema.Bool(
+                              "Text as its outlines in the PDF, for a printer without the fonts; the drawing keeps its " +
+                              "text.")),
+                          ("dpi", Schema.Integer("The most its pictures keep: finer ones are brought down to this.")),
+                          ("standard", Schema.Str("PDF/X a print shop asks for: x1a, x3 or x4."))),
                 args =>
                 {
                     var path = PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path");
@@ -72,6 +99,9 @@ namespace CorelMcp.Tools
                           ("dpi", Schema.Integer("Raster resolution in dots per inch.")),
                           ("width", Schema.Integer("Output width in pixels; overrides 'dpi'.")),
                           ("height", Schema.Integer("Output height in pixels; overrides 'dpi'.")),
+                          ("colors", Schema.Str(
+                              "A raster file's colours: rgb (default), cmyk (tiff, jpg, psd), gray or bw (black and " +
+                              "white, no grey between).")),
                           ("transparent", Schema.Bool("Transparent background (alpha). Default false.")),
                           ("antiAliasing", Schema.Str("none, normal (default) or supersampling.")),
                           ("dithered", Schema.Bool("Dither the output. Default false.")),
@@ -177,32 +207,58 @@ namespace CorelMcp.Tools
             var publish = selection != null
                 ? corel.pdfExportRange.pdfSelection
                 : (corel.pdfExportRange)(int)range;
-            return Publish(doc, path, publish);
+            return Publish(doc, path, publish, PdfOptions(args, doc));
+        }
+
+        /// <summary>The PDF settings a call names.</summary>
+        private static List<(string name, object value)> PdfOptions(JsonObject args, corel.Document doc)
+        {
+            var options = new List<(string name, object value)>();
+            if (args.ContainsKey("colors")) options.Add(("ColorMode", Constant(args, "colors", PdfColors)));
+            if (args.ContainsKey("bleed"))
+            {
+                var bleed = Units.ToMillimeters(ToolArgs.Number(args, "bleed"), doc);
+                if (bleed < 0 || bleed > 1000) throw new ToolArgumentException("'bleed' must be between 0 and 1 m.");
+                options.Add(("IncludeBleed", bleed > 0));
+                if (bleed > 0) options.Add(("Bleed", (int)Math.Round(bleed * 10000))); // in tenths of a micron
+            }
+            foreach (var one in new[] { ("cropMarks", "CropMarks"), ("textAsCurves", "TextAsCurves") })
+                if (args.ContainsKey(one.Item1)) options.Add((one.Item2, ToolArgs.Bool(args, one.Item1, false)));
+            var dpi = ToolArgs.Int(args, "dpi", 0);
+            if (dpi != 0)
+            {
+                if (dpi < 18 || dpi > 2400) throw new ToolArgumentException("'dpi' must be between 18 and 2400.");
+                options.AddRange(new (string, object)[]
+                {
+                    ("DownsampleColor", true), ("DownsampleGray", true), ("ColorResolution", dpi), ("GrayResolution", dpi)
+                });
+            }
+            if (args.ContainsKey("standard")) options.Add(("pdfVersion", Constant(args, "standard", PdfStandards)));
+            return options;
+        }
+
+        private static string Constant(JsonObject args, string argument, (string name, string constant)[] known)
+        {
+            var said = ToolArgs.String(args, argument, "").Trim();
+            foreach (var one in known)
+                if (string.Equals(one.name, said, StringComparison.OrdinalIgnoreCase)) return one.constant;
+            throw new ToolArgumentException(
+                "'" + argument + "' must be one of " + string.Join(", ", known.Select(one => one.name)) + ".");
         }
 
         /// <summary>Publish every page of a document to one PDF.</summary>
         internal static JsonValue PublishAll(corel.Document doc, string path)
         {
-            return Publish(doc, path, corel.pdfExportRange.pdfWholeDocument);
+            return Publish(doc, path, corel.pdfExportRange.pdfWholeDocument, new List<(string name, object value)>());
         }
 
-        private static JsonValue Publish(corel.Document doc, string path, corel.pdfExportRange publish)
+        private static JsonValue Publish(corel.Document doc, string path, corel.pdfExportRange publish,
+            List<(string name, object value)> options)
         {
             var full = FullPath(path);
             var before = Written(full);
-            WithDocumentPreserved(doc, () =>
-            {
-                var previous = doc.PDFSettings.PublishRange;
-                try
-                {
-                    doc.PDFSettings.PublishRange = publish;
-                    doc.PublishToPDF(path);
-                }
-                finally
-                {
-                    doc.PDFSettings.PublishRange = previous;
-                }
-            });
+            options.Add(("PublishRange", publish));
+            WithDocumentPreserved(doc, () => PdfSettings.With(doc, options, true, () => doc.PublishToPDF(path)));
 
             if (Written(full) == before)
                 throw new InvalidOperationException("PDF export produced no file at '" + full + "'.");
@@ -236,7 +292,7 @@ namespace CorelMcp.Tools
                 double widthMm, heightMm;
                 if (selection != null)
                 {
-                    var size = SelectionSizeMm(selection, doc.Unit);
+                    var size = SelectionSizeMm(selection, doc);
                     widthMm = size.widthMm;
                     heightMm = size.heightMm;
                 }
@@ -244,8 +300,8 @@ namespace CorelMcp.Tools
                 {
                     var page = doc.ActivePage;
                     if (page == null) throw new InvalidOperationException("The active document has no active page.");
-                    widthMm = Units.ToMillimeters(page.SizeWidth, doc.Unit);
-                    heightMm = Units.ToMillimeters(page.SizeHeight, doc.Unit);
+                    widthMm = Units.ToMillimeters(page.SizeWidth, doc);
+                    heightMm = Units.ToMillimeters(page.SizeHeight, doc);
                 }
                 widthPx = Math.Max(1, (int)Math.Round(widthMm / Units.MmPerInch * dpi));
                 heightPx = Math.Max(1, (int)Math.Round(heightMm / Units.MmPerInch * dpi));
@@ -256,6 +312,7 @@ namespace CorelMcp.Tools
                     "Raster export needs a size: pass 'dpi', or 'width'/'height'.");
             }
 
+            var colors = ParseColors(ToolArgs.String(args, "colors", "rgb"), format);
             var antiAliasing = ParseAntiAliasing(ToolArgs.String(args, "antiAliasing", "normal"));
             var compression = ParseCompression(ToolArgs.String(args, "compression", "zip"));
             var dithered = ToolArgs.Bool(args, "dithered", false);
@@ -267,7 +324,7 @@ namespace CorelMcp.Tools
                      (dpi > 0 ? " at " + dpi + " dpi" : "") +
                      (selection != null ? " (selection)" : " (page)") + ".");
 
-            WriteRaster(doc, path, filter, range, widthPx, heightPx, dpi, antiAliasing,
+            WriteRaster(doc, path, filter, range, widthPx, heightPx, dpi, colors, antiAliasing,
                 dithered, transparent, colorProfile, maintainLayers, compression);
             return Done(path, format);
         }
@@ -277,7 +334,7 @@ namespace CorelMcp.Tools
         /// CorelDRAW produces no file. Runs on the CorelDRAW thread.
         /// </summary>
         internal static void WriteRaster(corel.Document doc, string path, corel.cdrFilter filter,
-            corel.cdrExportRange range, int widthPx, int heightPx, int dpi,
+            corel.cdrExportRange range, int widthPx, int heightPx, int dpi, corel.cdrImageType colors,
             corel.cdrAntiAliasingType antiAliasing, bool dithered, bool transparent,
             bool colorProfile, bool maintainLayers, corel.cdrCompressionType compression)
         {
@@ -285,7 +342,7 @@ namespace CorelMcp.Tools
             var wrote = false;
 
             WithDocumentPreserved(doc, () => wrote = TryRasterExport(doc, full, filter, range, widthPx, heightPx, dpi,
-                antiAliasing, dithered, transparent, colorProfile, maintainLayers, compression));
+                colors, antiAliasing, dithered, transparent, colorProfile, maintainLayers, compression));
 
             if (!wrote)
                 throw new InvalidOperationException(
@@ -324,7 +381,7 @@ namespace CorelMcp.Tools
         }
 
         /// <summary>Bounding-box width and height of the shapes, converted to millimetres.</summary>
-        internal static (double widthMm, double heightMm) SelectionSizeMm(List<corel.Shape> shapes, corel.cdrUnit unit)
+        internal static (double widthMm, double heightMm) SelectionSizeMm(List<corel.Shape> shapes, corel.Document doc)
         {
             double left = double.MaxValue, right = double.MinValue;
             double bottom = double.MaxValue, top = double.MinValue;
@@ -338,7 +395,22 @@ namespace CorelMcp.Tools
             if (left > right || bottom > top)
                 throw new ToolArgumentException("The selection has no measurable bounds.");
 
-            return (Units.ToMillimeters(right - left, unit), Units.ToMillimeters(top - bottom, unit));
+            return (Units.ToMillimeters(right - left, doc), Units.ToMillimeters(top - bottom, doc));
+        }
+
+        /// <summary>Map the "colors" argument to a cdrImageType that the format can hold.</summary>
+        private static corel.cdrImageType ParseColors(string value, string format)
+        {
+            foreach (var one in PictureColors)
+            {
+                if (!string.Equals(one.name, value.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+                if (one.formats != null && !one.formats.Contains(format))
+                    throw new ToolArgumentException(
+                        "A " + format + " file holds no " + one.name + " colours; " + string.Join(", ", one.formats) + " do.");
+                return one.type;
+            }
+            throw new ToolArgumentException(
+                "'colors' of a picture must be one of " + string.Join(", ", PictureColors.Select(one => one.name)) + ".");
         }
 
         /// <summary>Map the "antiAliasing" argument to a cdrAntiAliasingType.</summary>
@@ -373,14 +445,14 @@ namespace CorelMcp.Tools
         /// Returns true when a file exists afterwards.
         /// </summary>
         private static bool TryRasterExport(corel.Document doc, string path, corel.cdrFilter filter,
-            corel.cdrExportRange range, int widthPx, int heightPx, int dpi,
+            corel.cdrExportRange range, int widthPx, int heightPx, int dpi, corel.cdrImageType colors,
             corel.cdrAntiAliasingType antiAliasing, bool dithered, bool transparent,
             bool colorProfile, bool maintainLayers, corel.cdrCompressionType compression)
         {
             Func<corel.Rect, bool> export = area =>
             {
                 var options = CorelBridge.Application.CreateStructExportOptions();
-                options.ImageType = corel.cdrImageType.cdrRGBColorImage;
+                options.ImageType = colors;
                 options.SizeX = widthPx;
                 options.SizeY = heightPx;
                 options.ResolutionX = dpi;
@@ -398,7 +470,7 @@ namespace CorelMcp.Tools
                 return Attempt("Export", path, () => doc.Export(path, filter, range, options, null))
                     || Attempt("ExportEx", path, () => doc.ExportEx(path, filter, range, options, null).Finish())
                     || Attempt("ExportBitmap", path, () => doc.ExportBitmap(
-                           path, filter, range, corel.cdrImageType.cdrRGBColorImage,
+                           path, filter, range, colors,
                            widthPx, heightPx, dpi, dpi, antiAliasing, dithered, transparent,
                            colorProfile, maintainLayers, compression, null, area).Finish());
             };
@@ -505,6 +577,14 @@ namespace CorelMcp.Tools
     public static class Units
     {
         public const double MmPerInch = 25.4;
+
+        /// <summary>A length in a document, in millimetres: what a pixel is there, only the document knows.</summary>
+        public static double ToMillimeters(double value, corel.Document doc)
+        {
+            var unit = doc.Unit;
+            return unit == corel.cdrUnit.cdrPixel
+                ? doc.FromUnits(value, corel.cdrUnit.cdrMillimeter) : ToMillimeters(value, unit);
+        }
 
         public static double ToMillimeters(double value, corel.cdrUnit unit)
         {

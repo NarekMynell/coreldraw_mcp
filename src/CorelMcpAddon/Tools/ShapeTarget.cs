@@ -40,10 +40,17 @@ namespace CorelMcp.Tools
             var type = ToolArgs.String(args, "type", null);
             var all = ToolArgs.Bool(args, "all", false);
 
-            var hasSelector = index > 0 || all || !string.IsNullOrEmpty(name) || !string.IsNullOrEmpty(type);
-            if (!hasSelector) return Selection();
-
             var group = ToolArgs.String(args, "group", null);
+            var hasSelector = index > 0 || all || !string.IsNullOrEmpty(name) || !string.IsNullOrEmpty(type);
+            if (!hasSelector)
+            {
+                if (!string.IsNullOrEmpty(group) || !string.IsNullOrEmpty(ToolArgs.String(args, "layer", null)))
+                    throw new ToolArgumentException(
+                        "'layer' and 'group' only say where to look. Say which shapes: 'all': true for every one there, " +
+                        "or 'indices', 'index', 'name' or 'type'.");
+                return Selection();
+            }
+
             var layer = ResolveLayer(args);
 
             if (!string.IsNullOrEmpty(group))
@@ -360,7 +367,9 @@ namespace CorelMcp.Tools
 
             if (args.ContainsKey("gray"))
             {
-                return app.CreateGrayColor(ParsePercent(ToolArgs.Number(args, "gray").ToString(CultureInfo.InvariantCulture), "gray"));
+                // CorelDRAW counts its greys from 0 (black) to 255 (white).
+                var white = Percent(ToolArgs.Number(args, "gray").ToString(CultureInfo.InvariantCulture), "gray");
+                return app.CreateGrayColor((int)Math.Round(white * 255 / 100, MidpointRounding.AwayFromZero));
             }
 
             var hex = ToolArgs.String(args, "color", null);
@@ -389,14 +398,19 @@ namespace CorelMcp.Tools
             throw new ToolArgumentException("No colour given. Use 'color' (hex), 'cmyk' (\"C,M,Y,K\") or 'gray' (0-100).");
         }
 
+        /// <summary>A whole percent, as CorelDRAW counts its inks.</summary>
         private static int ParsePercent(string text, string source)
         {
-            int value;
-            if (!int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+            return (int)Math.Round(Percent(text, source), MidpointRounding.AwayFromZero);
+        }
+
+        private static double Percent(string text, string source)
+        {
+            double value;
+            if (!double.TryParse(text.Trim().TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+                double.IsNaN(value))
                 throw new ToolArgumentException("'" + source + "' contains a non-numeric value: \"" + text + "\".");
-            if (value < 0) value = 0;
-            if (value > 100) value = 100;
-            return value;
+            return Math.Max(0, Math.Min(100, value));
         }
 
         /// <summary>

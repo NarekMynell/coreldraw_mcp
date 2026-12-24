@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Runtime.Remoting.Messaging;
 using System.Runtime.Remoting.Proxies;
@@ -20,6 +21,9 @@ namespace CorelMcpHost.Tests
         public readonly List<string> Calls = new List<string>();
 
         public readonly List<corel.Shape> Shapes = new List<corel.Shape>();
+
+        /// <summary>What is selected in <see cref="Doc"/>.</summary>
+        public readonly List<corel.Shape> Selected = new List<corel.Shape>();
 
         /// <summary>The documents open in it.</summary>
         public readonly List<corel.Document> Open = new List<corel.Document>();
@@ -43,11 +47,41 @@ namespace CorelMcpHost.Tests
         /// <summary>What a whole drawing's file holds: the end of a ZIP.</summary>
         public const string Drawing = "a drawing PK\u0005\u0006..................";
 
+        /// <summary>A drawing's file that says which version of CorelDRAW it is for, as theirs do.</summary>
+        public static byte[] DrawingFor(int version)
+        {
+            var said = BitConverter.GetBytes((ushort)(version * 100));
+            // Up to X5 the number alone, since X6 after a place and a length of its own.
+            var holds = version < 16 ? said
+                : new byte[] { 0xff, 0xff, 0xff, 0xff, 2, 0, 0, 0 }.Concat(said).Concat(new byte[6]).ToArray();
+            var root = Encoding.ASCII.GetBytes("RIFF....CDR").Concat(new[] { (byte)'?' })
+                .Concat(Encoding.ASCII.GetBytes("vrsn")).Concat(BitConverter.GetBytes(holds.Length)).Concat(holds)
+                .Concat(new byte[400]).ToArray();
+            if (version < 14) return root;
+            using (var file = new MemoryStream())
+            {
+                using (var zip = new ZipArchive(file, ZipArchiveMode.Create, true))
+                {
+                    zip.CreateEntry("mimetype").Open().Dispose();
+                    using (var content = zip.CreateEntry(version < 16 ? "content/riffData.cdr" : "content/root.dat").Open())
+                        content.Write(root, 0, root.Length);
+                }
+                return file.ToArray();
+            }
+        }
+
         /// <summary>The font a text gets when none is named.</summary>
         public string UsualFont = "Arial";
 
         public readonly corel.Application App;
         public readonly corel.Document Doc;
+
+        /// <summary>The layers of its page; the first holds <see cref="Shapes"/>.</summary>
+        public corel.Layer[] Layers;
+
+        /// <summary>What importing a file into that layer does, and what a new range of shapes is.</summary>
+        public Action<string> Imports = _ => { };
+        public Func<List<corel.Shape>, corel.ShapeRange> Ranges;
 
         public FakeCorel(bool open = true)
         {
@@ -57,18 +91,25 @@ namespace CorelMcpHost.Tests
                 ("GetEnumerator", _ => ((IEnumerable)Shapes).GetEnumerator()));
             var layer = Make<corel.Layer>("layer",
                 ("get_Name", _ => "Layer 1"),
-                ("get_Shapes", _ => shapes),
+                ("get_Shapes", _ => shapes), ("get_Visible", _ => true), ("get_Printable", _ => true),
+                ("Import", given => { Imports((string)given[0]); return null; }),
                 ("CreateRectangle2", given => Shape(corel.cdrShapeType.cdrRectangleShape,
                     (double)given[0], (double)given[1], (double)given[2], (double)given[3])),
                 ("CreateArtisticText", given => Text((double)given[0], (double)given[1], (string)given[5])));
+            Layers = new[] { layer };
+            var layers = Make<corel.Layers>("layers",
+                ("get_Count", _ => Layers.Length), ("get_Item", given => Layers[Convert.ToInt32(given[0]) - 1]),
+                ("Find", given => Layers.FirstOrDefault(one => one.Name == (string)given[0])),
+                ("GetEnumerator", _ => ((IEnumerable)Layers).GetEnumerator()));
             var area = Make<corel.Rect>("page area", ("get_Width", _ => 210.0), ("get_Height", _ => 297.0));
             var page = Make<corel.Page>("page",
                 ("get_Name", _ => "Page 1"), ("get_Index", _ => 1), ("get_SizeWidth", _ => 210.0),
                 ("get_SizeHeight", _ => 297.0), ("get_Shapes", _ => shapes), ("get_ActiveLayer", _ => layer),
-                ("get_BoundingBox", _ => area));
+                ("get_Layers", _ => layers), ("get_BoundingBox", _ => area));
             var pages = Make<corel.Pages>("pages", ("get_Count", _ => 1), ("get_Item", _ => page));
             Doc = Document("doc", "", "Untitled-1",
-                ("get_ActivePage", _ => page), ("get_ActiveLayer", _ => layer), ("get_Pages", _ => pages));
+                ("get_ActivePage", _ => page), ("get_ActiveLayer", _ => layer), ("get_Pages", _ => pages),
+                ("get_SelectionRange", _ => Range(Selected)), ("ClearSelection", _ => { Selected.Clear(); return null; }));
             if (open) Open.Add(Doc);
             var documents = Make<corel.Documents>("documents",
                 ("get_Count", _ => Open.Count), ("get_Item", given => Open[Convert.ToInt32(given[0]) - 1]));
@@ -77,7 +118,26 @@ namespace CorelMcpHost.Tests
                 ("get_ActiveShape", _ => Shapes.LastOrDefault()),
                 ("OpenDocument", given => First(Opens((string)given[0]))),
                 ("CreateDocument", _ => First(Creates())),
-                ("CreateStructExportOptions", _ => Make<corel.StructExportOptions>("options")));
+                ("CreateStructExportOptions", _ => Make<corel.StructExportOptions>("options")),
+                ("CreateStructSaveAsOptions", _ => Make<corel.StructSaveAsOptions>("copy")),
+                ("CreateShapeRange", _ => Ranges(new List<corel.Shape>())),
+                ("CreateGrayColor", _ => Make<corel.Color>("color")), ("CreateRGBColor", _ => Make<corel.Color>("color")),
+                ("CreateCMYKColor", _ => Make<corel.Color>("color")), ("get_VersionMajor", _ => 25));
+            Ranges = shapesOf => Range(shapesOf);
+        }
+
+        /// <summary>Shapes as CorelDRAW hands them out together, with what these answer besides.</summary>
+        public corel.ShapeRange Range(List<corel.Shape> shapes, params (string member, Func<object[], object> answer)[] answers)
+        {
+            return Make<corel.ShapeRange>("range", new (string, Func<object[], object>)[]
+            {
+                ("get_Count", _ => shapes.Count), ("get_Item", given => shapes[Convert.ToInt32(given[0]) - 1]),
+                ("Add", given => { shapes.Add((corel.Shape)given[0]); return null; }),
+                ("CreateSelection", _ => { Selected.Clear(); Selected.AddRange(shapes); return null; }),
+                ("get_LeftX", _ => shapes.Min(one => one.LeftX)), ("get_BottomY", _ => shapes.Min(one => one.BottomY)),
+                ("get_SizeWidth", _ => shapes.Max(one => one.RightX) - shapes.Min(one => one.LeftX)),
+                ("get_SizeHeight", _ => shapes.Max(one => one.TopY) - shapes.Min(one => one.BottomY))
+            }.Concat(answers).ToArray());
         }
 
         private corel.Document First(corel.Document doc)
@@ -157,15 +217,25 @@ namespace CorelMcpHost.Tests
         }
 
         public corel.Shape Shape(corel.cdrShapeType type, double x, double y, double width, double height,
-            corel.Text text = null)
+            corel.Text text = null, params (string member, Func<object[], object> answer)[] answers)
         {
             var number = Shapes.Count + 1;
-            var shape = Make<corel.Shape>("shape" + number,
+            var shape = Make<corel.Shape>("shape" + number, new (string, Func<object[], object>)[]
+            {
                 ("get_StaticID", _ => number), ("get_Type", _ => type), ("get_LeftX", _ => x), ("get_BottomY", _ => y),
-                ("get_SizeWidth", _ => width), ("get_SizeHeight", _ => height), ("get_Name", null),
-                ("get_Text", _ => text));
+                ("get_RightX", _ => x + width), ("get_TopY", _ => y + height), ("get_CenterX", _ => x + width / 2),
+                ("get_CenterY", _ => y + height / 2), ("get_SizeWidth", _ => width), ("get_SizeHeight", _ => height),
+                ("get_Text", _ => text), ("get_Layer", _ => Layers[0])
+            }.Concat(answers).ToArray());
             Shapes.Add(shape);
             return shape;
+        }
+
+        /// <summary>A rectangle with answers of its own.</summary>
+        public corel.Shape Rectangle(double x, double y, double width, double height,
+            params (string member, Func<object[], object> answer)[] answers)
+        {
+            return Shape(corel.cdrShapeType.cdrRectangleShape, x, y, width, height, null, answers);
         }
 
         private corel.Shape Text(double x, double y, string font)
@@ -181,9 +251,9 @@ namespace CorelMcpHost.Tests
         /// </summary>
         public T Make<T>(string name, params (string member, Func<object[], object> answer)[] answers)
         {
-            return (T)new Proxy(typeof(T), name, Calls,
-                answers.Where(one => one.answer != null).ToDictionary(one => one.member, one => one.answer))
-                .GetTransparentProxy();
+            var last = new Dictionary<string, Func<object[], object>>();
+            foreach (var one in answers) last[one.member] = one.answer;
+            return (T)new Proxy(typeof(T), name, Calls, last).GetTransparentProxy();
         }
 
         private sealed class Proxy : RealProxy

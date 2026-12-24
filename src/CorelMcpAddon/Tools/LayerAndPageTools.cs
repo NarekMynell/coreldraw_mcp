@@ -52,9 +52,9 @@ namespace CorelMcp.Tools
                 Schema.Required(("name", Schema.Str("Name of the layer to update.")))
                     .WithOptional(
                         ("visible", Schema.Bool("True shows the layer, false hides it.")),
-                        ("editable", Schema.Bool("True locks the layer against editing.")),
+                        ("editable", Schema.Bool("False locks the layer against editing, true unlocks it.")),
                         ("printable", Schema.Bool("Include the layer when printing.")),
-                        ("rename", Schema.Str("Name for the new layer."))),
+                        ("rename", Schema.Str("A new name for the layer."))),
                 args =>
                 {
                     var name = ToolArgs.String(args, "name");
@@ -90,14 +90,21 @@ namespace CorelMcp.Tools
             registry.Define(
                 "move_shapes_to_layer",
                 "Move the selected (or matched) shapes onto another layer.",
-                Schema.WithTarget(("layer", Schema.Str("Layer the shapes are moved to."))),
+                Schema.Object(null, "layer").WithTarget(
+                    ("layer", Schema.Str("Layer the shapes are moved to.")),
+                    ("from", Schema.Str("Layer the shapes are looked for on. Default: the active layer."))),
                 args =>
                 {
                     var layerName = ToolArgs.String(args, "layer");
+                    // To every other tool 'layer' says where the shapes are.
+                    var chosen = new JsonObject();
+                    foreach (var key in args.Keys)
+                        if (key != "layer" && key != "from") chosen[key] = args[key];
+                    if (args.ContainsKey("from")) chosen["layer"] = args["from"];
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var target = FindLayer(layerName);
-                        var shapes = ShapeTarget.Resolve(args);
+                        var shapes = ShapeTarget.Resolve(chosen);
                         foreach (var shape in shapes) shape.MoveToLayer(target);
                         return new JsonObject { ["moved"] = shapes.Count, ["layer"] = CorelJson.Safe(() => target.Name) };
                     });
@@ -159,7 +166,7 @@ namespace CorelMcp.Tools
             registry.Define(
                 "set_document_unit",
                 "Change the unit used for every coordinate and size in this document.",
-                Schema.Required(("unit", Schema.Str("mm, cm, m, inch, foot, point, pica or pixel."))),
+                Schema.Required(("unit", Schema.Str("mm, cm, inch, px or pt."))),
                 args =>
                 {
                     var unit = ToolArgs.String(args, "unit");

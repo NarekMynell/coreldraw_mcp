@@ -12,7 +12,8 @@ namespace CorelMcp.Tools
         {
             registry.Define(
                 "set_shape_size",
-                "Resize shapes to an absolute width and height, in the document unit.",
+                "Resize shapes to an absolute width and height, in the document unit. The bottom-left corner " +
+                "of each stays where it is.",
                 Schema.WithTarget(
                     ("width", Schema.Number("New width, in document units.")),
                     ("height", Schema.Number("New height, in document units."))),
@@ -22,7 +23,7 @@ namespace CorelMcp.Tools
                     var h = ToolArgs.Number(args, "height");
                     if (w <= 0 || h <= 0) throw new ToolArgumentException("'width' and 'height' must be positive.");
                     return CorelBridge.Run<JsonValue>(() =>
-                        ShapeTarget.Apply(args, shape => shape.SetSize(w, h)));
+                        ShapeTarget.Apply(args, shape => shape.SetSizeEx(shape.LeftX, shape.BottomY, w, h)));
                 });
 
             registry.Define(
@@ -37,7 +38,8 @@ namespace CorelMcp.Tools
                     if (fx <= 0) throw new ToolArgumentException("'factor' must be positive.");
                     var fy = ToolArgs.Number(args, "factorY", fx);
                     return CorelBridge.Run<JsonValue>(() =>
-                        ShapeTarget.Apply(args, shape => shape.SetSize(shape.SizeWidth * fx, shape.SizeHeight * fy)));
+                        ShapeTarget.Apply(args, shape => shape.SetSizeEx(
+                            shape.CenterX, shape.CenterY, shape.SizeWidth * fx, shape.SizeHeight * fy)));
                 });
 
             registry.Define(
@@ -73,15 +75,15 @@ namespace CorelMcp.Tools
                 args =>
                 {
                     var angle = ToolArgs.Number(args, "angle");
-                    var hasCenter = args.ContainsKey("centerX") && args.ContainsKey("centerY");
+                    var hasCenter = args.ContainsKey("centerX");
+                    if (hasCenter != args.ContainsKey("centerY"))
+                        throw new ToolArgumentException("Give both 'centerX' and 'centerY', or neither.");
                     var cx = ToolArgs.Number(args, "centerX", 0);
                     var cy = ToolArgs.Number(args, "centerY", 0);
+                    // Rotate turns a shape round a point that anybody may have moved away from its centre.
                     return CorelBridge.Run<JsonValue>(() =>
-                        ShapeTarget.Apply(args, shape =>
-                        {
-                            if (hasCenter) shape.RotateEx(angle, cx, cy);
-                            else shape.Rotate(angle);
-                        }));
+                        ShapeTarget.Apply(args, shape => shape.RotateEx(
+                            angle, hasCenter ? cx : shape.CenterX, hasCenter ? cy : shape.CenterY)));
                 });
 
             registry.Define(

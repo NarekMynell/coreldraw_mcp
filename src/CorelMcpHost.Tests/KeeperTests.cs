@@ -183,6 +183,7 @@ namespace CorelMcpHost.Tests
         public void The_web_pdf_makes_nothing_to_save_and_takes_nothing_for_saved(bool closed, bool changed)
         {
             var path = Path.Combine(Directory.CreateDirectory(_folder).FullName, "facade X7.cdr");
+            File.WriteAllText(path, FakeCorel.Drawing);
             var doc = _fake.Touchy("facade", _folder, "facade X7.cdr", closed || changed);
             _fake.Opens = _ => doc;
             if (!closed) _fake.Open.Add(doc);
@@ -212,8 +213,8 @@ namespace CorelMcpHost.Tests
             void Write()
             {
                 ExportTools.WriteRaster(doc, path, corel.cdrFilter.cdrPNG, corel.cdrExportRange.cdrCurrentPage, 100, 141, 72,
-                    corel.cdrAntiAliasingType.cdrNormalAntiAliasing, false, false, true, true,
-                    corel.cdrCompressionType.cdrCompressionZIP);
+                    corel.cdrImageType.cdrRGBColorImage, corel.cdrAntiAliasingType.cdrNormalAntiAliasing, false, false, true,
+                    true, corel.cdrCompressionType.cdrCompressionZIP);
             }
             Assert.Contains("The page is empty", Assert.Throws<InvalidOperationException>((Action)Write).Message);
             Assert.Contains("options.set_ExportArea(page area)", _fake.Calls);

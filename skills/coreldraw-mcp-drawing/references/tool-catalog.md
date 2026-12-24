@@ -30,7 +30,7 @@ default `range:"page"` renders the whole active page.
 | `create_document` | — | `unit` | Create a new CorelDRAW document. Sets the document unit (default mm) and returns document info. |
 | `open_document` | `path` | `unit` | Open an existing .cdr file and return its info. CorelDRAW does not keep the document unit in the file when it was set programmatically — the document reopens in inches — so pass 'unit' to set it again after opening. |
 | `save_document` | — | — | Save the active document to its current file name. |
-| `save_document_as` | `path` | — | Save the active document under a new path, leaving the original file untouched. The document stays open. |
+| `save_document_as` | `path` | `version` | Save the active document under a new path, leaving the original file untouched. The document stays open, as the new file; with 'version' it stays the old one, and a copy for an older CorelDRAW is written. |
 | `close_document` | — | `save` | Close the active document. One with changes needs 'save': true writes them into its file first, false gives them up. |
 | `list_documents` | — | — | List the documents open in CorelDRAW, with their paths, page counts and which one is active. |
 | `get_document_info` | — | — | Get info about the active document (name, path, unit, page count). |
@@ -52,7 +52,7 @@ default `range:"page"` renders the whole active page.
 
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
-| `create_rectangle` | `left`, `top`, `right`, `bottom` | `cornerRadius` | Create a rectangle on the active layer. Coordinates are in the document unit and measured from the page's bottom-left corner, with Y growing upwards; the 'referencePoint' that get_document_info reports only affects the ruler display. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill. |
+| `create_rectangle` | `left`, `top`, `right`, `bottom` | `cornerRadius` | Create a rectangle on the active layer. Coordinates are in the document unit and measured from the page's bottom-left corner, with Y growing upwards. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill. |
 | `create_ellipse` | `left`, `top`, `right`, `bottom` | — | Create an ellipse on the active layer. Coordinates are in the document unit, with Y growing upwards from the page's bottom-left corner. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill. |
 | `create_line` | `startX`, `startY`, `endX`, `endY` | — | Create a straight line segment on the active layer. Coordinates are in the document unit. |
 | `create_polygon` | `cx`, `cy`, `radius`, `sides` | — | Create a regular polygon on the active layer. The first vertex lies on the positive X axis, so 'sides': 4 already yields a diamond (its vertices sit on the axes) — rotate by 45 for a square. The new shape carries CorelDRAW's default outline. |
@@ -62,9 +62,9 @@ default `range:"page"` renders the whole active page.
 | `create_curve` | `points` | `mode`, `closed` | Create a polyline or Bezier curve on the active layer. 'points' is an array of points; each point is [x, y] or an object { x, y, c1x, c1y, c2x, c2y }, where c1x/c1y is that point's INCOMING control handle and c2x/c2y its OUTGOING one. A handle the caller omits is smoothed with a Catmull-Rom tangent through the neighbouring points, which reproduces the Freehand / Pen / Bezier tools; with 'closed' the closing seam is smoothed as well. |
 | `create_connector` | `from`, `to` | `type`, `cornerRadius` | Create a connector between two points on the active layer. 'type' is 'straight' (default), 'rightAngle', 'bspline' or 'bezier'. |
 | `create_dimension` | `points` | `type`, `textX`, `textY`, `precision`, `placement`, `prefix`, `suffix`, `textSize` | Create a dimension line on the active layer. 'type' is 'horizontal', 'vertical', 'slanted' (parallel dimension) or 'angular'. 'points' holds two points for the linear types and three (centre, first, second) for 'angular'. |
-| `import_image` | `path` | — | Import a bitmap or vector file into the active layer (auto-detects the format). |
-| `import_svg` | `path` | — | Import an SVG file into the active layer. |
-| `list_shapes` | — | — | List the shapes on the active layer in stacking order, 1-based from the top, with name, type and bounding box. |
+| `import_image` | `path` | — | Import a bitmap or vector file into the active layer (auto-detects the format). What came in is selected afterwards. |
+| `import_svg` | `path` | — | Import an SVG file into the active layer. What came in is selected afterwards. |
+| `list_shapes` | — | — | List the shapes on the active layer in stacking order, 1-based from the top, with name, type, size and bottom-left corner. |
 | `get_shape_info` | — | `index`, `name` | Get one shape's properties, selected by 1-based index or by name. |
 | `delete_shape` | — | `index`, `name` | Delete a shape from the active layer, selected by 1-based index or by name. To regroup, reorder or move an existing object, use group_shapes, order_shape or move_shapes_to_layer instead: deleting and recreating it changes the artwork and loses anything the new shape does not reproduce. |
 
@@ -88,9 +88,9 @@ default `range:"page"` renders the whole active page.
 | `set_fill_color` | — | selector, `color`, `cmyk`, `gray` | Apply a uniform fill. Give 'color' as hex ("#FFCC00"), or 'cmyk' as "C,M,Y,K", or 'gray' as 0-100. |
 | `set_fill_none` | — | selector | Remove the fill so the shape becomes transparent inside. |
 | `set_fill_gradient` | — | selector, `from`, `to`, `gradientType`, `angle`, `steps`, `midpoint` | Apply a two-colour fountain (gradient) fill. |
-| `set_fill_pattern` | — | selector, `patternType`, `pattern`, `foreground`, `background`, `fillWidth` | Apply a pattern fill (two-colour, full-colour or bitmap pattern). |
+| `set_fill_pattern` | — | selector, `patternType`, `pattern`, `patternIndex`, `foreground`, `background`, `fillWidth` | Apply a pattern fill (two-colour, full-colour or bitmap pattern). |
 | `set_fill_texture` | — | selector, `library`, `texture` | Apply a texture fill from one of CorelDRAW's texture libraries. |
-| `set_fill_postscript` | — | selector | Apply a PostScript fill by name or by index. |
+| `set_fill_postscript` | — | selector, `fill`, `fillIndex` | Apply a PostScript fill by name or by index. |
 | `set_outline_color` | — | selector, `color`, `cmyk`, `gray` | Set the outline colour. Same colour arguments as set_fill_color. |
 | `set_outline_width` | — | selector, `width` | Set the outline width, in the document unit. |
 | `set_outline_none` | — | selector | Remove the outline from shapes, leaving a pure fill. Takes the usual shape selector (index / name / type / all); with no selector it applies to the current selection. |
@@ -104,8 +104,8 @@ default `range:"page"` renders the whole active page.
 
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
-| `set_shape_position` | `x`, `y` | `index`, `name` | Move a shape to absolute coordinates on the active layer. |
-| `set_shape_size` | — | selector, `width`, `height` | Resize shapes to an absolute width and height, in the document unit. |
+| `set_shape_position` | `x`, `y` | `index`, `name` | Move a shape so that its bottom-left corner lies at x, y. |
+| `set_shape_size` | — | selector, `width`, `height` | Resize shapes to an absolute width and height, in the document unit. The bottom-left corner of each stays where it is. |
 | `scale_shape` | — | selector, `factor`, `factorY` | Scale shapes by a factor around their own centre. |
 | `move_shape` | — | selector, `dx`, `dy` | Move shapes by a relative offset, in the document unit. |
 | `rotate_shape` | — | selector, `angle`, `centerX`, `centerY` | Rotate shapes by an angle in degrees (counter-clockwise). Optionally around an explicit point, otherwise around each shape's centre. |
@@ -129,12 +129,12 @@ default `range:"page"` renders the whole active page.
 | `get_selection` | — | — | List the shapes currently selected in CorelDRAW. |
 | `group_shapes` | — | selector | Group the shapes that match the selector into a single group. The existing shapes are moved into the group unchanged: nothing is deleted or recreated, and their geometry, fill, outline, effects and stacking order stay as they are. Give 'group' to group objects inside an existing group as a nested group, without ungrouping the parent. |
 | `ungroup_shapes` | — | selector, `path`, `deep` | Break selected groups apart into their child shapes. By default exactly one level is broken, so nested groups — including the groups CorelDRAW builds for text effects — stay intact; pass 'deep': true to break every level. Use 'path' to address one group by its list_objects path. The children are kept unchanged; nothing is recreated. |
-| `combine_shapes` | — | selector | Combine two or more shapes into a single curve. Use the selector, including 'indices', or select the shapes in CorelDRAW first. |
-| `break_apart_shapes` | — | selector | Break two or more shapes apart into their sub-paths. Use the selector, including 'indices', or select the shapes in CorelDRAW first. |
-| `weld_shapes` | — | selector | Weld two or more shapes together (the first shape receives the rest). Use the selector, including 'indices', or select the shapes in CorelDRAW first. |
-| `trim_shapes` | — | selector | Trim two or more shapes (the first shape trims the rest). Use the selector, including 'indices', or select the shapes in CorelDRAW first. |
-| `intersect_shapes` | — | selector | Keep only the intersection of two or more shapes. Use the selector, including 'indices', or select the shapes in CorelDRAW first. |
-| `move_shapes_to_layer` | — | selector | Move the selected (or matched) shapes onto another layer. |
+| `combine_shapes` | — | selector | Combine two or more shapes into a single curve. |
+| `break_apart_shapes` | — | selector | Break shapes apart: a curve into a shape for each sub-path, a text into its lines, words or letters. |
+| `weld_shapes` | — | selector | Weld two or more shapes into one. |
+| `trim_shapes` | — | selector | Cut the first shape out of each of the others; the first one is gone afterwards. 'indices' say which comes first. |
+| `intersect_shapes` | — | selector | Keep only the intersection of two or more shapes. |
+| `move_shapes_to_layer` | `layer` | selector, `from` | Move the selected (or matched) shapes onto another layer. |
 
 ## Effects
 
@@ -156,7 +156,7 @@ default `range:"page"` renders the whole active page.
 
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
-| `convert_to_symbol` | — | selector | Convert the shapes that match the selector into a symbol (the Symbol Manager). |
+| `convert_to_symbol` | `symbol` | selector | Convert the shapes that match the selector into a symbol (the Symbol Manager). |
 | `revert_symbol_to_shapes` | — | selector | Revert the symbol instances that match the selector back to plain shapes. |
 | `place_in_powerclip` | — | selector, `containerIndex`, `containerName`, `center`, `lock` | Place the shapes that match the selector inside a PowerClip container. |
 | `extract_powerclip` | — | selector | Extract the contents of the PowerClip containers that match the selector. |
@@ -187,8 +187,8 @@ default `range:"page"` renders the whole active page.
 
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
-| `export` | `path`, `format` | selector, `range`, `dpi`, `width`, `height`, `transparent`, `antiAliasing`, `dithered`, `colorProfile`, `maintainLayers`, `compression` | Export the active page (or the chosen shapes) to any supported file format. Raster formats need an explicit size: pass 'dpi', or 'width'/'height'. Supported formats: eps, ai, pdf, svg, svgz, dxf, plt, wmf, emf (vector); png, jpg, tiff, gif, bmp, webp, psd, pcx, tga, ico (raster). |
-| `export_pdf` | `path` | selector, `range` | Publish the active document to a PDF file (print-ready). 'range' selects what is published: 'page' (the default) publishes the active page only, 'all' publishes every page, 'selection' only the chosen shapes. |
+| `export` | `path`, `format` | selector, `range`, `dpi`, `width`, `height`, `colors`, `transparent`, `antiAliasing`, `dithered`, `colorProfile`, `maintainLayers`, `compression` | Export the active page (or the chosen shapes) to any supported file format. Raster formats need an explicit size: pass 'dpi', or 'width'/'height'. Supported formats: eps, ai, pdf, svg, svgz, dxf, plt, wmf, emf (vector); png, jpg, tiff, gif, bmp, webp, psd, pcx, tga (raster). |
+| `export_pdf` | `path` | selector, `range`, `colors`, `bleed`, `cropMarks`, `textAsCurves`, `dpi`, `standard` | Publish the active page (or every one, or the chosen shapes) to a PDF file. What the call doesn't name is as in the document's own PDF settings, which stay as they are. |
 | `export_png` | `path` | selector, `range`, `dpi`, `width`, `height`, `transparent`, `antiAliasing`, `dithered`, `colorProfile`, `maintainLayers`, `compression` | Export the active page (or the chosen shapes) to a PNG file. Needs an explicit size: pass 'dpi', or 'width'/'height'. |
 | `export_svg` | `path` | selector, `range` | Export the active page (or the chosen shapes) to an SVG file. |
 | `export_dxf` | `path` | selector, `range` | Export the active page (or the chosen shapes) to a DXF file (for laser cutting / CAD). |

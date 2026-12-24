@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CorelMcp.Json;
 using CorelMcp.Corel;
 using corel = Corel.Interop.VGCore;
@@ -421,14 +422,27 @@ namespace CorelMcp.Tools
                     }
 
                     return CorelBridge.Run<JsonValue>(() =>
-                        ShapeTarget.Apply(args, shape =>
-                        {
+                    {
+                        var shapes = ShapeTarget.Resolve(args);
+                        var before = shapes.Sum(Effects);
+                        Exception refused = null;
+                        var taken = 0;
+                        foreach (var shape in shapes)
                             foreach (var type in types)
                             {
-                                try { shape.ClearEffect(type); }
-                                catch { }
+                                try
+                                {
+                                    shape.ClearEffect(type);
+                                    taken++;
+                                }
+                                catch (Exception ex) { refused = ex; } // a shape without that effect may refuse
                             }
-                        }));
+                        if (taken == 0) throw new InvalidOperationException("Nothing was removed: " + refused.Message, refused);
+                        return new JsonObject
+                        {
+                            ["shapes"] = shapes.Count, ["effectsBefore"] = before, ["effectsLeft"] = shapes.Sum(Effects)
+                        };
+                    });
                 });
 
             registry.Define(
@@ -444,6 +458,11 @@ namespace CorelMcp.Tools
                 Schema.WithTarget(),
                 args => CorelBridge.Run<JsonValue>(() =>
                     ShapeTarget.Apply(args, shape => shape.Separate())));
+        }
+
+        private static int Effects(corel.Shape shape)
+        {
+            return CorelJson.SafeInt(() => shape.Effects.Count) ?? 0;
         }
 
         private static int Clamp(int value, string name)

@@ -50,7 +50,7 @@
       "required": [],
       "optional": [],
       "selector": true,
-      "description": "Break two or more shapes apart into their sub-paths. Use the selector, including 'indices', or select the shapes in CorelDRAW first."
+      "description": "Break shapes apart: a curve into a shape for each sub-path, a text into its lines, words or letters."
     },
     {
       "name": "chamfer_shape",
@@ -99,7 +99,7 @@
       "required": [],
       "optional": [],
       "selector": true,
-      "description": "Combine two or more shapes into a single curve. Use the selector, including 'indices', or select the shapes in CorelDRAW first."
+      "description": "Combine two or more shapes into a single curve."
     },
     {
       "name": "contour_shape",
@@ -124,7 +124,7 @@
     },
     {
       "name": "convert_to_symbol",
-      "required": [],
+      "required": ["symbol"],
       "optional": [],
       "selector": true,
       "description": "Convert the shapes that match the selector into a symbol (the Symbol Manager)."
@@ -211,7 +211,7 @@
       "required": ["left", "top", "right", "bottom"],
       "optional": ["cornerRadius"],
       "selector": false,
-      "description": "Create a rectangle on the active layer. Coordinates are in the document unit and measured from the page's bottom-left corner, with Y growing upwards; the 'referencePoint' that get_document_info reports only affects the ruler display. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill."
+      "description": "Create a rectangle on the active layer. Coordinates are in the document unit and measured from the page's bottom-left corner, with Y growing upwards. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill."
     },
     {
       "name": "create_spiral",
@@ -286,9 +286,9 @@
     {
       "name": "export",
       "required": ["path", "format"],
-      "optional": ["range", "dpi", "width", "height", "transparent", "antiAliasing", "dithered", "colorProfile", "maintainLayers", "compression"],
+      "optional": ["range", "dpi", "width", "height", "colors", "transparent", "antiAliasing", "dithered", "colorProfile", "maintainLayers", "compression"],
       "selector": true,
-      "description": "Export the active page (or the chosen shapes) to any supported file format. Raster formats need an explicit size: pass 'dpi', or 'width'/'height'. Supported formats: eps, ai, pdf, svg, svgz, dxf, plt, wmf, emf (vector); png, jpg, tiff, gif, bmp, webp, psd, pcx, tga, ico (raster)."
+      "description": "Export the active page (or the chosen shapes) to any supported file format. Raster formats need an explicit size: pass 'dpi', or 'width'/'height'. Supported formats: eps, ai, pdf, svg, svgz, dxf, plt, wmf, emf (vector); png, jpg, tiff, gif, bmp, webp, psd, pcx, tga (raster)."
     },
     {
       "name": "export_dxf",
@@ -300,9 +300,9 @@
     {
       "name": "export_pdf",
       "required": ["path"],
-      "optional": ["range"],
+      "optional": ["range", "colors", "bleed", "cropMarks", "textAsCurves", "dpi", "standard"],
       "selector": true,
-      "description": "Publish the active document to a PDF file (print-ready). 'range' selects what is published: 'page' (the default) publishes the active page only, 'all' publishes every page, 'selection' only the chosen shapes."
+      "description": "Publish the active page (or every one, or the chosen shapes) to a PDF file. What the call doesn't name is as in the document's own PDF settings, which stay as they are."
     },
     {
       "name": "export_png",
@@ -414,21 +414,21 @@
       "required": ["path"],
       "optional": [],
       "selector": false,
-      "description": "Import a bitmap or vector file into the active layer (auto-detects the format)."
+      "description": "Import a bitmap or vector file into the active layer (auto-detects the format). What came in is selected afterwards."
     },
     {
       "name": "import_svg",
       "required": ["path"],
       "optional": [],
       "selector": false,
-      "description": "Import an SVG file into the active layer."
+      "description": "Import an SVG file into the active layer. What came in is selected afterwards."
     },
     {
       "name": "intersect_shapes",
       "required": [],
       "optional": [],
       "selector": true,
-      "description": "Keep only the intersection of two or more shapes. Use the selector, including 'indices', or select the shapes in CorelDRAW first."
+      "description": "Keep only the intersection of two or more shapes."
     },
     {
       "name": "lens_shape",
@@ -477,7 +477,7 @@
       "required": [],
       "optional": [],
       "selector": false,
-      "description": "List the shapes on the active layer in stacking order, 1-based from the top, with name, type and bounding box."
+      "description": "List the shapes on the active layer in stacking order, 1-based from the top, with name, type, size and bottom-left corner."
     },
     {
       "name": "move_shape",
@@ -488,8 +488,8 @@
     },
     {
       "name": "move_shapes_to_layer",
-      "required": [],
-      "optional": [],
+      "required": ["layer"],
+      "optional": ["from"],
       "selector": true,
       "description": "Move the selected (or matched) shapes onto another layer."
     },
@@ -559,9 +559,9 @@
     {
       "name": "save_document_as",
       "required": ["path"],
-      "optional": [],
+      "optional": ["version"],
       "selector": false,
-      "description": "Save the active document under a new path, leaving the original file untouched. The document stays open."
+      "description": "Save the active document under a new path, leaving the original file untouched. The document stays open, as the new file; with 'version' it stays the old one, and a copy for an older CorelDRAW is written."
     },
     {
       "name": "scale_shape",
@@ -650,14 +650,14 @@
     {
       "name": "set_fill_pattern",
       "required": [],
-      "optional": ["patternType", "pattern", "foreground", "background", "fillWidth"],
+      "optional": ["patternType", "pattern", "patternIndex", "foreground", "background", "fillWidth"],
       "selector": true,
       "description": "Apply a pattern fill (two-colour, full-colour or bitmap pattern)."
     },
     {
       "name": "set_fill_postscript",
       "required": [],
-      "optional": [],
+      "optional": ["fill", "fillIndex"],
       "selector": true,
       "description": "Apply a PostScript fill by name or by index."
     },
@@ -743,14 +743,14 @@
       "required": ["x", "y"],
       "optional": ["index", "name"],
       "selector": false,
-      "description": "Move a shape to absolute coordinates on the active layer."
+      "description": "Move a shape so that its bottom-left corner lies at x, y."
     },
     {
       "name": "set_shape_size",
       "required": [],
       "optional": ["width", "height"],
       "selector": true,
-      "description": "Resize shapes to an absolute width and height, in the document unit."
+      "description": "Resize shapes to an absolute width and height, in the document unit. The bottom-left corner of each stays where it is."
     },
     {
       "name": "set_transparency",
@@ -778,7 +778,7 @@
       "required": [],
       "optional": [],
       "selector": true,
-      "description": "Trim two or more shapes (the first shape trims the rest). Use the selector, including 'indices', or select the shapes in CorelDRAW first."
+      "description": "Cut the first shape out of each of the others; the first one is gone afterwards. 'indices' say which comes first."
     },
     {
       "name": "ungroup_shapes",
@@ -792,7 +792,7 @@
       "required": [],
       "optional": [],
       "selector": true,
-      "description": "Weld two or more shapes together (the first shape receives the rest). Use the selector, including 'indices', or select the shapes in CorelDRAW first."
+      "description": "Weld two or more shapes into one."
     }
   ]
 }

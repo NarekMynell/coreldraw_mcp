@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
-using System.Reflection;
-using CorelMcp.Corel;
+using System.Linq;
 using CorelMcp.Json;
 using CorelMcp.Tools;
 using corel = Corel.Interop.VGCore;
@@ -16,7 +14,12 @@ namespace CorelMcp.Host
     /// </summary>
     internal static class WebPdf
     {
-        /// <summary>By name, for they differ between versions: one that this CorelDRAW lacks is left out.</summary>
+        /// <summary>
+        /// The most dots of one picture: a phone's browser holds no larger one, and shows an empty page then.
+        /// </summary>
+        private const double MostDots = 16e6;
+
+        /// <summary>What it is written with, whatever is drawn; a setting this CorelDRAW lacks is left out.</summary>
         private static readonly (string name, object value)[] Settings =
         {
             ("ColorMode", "pdfRGB"),
@@ -30,9 +33,6 @@ namespace CorelMcp.Host
             ("DownsampleColor", true),
             ("DownsampleGray", true),
             ("DownsampleMono", true),
-            ("ColorResolution", 200),
-            ("GrayResolution", 200),
-            ("MonoResolution", 600),
             ("pdfVersion", "pdfVersion17"),
             ("Encoding", "pdfBinary"),
             ("CompressText", true),
@@ -62,19 +62,14 @@ namespace CorelMcp.Host
             WorkingUnit.Apply(doc);
             var folder = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
-            WholeExport.Make(path, "pdf", () => ExportTools.WithDocumentPreserved(doc, () =>
+            var dots = Dots(doc);
+            var settings = Settings.Concat(new (string, object)[]
             {
-                var before = Set(doc.PDFSettings, Settings);
-                try
-                {
-                    ExportTools.PublishAll(doc, path);
-                }
-                finally
-                {
-                    before.Reverse();
-                    Set(doc.PDFSettings, before);
-                }
-            }));
+                ("ColorResolution", Math.Min(200, dots)), ("GrayResolution", Math.Min(200, dots)),
+                ("MonoResolution", Math.Min(600, dots))
+            });
+            WholeExport.Make(path, "pdf", () => ExportTools.WithDocumentPreserved(doc,
+                () => PdfSettings.With(doc, settings, false, () => ExportTools.PublishAll(doc, path))));
             var pages = new JsonArray();
             for (var i = 1; i <= doc.Pages.Count; i++)
             {
@@ -89,37 +84,17 @@ namespace CorelMcp.Host
             return new JsonObject { ["document"] = doc.FullFileName, ["pdf"] = path, ["pages"] = pages };
         }
 
-        /// <summary>Set these, a constant by its name; returns what those that changed were.</summary>
-        private static List<(string name, object value)> Set(object settings, IEnumerable<(string name, object value)> values)
+        /// <summary>How many dots an inch a picture as large as the largest page may have.</summary>
+        private static int Dots(corel.Document doc)
         {
-            var before = new List<(string, object)>();
-            foreach (var one in values)
+            var largest = 0.0;
+            for (var i = 1; i <= doc.Pages.Count; i++)
             {
-                var property = Property(one.name);
-                if (property == null) continue;
-                try
-                {
-                    var type = property.PropertyType;
-                    var value = type.IsEnum && one.value is string name ? Enum.Parse(type, name) : one.value;
-                    var was = property.GetValue(settings);
-                    if (Equals(was, value)) continue;
-                    property.SetValue(settings, value);
-                    before.Add((one.name, was));
-                }
-                catch (Exception ex)
-                {
-                    Log.Warn("PDF setting " + one.name + " was left as it is: " + (ex.InnerException ?? ex).Message);
-                }
+                var page = doc.Pages[i];
+                largest = Math.Max(largest, Units.ToMillimeters(page.SizeWidth, doc) / Units.MmPerInch *
+                                            Units.ToMillimeters(page.SizeHeight, doc) / Units.MmPerInch);
             }
-            return before;
-        }
-
-        private static PropertyInfo Property(string name)
-        {
-            var type = typeof(corel.PDFVBASettings);
-            var found = type.GetProperty(name);
-            foreach (var parent in type.GetInterfaces()) found = found ?? parent.GetProperty(name);
-            return found;
+            return largest <= 0 ? 200 : Math.Max(18, (int)Math.Sqrt(MostDots / largest));
         }
     }
 }
