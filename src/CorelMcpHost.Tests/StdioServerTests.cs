@@ -21,7 +21,7 @@ namespace CorelMcpHost.Tests
         private readonly StreamWriter _ask;
         private readonly StreamReader _answers;
         private readonly Thread _server;
-        private readonly ManualResetEventSlim _go = new ManualResetEventSlim();
+        private readonly ManualResetEventSlim _go = new ManualResetEventSlim(), _waits = new ManualResetEventSlim();
         private readonly List<string> _ran = new List<string>();
 
         public StdioServerTests(CorelThread thread)
@@ -29,7 +29,7 @@ namespace CorelMcpHost.Tests
             thread.Use(new FakeCorel());
             Notes.Take();
             var registry = new ToolRegistry();
-            registry.Define("wait", "Waits for the test.", null, args => { _go.Wait(10000); return Ran("wait"); });
+            registry.Define("wait", "Waits for the test.", null, args => { _waits.Set(); _go.Wait(10000); return Ran("wait"); });
             registry.Define("quick", "Answers at once.", Schema.Object(new JsonObject { ["say"] = Schema.Str("What.") }),
                 args => Ran(ToolArgs.String(args, "say", "quick")));
             registry.Define("refuse", "Refuses.", null, args => { throw new ToolArgumentException("not \"so\""); });
@@ -38,6 +38,13 @@ namespace CorelMcpHost.Tests
             {
                 ["x"] = 22.535590277777779, ["sum"] = 0.1 + 0.2, ["none"] = -1e-9, ["whole"] = 50.0, ["large"] = 12345678901.25,
                 ["each"] = new JsonArray { 1.0000000001, 7 }
+            });
+            registry.Define("look", "Looks through a file without an end.", null, args =>
+            {
+                Ran("look");
+                var since = System.Diagnostics.Stopwatch.StartNew();
+                for (var looking = Looking.ForThisCall(); since.Elapsed.TotalSeconds < 10; ) looking.GoOn();
+                return Ran("nobody took it back");
             });
             registry.Define("code", "Runs code.", Schema.Required(("code", Schema.Str("C#."))),
                 args => ScriptRunner.Run(ToolArgs.String(args, "code"), TimeSpan.FromSeconds(30)));
@@ -107,6 +114,7 @@ namespace CorelMcpHost.Tests
             Call(1, "wait");
             Call(2, "quick");
             Call(3, "quick", "{\"say\":\"third\"}");
+            Assert.True(_waits.Wait(10000));
             Ask("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":2}}");
             Ask("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}");
             Ask("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}");
@@ -153,6 +161,28 @@ namespace CorelMcpHost.Tests
             _ask.Dispose();
             Assert.True(_server.Join(3000));
             Assert.InRange(watch.ElapsedMilliseconds, 0, 450); // Claude Code leaves it 500
+        }
+
+        [Fact]
+        public void A_look_through_a_file_ends_as_its_call_is_taken_back_and_as_the_input_ends()
+        {
+            bool Looks(int times) => SpinWait.SpinUntil(() => { lock (_ran) return _ran.Count == times; }, 10000);
+            Call(1, "look");
+            Assert.True(Looks(1));
+            Ask("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":7}}"); // another's
+            Ask("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":1}}");
+            Call(2, "quick");
+            Assert.Equal(2, Next()["id"].Value<int>());
+            Call(3, "look"); // it is another look, which nobody took back
+            Assert.True(Looks(3));
+            Thread.Sleep(100);
+            Ask("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}");
+            Assert.Equal(4, Next()["id"].Value<int>());
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            _ask.Dispose();
+            Assert.True(_server.Join(3000));
+            Assert.InRange(watch.ElapsedMilliseconds, 0, 450);
+            lock (_ran) Assert.Equal(new[] { "look", "quick", "look" }, _ran);
         }
 
         [Fact]

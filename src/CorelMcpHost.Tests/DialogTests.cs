@@ -159,8 +159,9 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void A_message_whose_program_answers_nothing_tells_nothing()
         {
+            // Its first tick may come before the message is shown.
             using (var program = new StandIn(
-                "var timer = new System.Windows.Forms.Timer { Interval = 300 }; timer.Tick += (s, e) => { timer.Stop(); " +
+                "var ticks = 0; var timer = new System.Windows.Forms.Timer { Interval = 300 }; timer.Tick += (s, e) => { if (++ticks < 2) return; timer.Stop(); " +
                 "System.IO.File.WriteAllText(Application.ExecutablePath + \".busy\", \"\"); System.Threading.Thread.Sleep(30000); }; " +
                 "timer.Start(); MessageBox.Show(\"Your licence ends in 3 days.\", \"Licence\");"))
             using (var process = program.Start(_desktop))
@@ -516,26 +517,33 @@ namespace CorelMcpHost.Tests
             }
         }
 
-        [Fact]
-        public void One_that_never_answers_a_call_is_ended_when_nobody_sees_it()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)] // the call does something else: that CorelDRAW has done nothing
+        public void One_that_never_answers_a_call_is_ended_when_nobody_sees_it(bool inIt)
         {
             Notes.Take();
             using (var program = StandIn.Open())
             {
-                program.Start(_desktop).Dispose();
-                var registry = new ToolRegistry();
-                registry.Define("hang", "Holds the call for as long as CorelDRAW is there.", null, args =>
+                var settings = new HostSettings { Background = true, Timeout = TimeSpan.FromSeconds(2) };
+                var connection = new CorelConnection(settings);
+                connection.Hold(new FakeCorel(open: false).App, program.Start(_desktop), true);
+                object Hang()
                 {
                     var clock = Stopwatch.StartNew();
-                    while (program.Runs && clock.Elapsed.TotalSeconds < 10) Thread.Sleep(50);
-                    throw new InvalidOperationException("ended after " + (clock.Elapsed.TotalSeconds < 8 ? "a while" : "ages"));
-                });
-                var settings = new HostSettings { Background = true, Timeout = TimeSpan.FromSeconds(2) };
-                var watch = new DialogWatch(new CorelConnection(settings), settings);
+                    while (program.Runs && clock.Elapsed.TotalSeconds < (inIt ? 10 : 4)) Thread.Sleep(50);
+                    throw new InvalidOperationException(program.Runs ? "it stands" : "it ended");
+                }
+                var registry = new ToolRegistry();
+                registry.Define("hang", "Holds the call for as long as CorelDRAW is there.", null,
+                    args => (JsonValue)(inIt ? connection.Call(Hang) : Hang()));
+                var watch = new DialogWatch(connection, settings);
                 var answer = _desktop.From(() => watch.Answer(new McpProtocol(registry), Calls("hang")).ToJson());
                 var content = (JsonArray)answer["result"]["content"];
-                Assert.Contains("ended after a while", content[0]["text"].AsString());
-                Assert.Contains("had not answered this call for 2 s", content[1]["text"].AsString());
+                Assert.Contains(inIt ? "it ended" : "it stands", content[0]["text"].AsString());
+                Assert.Equal(inIt ? 2 : 1, content.Count);
+                if (inIt) Assert.Contains("had not answered this call for 2 s", content[1]["text"].AsString());
+                Assert.False(connection.Called);
             }
         }
 

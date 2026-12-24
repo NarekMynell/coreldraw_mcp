@@ -14,6 +14,9 @@ namespace CorelMcpHost.Tests
         private readonly ApplicationContext _context = new ApplicationContext();
         private readonly Thread _thread;
 
+        /// <summary>What went wrong on it outside of any call: Windows would show it in a window of its own.</summary>
+        private Exception _stray;
+
         /// <summary>What runs around each call; a test may put its own.</summary>
         internal Func<Func<object>, object> Around = work => work();
 
@@ -22,6 +25,7 @@ namespace CorelMcpHost.Tests
             var ready = new ManualResetEvent(false);
             _thread = new Thread(() =>
             {
+                Application.ThreadException += (_, thrown) => _stray = _stray ?? thrown.Exception;
                 CorelBridge.InitializeHost(work => Around(work));
                 ready.Set();
                 Application.Run(_context);
@@ -40,6 +44,8 @@ namespace CorelMcpHost.Tests
         public void Dispose()
         {
             CorelBridge.Run(() => _context.ExitThread());
+            _thread.Join(); // else the end of the tests aborts it among its last windows, and the whole run with it
+            if (_stray != null) throw new InvalidOperationException("outside of any call: " + _stray, _stray);
         }
     }
 

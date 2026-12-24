@@ -84,7 +84,7 @@ namespace CorelMcp.Host
         /// <summary>
         /// How many of the others each closed contour lies in, and which is the nearest round it (-1: it lies in none).
         /// </summary>
-        public static int[] Nested(List<List<Spot>> contours, out int[] holders)
+        public static int[] Nested(List<List<Spot>> contours, out int[] holders, Looking looking)
         {
             var boxes = contours.Select(points => Box.Of(points)).ToArray();
             var areas = contours.Select(points => Math.Abs(Area(points))).ToArray();
@@ -114,7 +114,10 @@ namespace CorelMcp.Host
                     if (!shelves.TryGetValue((size, Math.Floor(spot.X / size), Math.Floor(spot.Y / size)), out there)) continue;
                     foreach (var other in there)
                     {
-                        if (areas[other] <= areas[n] || !boxes[other].Has(spot) || !Inside(spot, contours[other])) continue;
+                        looking.GoOn();
+                        if (areas[other] <= areas[n] || !boxes[other].Has(spot)) continue;
+                        looking.GoOn(contours[other].Count);
+                        if (!Inside(spot, contours[other])) continue;
                         levels[n]++;
                         if (holders[n] < 0 || areas[other] < areas[holders[n]]) holders[n] = other;
                     }

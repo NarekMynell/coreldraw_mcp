@@ -210,6 +210,7 @@ namespace CorelMcpHost.Tests
         private JsonObject Export(params (string name, object value)[] given)
         {
             var args = new JsonObject { ["path"] = _path };
+            File.Delete(_path); // two written within one tick of the clock can't be told apart by their time
             foreach (var one in given)
                 args[one.name] = one.value is bool on ? (JsonValue)on : one.value is int number ? number : (string)one.value;
             return (JsonObject)_tool.Handler(args);

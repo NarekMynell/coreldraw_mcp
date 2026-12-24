@@ -70,8 +70,22 @@ namespace CorelMcp.Host
         /// <summary>The code page a file from before 2007 names, when it has any letters of its own.</summary>
         private static readonly Regex CodePage = new Regex(@"\$DWGCODEPAGE\s+3\s+[A-Z_]*(\d{3,5})", RegexOptions.IgnoreCase);
 
+        /// <summary>
+        /// All it shows may have so many points once its curves are flattened, a line counted as some more of them, and one
+        /// arc so many: a small file can lay one block down a billion times.
+        /// </summary>
+        private const long MostPoints = 20000000;
+        private const int ALine = 6;
+        private const int MostOfAnArc = 100000;
+
+        /// <summary>No program bends a spline by more points at a time; and nothing lies farther out than this.</summary>
+        private const int MostDegree = 50;
+        private const double Farthest = 1e12;
+
         /// <summary>How far a flattened curve may leave the true one, in the file's units.</summary>
         private readonly double _flat;
+        private readonly Looking _looking;
+        private long _points;
 
         private readonly Dictionary<string, string> _header = new Dictionary<string, string>();
         private readonly Dictionary<string, Block> _blocks = new Dictionary<string, Block>();
@@ -150,9 +164,11 @@ namespace CorelMcp.Host
 
         /// <param name="path">The file.</param>
         /// <param name="flat">How far a flattened curve may leave the true one, in the file's units.</param>
-        public DxfFile(string path, double flat)
+        /// <param name="looking">Whether to go on.</param>
+        public DxfFile(string path, double flat, Looking looking)
         {
             _flat = flat;
+            _looking = looking;
             Sort(Groups(path));
             Trace(_entities, spot => spot, null, 0, false);
         }
@@ -254,7 +270,8 @@ namespace CorelMcp.Host
 
         private static bool Parse(string text, out double number)
         {
-            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number);
+            // Some words are none too: NaN, Infinity.
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out number) && Math.Abs(number) <= double.MaxValue;
         }
 
         private static double Value(string text)
@@ -268,8 +285,10 @@ namespace CorelMcp.Host
 
         private void Trace(List<Entity> entities, Func<Spot, Spot> place, string layer, int depth, bool unseen)
         {
+            _looking.GoOn();
             for (var i = 0; i < entities.Count; i++)
             {
+                _looking.GoOn();
                 var entity = entities[i];
                 var corners = new List<Entity>();
                 if (entity.Kind == "POLYLINE")
@@ -302,8 +321,22 @@ namespace CorelMcp.Host
                 }
                 else if (points.Count > 1)
                     if (hidden) Count(null, own, true);
-                    else Lines.Add((own, points.Select(place).ToList()));
+                    else
+                    {
+                        Take(ALine + points.Count);
+                        points = points.Select(place).ToList();
+                        if (!points.All(spot => Math.Abs(spot.X) < Farthest && Math.Abs(spot.Y) < Farthest))
+                            throw new InvalidDataException("a line in it lies nowhere: its numbers are too large");
+                        Lines.Add((own, points));
+                    }
             }
+        }
+
+        /// <summary>So many points more, before there are any.</summary>
+        private void Take(int points)
+        {
+            _looking.GoOn(points);
+            if ((_points += points) > MostPoints) throw new InvalidDataException("there is more in it than can be looked at");
         }
 
         private void Count(string what, string layer, bool hidden)
@@ -380,7 +413,7 @@ namespace CorelMcp.Host
         private List<Spot> Arc(double cx, double cy, double r, double start, double sweep)
         {
             var step = r > _flat ? 2 * Math.Acos(Math.Max(0, 1 - _flat / r)) : Math.PI / 2;
-            var count = Math.Max(2, (int)Math.Ceiling(Math.Abs(sweep) / step));
+            var count = (int)Math.Max(2, Math.Min(MostOfAnArc, Math.Ceiling(Math.Abs(sweep) / step)));
             var points = new List<Spot>(count + 1);
             for (var i = 0; i <= count; i++)
             {
@@ -423,6 +456,7 @@ namespace CorelMcp.Host
             var points = new List<Spot> { at(stops[0]) };
             void Halve(double t0, Spot p0, double t1, Spot p1, int depth)
             {
+                Take(1);
                 var middle = (t0 + t1) / 2;
                 var p = at(middle);
                 var far = Math.Max(Contours.Off(p, p0, p1),
@@ -447,7 +481,7 @@ namespace CorelMcp.Host
             var weights = entity.All(41);
             var control = entity.All(10).Zip(entity.All(20), (x, y) => new Spot(x, y)).ToList();
             if (control.Count == 0) return entity.All(11).Zip(entity.All(21), (x, y) => new Spot(x, y)).ToList();
-            if (degree < 1 || knots.Count != control.Count + degree + 1)
+            if (degree < 1 || degree > MostDegree || knots.Count != control.Count + degree + 1)
                 throw new InvalidDataException("a spline's knots don't match its points");
             if (weights.Count != control.Count) weights = control.Select(_ => 1.0).ToList();
             var spans = Enumerable.Range(degree, control.Count - degree).Where(i => knots[i + 1] > knots[i]).ToList();

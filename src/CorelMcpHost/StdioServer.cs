@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime;
 using System.Text;
 using System.Threading;
 using CorelMcp.Json;
@@ -12,11 +13,14 @@ namespace CorelMcp.Host
     /// <summary>
     /// The protocol over standard input and output, a JSON message a line. Tools run one at a time, in the order they
     /// were called; everything else is answered at once, a ping during a long call too. A call the client takes back
-    /// is dropped from the queue, or stopped if it is code; a call held up by a dialog only a person can answer is
-    /// answered with what the dialog says.
+    /// is dropped from the queue, or stopped if it is code or the look through a file; a call held up by a dialog only a
+    /// person can answer is answered with what the dialog says.
     /// </summary>
     internal sealed class StdioServer
     {
+        /// <summary>So much may be left over in memory after a call; more is cleared.</summary>
+        private const long MostLeft = 128L << 20;
+
         private readonly McpProtocol _protocol;
         private readonly DialogWatch _dialogs;
         private readonly TextReader _input;
@@ -48,6 +52,7 @@ namespace CorelMcp.Host
             }
             _calls.CompleteAdding();
             ScriptRunner.Cancel(atTheEnd: true);
+            Looking.TakeBack();
             worker.Join(TimeSpan.FromSeconds(2));
         }
 
@@ -82,7 +87,9 @@ namespace CorelMcp.Host
             lock (_takenBack)
             {
                 _takenBack.Add(key);
-                if (key == _current) ScriptRunner.Cancel();
+                if (key != _current) return;
+                ScriptRunner.Cancel();
+                Looking.TakeBack();
             }
         }
 
@@ -95,6 +102,7 @@ namespace CorelMcp.Host
                 {
                     if (_takenBack.Remove(key)) continue;
                     _current = key;
+                    Looking.Begin();
                 }
                 JsonRpcResponse response;
                 try { response = _dialogs.Answer(_protocol, request); }
@@ -103,12 +111,17 @@ namespace CorelMcp.Host
                     Log.Error("A call failed outside its tool", ex);
                     response = JsonRpcResponse.Fail(request.Id, new JsonRpcError(JsonRpcErrors.InternalError, ex.Message));
                 }
+                bool isWaitedFor;
                 lock (_takenBack)
                 {
                     _current = null;
-                    if (_takenBack.Remove(key)) continue; // nobody waits for it
+                    isWaitedFor = !_takenBack.Remove(key);
                 }
-                Send(response);
+                if (isWaitedFor) Send(response);
+                // What a look through a large file leaves over isn't held until the next call, which may come in an hour.
+                if (GC.GetTotalMemory(false) <= MostLeft) continue;
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect();
             }
         }
 

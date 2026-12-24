@@ -86,11 +86,10 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void Its_process_is_told_by_its_window_once_it_has_one()
         {
-            using (var program = StandIn.Open())
+            using (var program = StandIn.WithMain(""))
             using (var process = program.Start(_desktop))
             {
-                var window = _desktop.From(() => { process.Refresh(); return process.MainWindowHandle.ToInt32(); });
-                Assert.NotEqual(0, window);
+                var window = StandIn.MainOn(_desktop).ToInt32();
                 var asked = 0;
                 var frame = _fake.Make<corel.AppWindow>("frame", ("get_Handle", _ => ++asked < 3 ? 0 : window));
                 var app = _fake.Make<corel.Application>("app", ("get_AppWindow", _ => frame));

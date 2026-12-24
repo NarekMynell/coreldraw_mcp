@@ -157,6 +157,8 @@ namespace CorelMcp.Host
         {
             Exception failure = null;
             var context = new ApplicationContext();
+            // What goes wrong between two calls would be shown in a window, and everything would wait until somebody closes it.
+            Application.ThreadException += (_, thrown) => Log.Error("Something went wrong between two calls", thrown.Exception);
             var here = new Control();
             here.CreateControl();
             GC.KeepAlive(here.Handle);

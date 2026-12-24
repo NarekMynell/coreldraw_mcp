@@ -77,7 +77,7 @@ namespace CorelMcp.Host
                 var held = Look();
                 // The call goes on once the dialog is answered; the next one waits for it.
                 if (held != null) return JsonRpcResponse.Ok(request.Id, NeedsPerson(held));
-                if (ended || !_settings.Background || takes.Elapsed < _settings.Timeout) continue;
+                if (ended || !_settings.Background || takes.Elapsed < _settings.Timeout || !_connection.Called) continue;
                 ended = true;
                 _connection.EndHung();
             }

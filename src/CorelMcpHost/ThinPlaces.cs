@@ -31,7 +31,8 @@ namespace CorelMcp.Host
         /// <param name="levels">How many of the others each lies in: an even number, and it is a piece, else a hole.</param>
         /// <param name="holders">The nearest round each, -1 for none.</param>
         /// <param name="thickness">The plate's, mm; 0: nobody said, and nothing is too narrow.</param>
-        public ThinPlaces(List<List<Spot>> contours, int[] levels, int[] holders, double thickness)
+        /// <param name="looking">Whether to go on.</param>
+        public ThinPlaces(List<List<Spot>> contours, int[] levels, int[] holders, double thickness, Looking looking)
         {
             var limit = thickness > 0 ? thickness - Hair : 0;
             var wide = contours.Select(points => Whole(points)).ToArray();
@@ -39,6 +40,7 @@ namespace CorelMcp.Host
             foreach (var n in Enumerable.Range(0, contours.Count).OrderBy(n => wide[n].width))
             {
                 var points = contours[n];
+                looking.GoOn(points.Count);
                 var (width, across, convex) = wide[n];
                 var hole = levels[n] % 2 != 0;
                 var place = Box.Of(points).Middle;
@@ -51,16 +53,16 @@ namespace CorelMcp.Host
                     reach = 0; // as wide as it is as a whole: too round for an end that stays thin
                 if (reach > Straits.Same)
                 {
-                    var straits = new Straits(points, reach, convex ? 0 : limit, thickness, convex);
+                    var straits = new Straits(points, reach, convex ? 0 : limit, thickness, convex, looking);
                     narrow = straits.Within;
                     if (straits.Outside != null) (hole ? Steel : Gaps).Add(straits.Outside.Value);
                 }
                 if (narrow != null) (width, place) = narrow.Value;
-                else if (!convex) (width, place) = Circle(points, Math.Min(across - Straits.Same, enough));
+                else if (!convex) (width, place) = Circle(points, Math.Min(across - Straits.Same, enough), looking);
                 if (hole) narrowest = Math.Min(narrowest, width);
                 if (width < limit) (hole ? Holes : Steel).Add((width, place));
             }
-            if (limit > Straits.Same) Between(contours, levels, holders, limit);
+            if (limit > Straits.Same) Between(contours, levels, holders, limit, looking);
             if (!double.IsInfinity(narrowest)) NarrowestHole = narrowest;
             foreach (var found in new[] { Holes, Steel, Gaps }) found.Sort((one, other) => Told(one).CompareTo(Told(other)));
         }
@@ -75,7 +77,7 @@ namespace CorelMcp.Host
         /// The largest circle in a contour, as far as one so wide: its width and its middle. A square round the contour is cut
         /// into four, and each of these again, the one that may hold the largest circle first.
         /// </summary>
-        internal static (double width, Spot middle) Circle(List<Spot> points, double enough)
+        internal static (double width, Spot middle) Circle(List<Spot> points, double enough, Looking looking)
         {
             var box = Box.Of(points);
             var (width, place) = (0.0, box.Middle);
@@ -89,6 +91,7 @@ namespace CorelMcp.Host
                 var first = next.Min;
                 if (-first.most <= width + Straits.Same) break;
                 next.Remove(first);
+                looking.GoOn(points.Count);
                 var (middle, half, sides) = squares[first.square];
                 var away = sides.Select(side => Contours.Off(middle, points[side], points[side + 1])).ToArray();
                 double near = away.Min(), room = Contours.Inside(middle, points) ? near : -near, corner = half * Math.Sqrt(2);
@@ -197,7 +200,7 @@ namespace CorelMcp.Host
         /// Where two contours with nothing between them run nearer to each other than that. Between a contour and one in it
         /// lies what the outer one is, between two side by side what is round both: a piece's is steel, a hole's a gap.
         /// </summary>
-        private void Between(List<List<Spot>> contours, int[] levels, int[] holders, double limit)
+        private void Between(List<List<Spot>> contours, int[] levels, int[] holders, double limit, Looking looking)
         {
             var sides = new List<(int of, int at)>();
             var grid = new Grid(Math.Max(limit, 1), contours.Sum(Contours.Length));
@@ -219,6 +222,7 @@ namespace CorelMcp.Host
                     grid.Near(a, b, limit, near);
                     foreach (var side in near)
                     {
+                        looking.GoOn();
                         var (of, at) = sides[side];
                         Spot c = contours[of][at], d = contours[of][at + 1];
                         if (seen[of] != n) // else most of their sides would be measured before two that face each other are
@@ -284,6 +288,7 @@ namespace CorelMcp.Host
         private readonly Side[] _sides;
         private readonly double _around, _swept, _long;
         private readonly bool _convex;
+        private readonly Looking _looking;
         private readonly Grid _grid;
         private readonly List<int> _near = new List<int>();
 
@@ -302,9 +307,11 @@ namespace CorelMcp.Host
         /// <param name="outside"></param>
         /// <param name="thickness">The plate's, mm; 0: a point is let be however long.</param>
         /// <param name="convex">Whether it is: then only a point can be narrower than all of it is.</param>
-        public Straits(List<Spot> points, double within, double outside, double thickness, bool convex)
+        /// <param name="looking">Whether to go on.</param>
+        public Straits(List<Spot> points, double within, double outside, double thickness, bool convex, Looking looking)
         {
             _points = points;
+            _looking = looking;
             _size = new[] { within, outside };
             _long = thickness > 0 ? thickness * Long : double.PositiveInfinity;
             _convex = convex;
@@ -333,6 +340,7 @@ namespace CorelMcp.Host
             {
                 _grid.Near(_sides[n].From, _sides[n].To, Math.Max(_size[0], _size[1]), near);
                 near.Sort(); // of places as narrow as each other the first is kept
+                _looking.GoOn(1 + near.Count);
                 foreach (var other in near)
                     if (other < n) Face(other, n);
             }
@@ -466,8 +474,10 @@ namespace CorelMcp.Host
             // Two sides 15 degrees apart are a hundredth nearer to the middle of a line across them than its ends are.
             var free = 0.49 * d - Same / 2;
             _grid.Near(place, place, d / 2, _near);
+            _looking.GoOn(1 + _near.Count);
             foreach (var n in _near)
                 if (Contours.Off(place, _sides[n].From, _sides[n].To) < free) return false;
+            _looking.GoOn(_points.Count);
             if (Contours.Inside(place, _points) != (side == 0)) return false;
             _size[side] = d;
             _place[side] = place;

@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 using CorelMcp.Host;
 using CorelMcp.Json;
 using Xunit;
@@ -207,8 +206,9 @@ namespace CorelMcpHost.Tests
             using (var before = new CountdownEvent(300))
             {
                 var (window, page) = Read(program);
-                // Its turn to be asked comes after all these, which end only when nobody waits for it any more.
-                for (var i = 0; i < before.InitialCount; i++) Task.Run(() => { gate.Wait(20000); before.Signal(); });
+                // Its turn to be asked comes after all these, which end only when nobody waits for it any more. They stand in the
+                // one line for all threads, whichever this test runs on.
+                for (var i = 0; i < before.InitialCount; i++) ThreadPool.QueueUserWorkItem(_ => { gate.Wait(20000); before.Signal(); });
                 CorelPage.Patience = TimeSpan.FromMilliseconds(500);
                 _desktop.From(() => { page.GoOn(window); return true; });
                 gate.Set();

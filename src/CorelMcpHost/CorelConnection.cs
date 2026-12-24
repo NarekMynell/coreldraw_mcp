@@ -12,7 +12,7 @@ namespace CorelMcp.Host
     /// <summary>
     /// The CorelDRAW the server works in, reached from outside through COM: the one open on this desktop, else one it
     /// starts. Attached at the first call that needs it, and again after it was closed. Everything here but
-    /// <see cref="Pid"/> and <see cref="Started"/> runs on the bridge's thread.
+    /// <see cref="Pid"/>, <see cref="Started"/> and <see cref="Called"/> runs on the bridge's thread.
     /// </summary>
     internal sealed class CorelConnection
     {
@@ -57,6 +57,7 @@ namespace CorelMcp.Host
         private Process _process;
         private volatile int _pid;
         private volatile bool _started;
+        private volatile bool _called;
         private volatile IntPtr _main;
         private volatile HashSet<IntPtr> _shown = new HashSet<IntPtr>();
 
@@ -79,6 +80,9 @@ namespace CorelMcp.Host
 
         /// <summary>Whether this server started it: then nobody else works in it.</summary>
         public bool Started { get { return _started; } }
+
+        /// <summary>Whether a call is in it now, or on its way there: a long one may do other things too.</summary>
+        public bool Called { get { return _called; } }
 
         /// <summary>Before each call: attached to a CorelDRAW that answers, with its document in millimetres.</summary>
         private void Ensure()
@@ -518,6 +522,7 @@ namespace CorelMcp.Host
         /// <summary>Run a call in a CorelDRAW that is there; its failures say what to do about them.</summary>
         public object Call(Func<object> work)
         {
+            _called = true;
             try
             {
                 Ensure();
@@ -528,6 +533,10 @@ namespace CorelMcp.Host
                 var told = Explain(ex);
                 if (told == ex) throw;
                 throw told;
+            }
+            finally
+            {
+                _called = false;
             }
         }
 

@@ -102,6 +102,23 @@ namespace CorelMcpHost.Tests
                 ["clean"].Value<bool>());
         }
 
+        [Theory]
+        [InlineData(0.5, false)] // a jag, as a traced picture has them: there and back again it is 1 mm
+        [InlineData(3, true)]
+        public void A_contour_comes_near_itself_only_round_more_than_a_jag(double deep, bool touches)
+        {
+            var said = Checked(Outline(new[] { (0.0, 0.0, 0.0), (30, 0, 0), (30.005, deep, 0), (30.01, 0, 0), (60, 0, 0), (60, 30, 0), (0, 30, 0) }));
+            Assert.Equal(touches, said["problems"] != null && Texts(said, "problems").Any(one => one.StartsWith("contours cross or touch at (30, ")));
+        }
+
+        [Fact]
+        public void An_end_of_a_line_that_all_but_reaches_another_touches_it()
+        {
+            foreach (var one in new[] { Line(20, 0.01, 20, 20), Line(20, 20, 20, 0.01) })
+                foreach (var both in new[] { one + Line(0, 0, 50, 0), Line(0, 0, 50, 0) + one })
+                    Assert.Contains("contours cross or touch at (20, 0)", Texts(Checked(both), "problems"));
+        }
+
         [Fact]
         public void Circles_that_touch_do_so_whatever_way_they_lie()
         {
@@ -307,11 +324,11 @@ namespace CorelMcpHost.Tests
             {
                 var corners = Enumerable.Range(0, places.Length / 2).Select(i => new Spot(places[2 * i], places[2 * i + 1])).ToList();
                 corners.Add(corners[0]);
-                var (found, middle) = ThinPlaces.Circle(corners, double.PositiveInfinity);
+                var (found, middle) = ThinPlaces.Circle(corners, double.PositiveInfinity, new Looking());
                 Assert.InRange(found, width - 0.021, width + 1e-9);
                 Assert.InRange(middle.To(new Spot(x, y)), 0, 0.3);
                 // No farther than to one wide enough.
-                Assert.InRange(ThinPlaces.Circle(corners, 5).width, 5, width);
+                Assert.InRange(ThinPlaces.Circle(corners, 5, new Looking()).width, 5, width);
             }
             Is(40, 20, 20, 0, 0, 60, 0, 0, 80);
             // A room of 30 and one of 31 at the ends of a passage of 6, bent so that the middle of it all lies outside.
@@ -320,7 +337,7 @@ namespace CorelMcpHost.Tests
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var strip = new[] { (0.0, 0.0), (20000, 700), (19999.9, 710.1), (9000, 325.1), (8999.9, 324), (-0.4, 10) }.Select(one => new Spot(one.Item1, one.Item2)).ToList();
             strip.Add(strip[0]);
-            Assert.InRange(ThinPlaces.Circle(strip, 12).width, 5, 10.2);
+            Assert.InRange(ThinPlaces.Circle(strip, 12, new Looking()).width, 5, 10.2);
             Assert.InRange(watch.ElapsedMilliseconds, 0, 5000);
         }
 
@@ -599,6 +616,79 @@ namespace CorelMcpHost.Tests
             Assert.InRange(from.Elapsed.TotalSeconds, 0, 20);
         }
 
+        [Fact]
+        public void Nothing_in_a_file_holds_the_server_up()
+        {
+            var from = System.Diagnostics.Stopwatch.StartNew();
+            string Refused(string entities, string blocks = "", double seconds = 60)
+            {
+                Write(entities, blocks: blocks);
+                return Assert.Throws<InvalidDataException>(() => DxfCheck.Of(_path, new DxfPlan(), new Looking(TimeSpan.FromSeconds(seconds)))).Message;
+            }
+            // A block laid down 30000 x 30000 times, with a line in it and with nothing.
+            string Laid(string name) => Entity("INSERT", "0", (2, name), (10, 0), (20, 0), (70, 30000), (71, 30000), (44, 5), (45, 5));
+            string Block(string name, string holds) => "0\nBLOCK\n2\n" + name + "\n10\n0\n20\n0\n" + holds + "0\nENDBLK\n";
+            Assert.Equal("there is more in it than can be looked at", Refused(Laid("A"), Block("A", Line(0, 0, 1, 1))));
+            Assert.Equal("it takes longer than 0.5 s to be looked through", Refused(Laid("A"), Block("A", ""), 0.5));
+
+            // Numbers that are none, and curves no program draws.
+            Assert.Equal("\"NaN\" stands where a number belongs", Refused(Entity("CIRCLE", "0", (10, 0), (20, 0), (40, "NaN"))));
+            Assert.Equal("a line in it lies nowhere: its numbers are too large", Refused(Line(0, 0, 1e300, 0)));
+            var points = Enumerable.Range(0, 70).SelectMany(i => new (int, object)[] { (10, i), (20, i * i % 7) });
+            Assert.Equal("a spline's knots don't match its points", Refused(Entity("SPLINE", "0", new (int, object)[] { (71, 60) }
+                .Concat(Enumerable.Range(0, 131).Select(i => (40, (object)i))).Concat(points).ToArray())));
+            Assert.Equal(0, Number(Checked(Entity("ARC", "0", (10, 0), (20, 0), (40, 1e11), (50, 0), (51, 1)))["pieces"]));
+            Assert.InRange(from.Elapsed.TotalSeconds, 0, 30);
+        }
+
+        [Fact]
+        public void Thousands_of_lines_in_one_place_take_seconds()
+        {
+            var from = System.Diagnostics.Stopwatch.StartNew();
+            var said = Checked(string.Concat(Enumerable.Range(1, 5000).Select(i => Line(0, 0, 1000, i))));
+            Assert.Contains(Texts(said, "problems"), one => one.StartsWith("more than two lines meet at (0, 0)"));
+            Assert.InRange(from.Elapsed.TotalSeconds, 0, 20);
+        }
+
+        [Fact]
+        public void Thousands_of_lines_on_each_other_take_seconds()
+        {
+            var from = System.Diagnostics.Stopwatch.StartNew();
+            var said = Checked(string.Concat(Enumerable.Repeat(Line(0, 0, 1000, 0), 3000)));
+            Assert.Contains(Texts(said, "problems"), one => one.EndsWith("mm of lines lie on other lines, cut twice: near (500, 0)"));
+            Assert.InRange(from.Elapsed.TotalSeconds, 0, 20);
+        }
+
+        [Fact]
+        public void Many_contours_that_all_have_a_corner_in_one_place_are_joined()
+        {
+            // Two hundred thin triangles of loose lines, each with its point at the same place: 400 ends there.
+            var said = Checked(string.Concat(Enumerable.Range(0, 200).Select(i =>
+            {
+                double Turn(double by) => (i + by) * Math.PI / 100;
+                double ax = 100 * Math.Cos(Turn(0)), ay = 100 * Math.Sin(Turn(0)), bx = 100 * Math.Cos(Turn(0.5)), by = 100 * Math.Sin(Turn(0.5));
+                return Line(0, 0, ax, ay) + Line(ax, ay, bx, by) + Line(bx, by, 0, 0);
+            })));
+            Assert.Contains(Texts(said, "problems"), one => one.StartsWith("more than two lines meet at (0, 0)"));
+            Assert.DoesNotContain(Texts(said, "problems"), one => one.StartsWith("open contour"));
+        }
+
+        [Fact]
+        public void Of_many_ends_in_one_place_the_nearest_belong_together()
+        {
+            // The same, each with its point a hair off the middle in its own way: all of them could be joined to any other.
+            var random = new Random(3);
+            var said = Checked(string.Concat(Enumerable.Range(0, 200).SelectMany(i =>
+            {
+                double Turn(double by) => (i + by) * Math.PI / 100;
+                double x = 0.02 * Math.Cos(Turn(0.25)), y = 0.02 * Math.Sin(Turn(0.25));
+                double ax = 100 * Math.Cos(Turn(0)), ay = 100 * Math.Sin(Turn(0)), bx = 100 * Math.Cos(Turn(0.5)), by = 100 * Math.Sin(Turn(0.5));
+                return new[] { Line(x, y, ax, ay), Line(ax, ay, bx, by), Line(bx, by, x, y) };
+            }).OrderBy(_ => random.Next())));
+            Assert.Equal(200, Number(said["pieces"]));
+            Assert.DoesNotContain(Texts(said, "problems"), one => one.StartsWith("open contour"));
+        }
+
         [Theory]
         [InlineData("AutoCAD Binary DXF\r\n\x1a\0", "a binary DXF")]
         [InlineData("%PDF-1.7\n1 0 obj\n", "is no DXF group code")]
@@ -643,7 +733,6 @@ namespace CorelMcpHost.Tests
 
         private static JsonObject Call(JsonObject args)
         {
-            HostContext.Settings = new HostSettings();
             var registry = ToolCatalog.Build();
             DxfExport.Follow(registry);
             Assert.True(registry.TryGet("check_dxf", out var tool));

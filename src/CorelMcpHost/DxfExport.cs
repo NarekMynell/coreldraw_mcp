@@ -59,7 +59,7 @@ namespace CorelMcp.Host
                     var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
                     if (!File.Exists(path)) throw new ToolArgumentException("There is no file at '" + path + "'.");
                     var plan = Plan(args);
-                    try { return DxfCheck.Of(path, plan); }
+                    try { return DxfCheck.Of(path, plan, Looking.ForThisCall()); }
                     catch (InvalidDataException ex)
                     {
                         throw new ToolArgumentException("'" + path + "' can't be read as a DXF: " + ex.Message + ".");
@@ -139,7 +139,7 @@ namespace CorelMcp.Host
             var said = Write(args, path, size => plan.Drawn = size);
             try
             {
-                said["check"] = DxfCheck.Of(path, plan);
+                said["check"] = DxfCheck.Of(path, plan, Looking.ForThisCall());
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
             {

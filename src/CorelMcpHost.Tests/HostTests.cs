@@ -11,6 +11,7 @@ using Xunit;
 
 namespace CorelMcpHost.Tests
 {
+    [Collection("corel thread")] // the settings are one for the whole process
     public class HostTests
     {
         private static HostSettings Settings(params (string name, string value)[] given)

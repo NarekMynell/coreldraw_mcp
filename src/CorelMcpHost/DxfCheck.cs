@@ -52,6 +52,9 @@ namespace CorelMcp.Host
         /// <summary>How many places of one kind of problem are written out.</summary>
         private const int Shown = 5;
 
+        /// <summary>Of more ends than this in one place only the nearest are looked at.</summary>
+        private const int MostMeeting = 64;
+
         /// <summary>The first version whose files name their unit, AutoCAD 2000's.</summary>
         private const string NamesUnit = "AC1015";
 
@@ -75,25 +78,27 @@ namespace CorelMcp.Host
         private readonly List<string> _notes = new List<string>();
 
         private readonly DxfPlan _plan;
+        private readonly Looking _looking;
 
-        private DxfCheck(DxfPlan plan)
+        private DxfCheck(DxfPlan plan, Looking looking)
         {
             _plan = plan;
+            _looking = looking;
         }
 
         /// <summary>Look at a file. One that can't be read throws.</summary>
-        public static JsonObject Of(string path, DxfPlan plan)
+        public static JsonObject Of(string path, DxfPlan plan, Looking looking = null)
         {
             if (new FileInfo(path).Length > MostBytes)
                 throw new InvalidDataException("it is too large to be looked at line by line");
-            return new DxfCheck(plan).Look(path);
+            return new DxfCheck(plan, looking ?? new Looking()).Look(path);
         }
 
         private JsonObject Look(string path)
         {
             var asked = Units.First(one => one.Value.name == _plan.Unit);
             var mm = asked.Value.mm;
-            var file = new DxfFile(path, Flat / mm);
+            var file = new DxfFile(path, Flat / mm, _looking);
             var said = new JsonObject { ["clean"] = false };
 
             var layers = new JsonObject();
@@ -185,15 +190,15 @@ namespace CorelMcp.Host
                               "ones and for thin places: put less into one file");
             else
             {
-                List<Spot> on = new List<Spot>(), cross = new List<Spot>();
+                Spread on = new Spread(), cross = new Spread();
                 var doubled = Conflicts(all, on, cross);
-                if (on.Count > 0)
-                    _problems.Add(Number(doubled, 1) + " mm of lines lie on other lines, cut twice: near " + At(on));
-                if (cross.Count > 0) _problems.Add("contours cross or touch at " + At(cross));
+                if (on.Kept.Count > 0)
+                    _problems.Add(Number(doubled, 1) + " mm of lines lie on other lines, cut twice: near " + At(on.Kept));
+                if (cross.Kept.Count > 0) _problems.Add("contours cross or touch at " + At(cross.Kept));
             }
 
             int[] holders;
-            var levels = Contours.Nested(closed, out holders);
+            var levels = Contours.Nested(closed, out holders, _looking);
             var pieces = closed.Where((_, i) => levels[i] % 2 == 0).ToList();
             var holes = closed.Where((_, i) => levels[i] % 2 != 0).ToList();
             var loose = closed.Where((_, i) => levels[i] > 0 && levels[i] % 2 == 0).ToList();
@@ -220,7 +225,7 @@ namespace CorelMcp.Host
             double? narrowest = null;
             if (sides <= _plan.MostSides)
             {
-                var thin = new ThinPlaces(closed, levels, holders, _plan.Thickness);
+                var thin = new ThinPlaces(closed, levels, holders, _plan.Thickness, _looking);
                 var plate = "the " + Number(_plan.Thickness, 2) + " mm plate";
                 Thin(Counted(thin.Holes.Count, "hole") + " narrower than " + plate, thin.Holes);
                 Thin("steel thinner than " + plate + " in " + Counted(thin.Steel.Count, "place"), thin.Steel);
@@ -274,7 +279,7 @@ namespace CorelMcp.Host
         // ------------------------------------------------------------ contours
 
         /// <summary>The lines joined end to end: closed contours; open ones; places where more than two ends meet.</summary>
-        private static List<List<Spot>> Chained(List<List<Spot>> lines, List<List<Spot>> opened, List<Spot> meets)
+        private List<List<Spot>> Chained(List<List<Spot>> lines, List<List<Spot>> opened, List<Spot> meets)
         {
             bool Ring(List<Spot> points) => points.Count > 3 && points[0].To(points[points.Count - 1]) <= Math.Min(Gap, Same);
             var closed = lines.Where(Ring).ToList();
@@ -284,15 +289,25 @@ namespace CorelMcp.Host
             var ends = loose.Count * 2;
             var grid = new Grid(Math.Max(Gap, Same) * 4);
             for (var end = 0; end < ends; end++) grid.Add(end, End(end), End(end));
-            var pairs = new List<(double apart, int one, int other)>();
+            List<(double apart, int one, int other)> pairs = new List<(double, int, int)>(), nearest = new List<(double, int, int)>();
             var others = new List<int>();
             for (var end = 0; end < ends; end++)
             {
                 var here = End(end);
                 grid.Near(here, here, Gap, others);
+                _looking.GoOn(1 + others.Count);
                 others.RemoveAll(o => o == end || End(o).To(here) > Gap);
                 if (others.Count > 1 && others.All(o => end < o)) meets.Add(here);
-                pairs.AddRange(others.Where(o => end < o).Select(o => (End(o).To(here), end, o)));
+                nearest.Clear();
+                for (var n = others.Count - 1; n >= 0; n--) // the first to be put in the grid come last out of it
+                {
+                    var one = (apart: End(others[n]).To(here), end, others[n]);
+                    if (others[n] < end || nearest.Count == MostMeeting && one.CompareTo(nearest[MostMeeting - 1]) > 0) continue;
+                    if (nearest.Count == MostMeeting) nearest.RemoveAt(MostMeeting - 1);
+                    var at = nearest.BinarySearch(one);
+                    nearest.Insert(at < 0 ? ~at : at, one);
+                }
+                pairs.AddRange(nearest);
             }
             var joined = new Dictionary<int, int>();
             foreach (var (_, one, other) in pairs.OrderBy(pair => pair)) // the nearest ends first
@@ -330,7 +345,7 @@ namespace CorelMcp.Host
         // ------------------------------------------------------------ what is wrong
 
         /// <summary>Where lines lie on each other (how many mm, near where) and where contours cross or touch.</summary>
-        private static double Conflicts(List<List<Spot>> contours, List<Spot> on, List<Spot> cross)
+        private double Conflicts(List<List<Spot>> contours, Spread on, Spread cross)
         {
             var sides = new List<(int of, int at, double along)>();
             var totals = new double[contours.Count];
@@ -354,6 +369,7 @@ namespace CorelMcp.Host
                 grid.Near(a, b, Same, near);
                 foreach (var j in near)
                 {
+                    _looking.GoOn();
                     var other = sides[j];
                     Spot c = contours[other.of][other.at], d = contours[other.of][other.at + 1];
                     double shared;
@@ -378,8 +394,6 @@ namespace CorelMcp.Host
                 }
                 grid.Add(i, a, b);
             }
-            Spread(on);
-            Spread(cross);
             return doubled;
         }
 
@@ -418,22 +432,23 @@ namespace CorelMcp.Host
                    Contours.Apart(a, b, c, d, out at) <= Same;
         }
 
-        /// <summary>Of places next to each other only the first stays.</summary>
-        private static void Spread(List<Spot> places)
+        /// <summary>Places, of those next to each other only the first.</summary>
+        private sealed class Spread
         {
-            const double apart = 0.5;
-            var grid = new Grid(apart);
-            var kept = new List<Spot>();
-            var near = new List<int>();
-            foreach (var spot in places)
+            private const double Apart = 0.5;
+
+            private readonly Grid _grid = new Grid(Apart);
+            private readonly List<int> _near = new List<int>();
+
+            public readonly List<Spot> Kept = new List<Spot>();
+
+            public void Add(Spot spot)
             {
-                grid.Near(spot, spot, apart, near);
-                if (near.Any(i => kept[i].To(spot) < apart)) continue;
-                grid.Add(kept.Count, spot, spot);
-                kept.Add(spot);
+                _grid.Near(spot, spot, Apart, _near);
+                if (_near.Any(i => Kept[i].To(spot) < Apart)) return;
+                _grid.Add(Kept.Count, spot, spot);
+                Kept.Add(spot);
             }
-            places.Clear();
-            places.AddRange(kept);
         }
 
         // ------------------------------------------------------------ in words
