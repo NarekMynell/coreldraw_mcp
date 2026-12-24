@@ -25,8 +25,12 @@ It adds what the add-on can't do from inside:
 - **A CorelDRAW of its own** (`--background`): on a Windows desktop no screen shows. It never takes the focus, and it is
   never the one a person or another session works in: should Windows hand that one over, the call refuses it.
 - **Dialogs never hold a call for good.** In a CorelDRAW nobody sees they are closed as Cancel would and the answer says
-  so; in a person's own, the answer says what the dialog asks. One nobody sees that answers nothing at all is ended at
-  the time limit.
+  so: Windows' own and the ones CorelDRAW draws itself, with its main window shown or not. One that only shows how far a
+  work is stays while CorelDRAW works. In a person's own, the answer says what the dialog asks. A CorelDRAW nobody sees
+  that won't let a dialog go, or answers nothing at all until the time limit, is ended.
+- **A broken link is made anew.** When CorelDRAW was closed, or no longer answers its caller, the next call finds or
+  starts one and says so. One it attaches to is set right first: a step an earlier session left open is closed, and the
+  screen it had switched off is drawn again.
 - **What an answer says was done was done.** That a save was refused or broke off (a full disk) CorelDRAW says only in a
   window; here it is a failure, for the file itself is asked whether it ends as a whole one does. A document with changes
   is closed only when the call says whether to keep them. To look at a drawing, or export it, is no change to save.
@@ -89,8 +93,9 @@ With `CORELDRAW_MCP_KEEPER` on, four more tools, not meant for a model:
 | `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi, fewer on a page so large that a phone couldn't hold them (a 6 x 3 m banner: 23). The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
 | `end_coreldraw` | Closes its documents and ends it; what isn't saved by then is lost (`{lost}`). Ended and not quit, it never writes its settings over those of the CorelDRAW a person works in |
 
-A failure only a person can help (a sign-in as CorelDRAW starts, a dialog in a person's own) carries
-`"_meta": {"kind": "needs_person"}`.
+A failure only a person can help carries `"_meta": {"kind": "needs_person", "why", "asks"}`: `why` is `sign_in` (Corel's
+account or licence as CorelDRAW starts), `question` (anything else it asks then, such as what becomes of a drawing after
+a crash; it is never answered for them) or `dialog` (one in a person's own); `asks` is the window's words.
 
 ## How it is made
 
@@ -123,16 +128,19 @@ of the compiler is one change in three places: `build.ps1` (its version and hash
 
 ## What is proven
 
-On CorelDRAW 2024 (25.2.1): the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW started with
-`--background` has all its windows on the hidden desktop, and that one which stops at its sign-in is ended and told of in
-11 s. `list_fonts` agrees with the letter tables in the font files themselves (425 fonts, 19 of them with every Armenian
+On CorelDRAW 2024 (25.2.1) alone: the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW
+started with `--background` has all its windows on the hidden desktop, and that one which stops at its sign-in is ended
+and told of in 11 s. For 2025 and 2026 it is built the same way, against their own interop, and was never tried.
+`list_fonts` agrees with the letter tables in the font files themselves (425 fonts, 19 of them with every Armenian
 letter, in 0.3 s with the server's start). How a whole file ends was read off real ones: the 185 drawings and templates
 that come with CorelDRAW, and 939 SVG files it had exported (6 of them in UTF-16).
 
 Not tried live yet, for the CorelDRAW at hand was not signed in: drawing, pictures, exports (the DXF's options among
-them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own. To look at first: what CorelDRAW
-asks after one was ended with work open. Its automatic backups stand in one list for the user, whichever CorelDRAW made
-them (`FileRecovery` in the registry), and the next to start asks about them: a hidden one could stop at that question,
-or answer it for the person whose backup it is. Then what a document says of its changes (`Dirty`): once saved, once a
-file of an older version was opened, once its unit or PDF settings were set. Then whether a good export in a format
-without an end (PLT, EPS, AI) brings up a window: it would be taken for a broken one.
+them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own. To look at first: which windows
+CorelDRAW draws itself for a question and which for its progress (they are told apart by whether the main one takes
+input and whether CorelDRAW works); then what it asks after one was ended with work open. Its automatic backups stand in
+one list for the user, whichever CorelDRAW made them (`FileRecovery` in the registry), and the next to start asks about
+them: a hidden one could stop at that question, or answer it for the person whose backup it is. Then what a document
+says of its changes (`Dirty`): once saved, once a file of an older version was opened, once its unit or PDF settings
+were set. Then whether a good export in a format without an end (PLT, EPS, AI) brings up a window: it would be taken for
+a broken one.

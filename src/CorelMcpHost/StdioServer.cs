@@ -47,7 +47,7 @@ namespace CorelMcp.Host
                 catch (Exception ex) { Log.Error("Could not take a message", ex); }
             }
             _calls.CompleteAdding();
-            ScriptRunner.Cancel();
+            ScriptRunner.Cancel(atTheEnd: true);
             worker.Join(TimeSpan.FromSeconds(2));
         }
 

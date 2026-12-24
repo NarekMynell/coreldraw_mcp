@@ -44,6 +44,12 @@ namespace CorelMcp.Host
         /// <summary>How long one that answers may take to have a window, which tells which process it is.</summary>
         internal static TimeSpan WindowPatience = TimeSpan.FromSeconds(5);
 
+        /// <summary>How long one that no longer answers may take to be gone, before it is ended or asked again.</summary>
+        internal static TimeSpan EndPatience = TimeSpan.FromSeconds(5);
+
+        /// <summary>The title of the window in which Corel asks for an account or a licence as CorelDRAW starts.</summary>
+        private const string SignIn = "CorelDRAW Graphics Suite";
+
         private readonly HostSettings _settings;
         private readonly HashSet<int> _adopted = new HashSet<int>();
         private volatile string _abandoned;
@@ -51,10 +57,16 @@ namespace CorelMcp.Host
         private Process _process;
         private volatile int _pid;
         private volatile bool _started;
+        private volatile IntPtr _main;
+        private volatile HashSet<IntPtr> _shown = new HashSet<IntPtr>();
+
+        /// <summary>What attaches to a CorelDRAW, or starts one, and holds it; a test may put its own.</summary>
+        internal Action Attach;
 
         public CorelConnection(HostSettings settings)
         {
             _settings = settings;
+            Attach = Connect;
         }
 
         /// <summary>The CorelDRAW's process; 0 while there is none.</summary>
@@ -63,16 +75,30 @@ namespace CorelMcp.Host
         /// <summary>Whether this server started it: then nobody else works in it.</summary>
         public bool Started { get { return _started; } }
 
-        /// <summary>Before each call: attached to a CorelDRAW that runs, with its document in millimetres.</summary>
+        /// <summary>Before each call: attached to a CorelDRAW that answers, with its document in millimetres.</summary>
         private void Ensure()
         {
-            if (_app != null && !Runs())
-            {
-                Drop();
-                Notes.Add("CorelDRAW was closed or ended since the last call; what was not saved is lost.");
-            }
-            if (_app == null) Connect();
+            var cut = _app != null && !Answers() && Lose();
+            if (_app != null) return;
+            Attach();
             WorkingUnit.Apply(_app);
+            if (cut)
+                Notes.Add("The link to CorelDRAW had broken and was made anew: see what is open in it before you go on.");
+        }
+
+        /// <summary>Whether it is there; its active document is in the working unit from here on.</summary>
+        private bool Answers()
+        {
+            if (!Runs()) return false;
+            try
+            {
+                WorkingUnit.Apply(_app);
+                return true;
+            }
+            catch (COMException ex) when (IsGone(ex))
+            {
+                return false;
+            }
         }
 
         private bool Runs()
@@ -81,11 +107,31 @@ namespace CorelMcp.Host
             catch (InvalidOperationException) { return false; }
         }
 
+        /// <summary>
+        /// Let go of a CorelDRAW that answers no more; whether it stands all the same, in sight of its person. One that is
+        /// being closed takes a moment to be gone, and one nobody sees is ended: nobody can reach what is in it.
+        /// </summary>
+        private bool Lose()
+        {
+            var process = _process;
+            _process = null; // kept until it is known what becomes of it
+            Drop();
+            var stands = false;
+            if (process != null)
+                using (process)
+                    Try("What became of CorelDRAW is not known", () => stands = !process.WaitForExit((int)EndPatience.TotalMilliseconds));
+            if (stands && !_settings.Background) return true;
+            if (stands) EndHere("answers no more");
+            Notes.Add("CorelDRAW was closed or ended since the last call; what was not saved is lost.");
+            return false;
+        }
+
         private void Drop()
         {
             var app = _app;
             _app = null;
             _pid = 0;
+            _main = IntPtr.Zero;
             _started = false;
             CorelBridge.Attach(null);
             if (_process != null) _process.Dispose();
@@ -115,6 +161,7 @@ namespace CorelMcp.Host
             Hold(app, process, started);
 
             if (started && !_settings.Background) app.Visible = true;
+            if (!started) Mend(app);
             Adopt();
             Log.Info((started ? "Started" : "Attached to") + " CorelDRAW " + app.Version + " (process " + _pid + ").");
             if (started)
@@ -127,9 +174,46 @@ namespace CorelMcp.Host
         {
             _app = app;
             _process = process;
-            _pid = process == null ? 0 : process.Id;
             _started = started;
+            if (process != null)
+            {
+                _main = MainWindowOf(app, process.Id);
+                _shown = NativeWindows.Shown(process.Id);
+            }
+            _pid = process == null ? 0 : process.Id; // last: whoever looks for a question goes by it
             CorelBridge.Attach(app);
+        }
+
+        /// <summary>The window of CorelDRAW itself, of all that are its process's; none when it doesn't say.</summary>
+        private static IntPtr MainWindowOf(corel.Application app, int pid)
+        {
+            try
+            {
+                var window = app.AppWindow.Handle;
+                return NativeWindows.ProcessOf(window) == pid ? new IntPtr(window) : IntPtr.Zero;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("CorelDRAW does not say which window is its own: " + ex.Message);
+                return IntPtr.Zero;
+            }
+        }
+
+        /// <summary>
+        /// A session that was ended in the midst of its code leaves the CorelDRAW a person works in with a screen that no
+        /// longer changes and an undo step still open: whoever comes next sets it right.
+        /// </summary>
+        internal static void Mend(corel.Application app)
+        {
+            Try("A screen that stands still may stay so", () =>
+            {
+                if (!app.Optimization) return;
+                Log.Warn("CorelDRAW was left with its screen still: set right.");
+                var doc = app.ActiveDocument;
+                if (doc != null) Try("An undo step may stay open", doc.EndCommandGroup);
+                app.Optimization = false;
+                app.Refresh();
+            });
         }
 
         /// <summary>
@@ -194,11 +278,26 @@ namespace CorelMcp.Host
             }
         }
 
-        /// <summary>The dialog a CorelDRAW stands at that doesn't answer yet: its sign-in, a licence that ran out.</summary>
-        internal static Dialog DialogAtStart()
+        /// <summary>What CorelDRAW asks now, seen from its windows; null when it asks nothing. From any thread.</summary>
+        public Dialog Question()
         {
-            return NativeWindows.ProgramsHere(Program).Select(NativeWindows.DialogOf)
+            var pid = _pid;
+            if (pid == 0) return AtStart(_settings.Background);
+            return _settings.Background ? NativeWindows.QuestionOf(pid, _main, _shown) : NativeWindows.DialogOf(pid);
+        }
+
+        /// <summary>The dialog a CorelDRAW stands at that doesn't answer yet: its sign-in, a drawing to recover.</summary>
+        private static Dialog AtStart(bool unseen)
+        {
+            return NativeWindows.ProgramsHere(Program)
+                .Select(pid => unseen ? NativeWindows.QuestionAtStart(pid) : NativeWindows.DialogOf(pid))
                 .FirstOrDefault(dialog => dialog != null);
+        }
+
+        /// <summary>Whether Corel asks there for its account or its licence.</summary>
+        internal static bool IsSignIn(Dialog dialog)
+        {
+            return dialog.Kind == NativeWindows.WindowsDialog && dialog.Title == SignIn;
         }
 
         /// <summary>
@@ -224,17 +323,27 @@ namespace CorelMcp.Host
         }
 
         /// <summary>
-        /// End a CorelDRAW nobody sees that stops at a dialog as it starts, for no one can answer it there; returns what
-        /// to tell the caller. The call that starts it fails with the same words, once COM gives up on the program.
+        /// End a CorelDRAW nobody sees that asks something as it starts. No one can answer there, and it isn't closed either:
+        /// a Cancel may be an answer that costs the person something, the backups of a drawing among it. Returns what to tell
+        /// the caller. The call that starts it fails with the same words, once COM gives up on the program.
         /// </summary>
-        public string Abandon(Dialog dialog)
+        public Held Abandon(Dialog dialog)
         {
+            var signIn = IsSignIn(dialog);
             var told = "CorelDRAW cannot work in the background yet: it stops at \"" + dialog.Text + "\" as it starts. A " +
-                       "person has to open CorelDRAW on this PC and answer it (sign in, or the licence); tell them, and " +
-                       "don't try again before that.";
+                       "person has to open CorelDRAW on this PC and " + (signIn ? "sign in there, or see to its licence"
+                           : "answer it, for the answer is theirs") + "; tell them, and don't try again before that.";
             _abandoned = told;
             EndHere("stands at: " + dialog.Text);
-            return told;
+            return new Held { Told = told, Why = signIn ? "sign_in" : "question", Asks = dialog.Text };
+        }
+
+        /// <summary>End a CorelDRAW nobody sees that stands at a window which won't be closed; the call fails then.</summary>
+        public void EndStuck(Dialog dialog)
+        {
+            Notes.Add("CorelDRAW stood at \"" + dialog.Text + "\" and would not let it be closed; nobody sees it, so it was " +
+                      "ended.");
+            EndHere("stands for good at: " + dialog.Text);
         }
 
         /// <summary>
@@ -270,11 +379,13 @@ namespace CorelMcp.Host
             }
         }
 
-        private static string Showing()
+        /// <summary>What can be seen of a CorelDRAW that doesn't answer, for whoever is told of it.</summary>
+        private string Showing()
         {
-            var dialog = DialogAtStart();
-            return dialog == null ? ""
-                : " It waits at a dialog that a person must answer: \"" + dialog.Text + "\".";
+            var dialog = Question();
+            if (dialog != null) return " It waits at a dialog that a person must answer: \"" + dialog.Text + "\".";
+            var titles = NativeWindows.ProgramsHere(Program).SelectMany(NativeWindows.TitlesOf).Distinct().ToArray();
+            return titles.Length == 0 ? "" : " Its windows: \"" + string.Join("\", \"", titles) + "\".";
         }
 
         /// <summary>The process of a CorelDRAW, by its window; null when it has none even after a while.</summary>
@@ -309,12 +420,24 @@ namespace CorelMcp.Host
             return com != null && Gone.Contains(com.ErrorCode);
         }
 
+        /// <summary>
+        /// Whether CorelDRAW is no longer there, by what a call failed with: a document that was closed, or a shape that was
+        /// deleted, answers just as one that has ended does.
+        /// </summary>
+        public bool IsLost(Exception failure)
+        {
+            if (!IsGone(failure)) return false;
+            if (_app == null) return true;
+            try { return !Answers(); }
+            catch (COMException) { return false; } // it is there, and busy
+        }
+
         /// <summary>Run a call in a CorelDRAW that is there; its failures say what to do about them.</summary>
         public object Call(Func<object> work)
         {
-            Ensure();
             try
             {
+                Ensure();
                 return work();
             }
             catch (COMException ex)
@@ -329,6 +452,10 @@ namespace CorelMcp.Host
         {
             if (IsGone(failure))
             {
+                if (!IsLost(failure))
+                    return new InvalidOperationException(
+                        "What this call held on to is no longer there (a document that was closed, a shape that was " +
+                        "deleted): " + failure.Message, failure);
                 Drop();
                 return new InvalidOperationException(
                     "CorelDRAW ended during this call: what was not saved is lost. The next call starts it again with " +

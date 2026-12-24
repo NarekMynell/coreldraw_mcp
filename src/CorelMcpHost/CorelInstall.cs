@@ -15,13 +15,18 @@ namespace CorelMcp.Host
     {
         private const string Interop = "Corel.Interop.VGCore";
 
+        /// <summary>The COM name of whichever CorelDRAW was installed last.</summary>
+        private const string Any = "CorelDRAW.Application";
+
         /// <summary>Call before any method that names a CorelDRAW type is compiled.</summary>
         public static void ResolveInterop()
         {
             AppDomain.CurrentDomain.AssemblyResolve += (sender, asked) =>
             {
-                if (new AssemblyName(asked.Name).Name != Interop) return null;
-                var program = ProgramPath("CorelDRAW.Application");
+                var name = new AssemblyName(asked.Name);
+                if (name.Name != Interop) return null;
+                // Of several on this PC, the one the server was built against: another's has other types.
+                var program = ProgramPath(ProgIdOf(name.Version)) ?? ProgramPath(Any);
                 if (program == null) return null;
                 var file = Path.Combine(Path.GetDirectoryName(program), "Assemblies", Interop + ".dll");
                 return File.Exists(file) ? Assembly.LoadFrom(file) : null;
@@ -32,11 +37,13 @@ namespace CorelMcp.Host
         public static string ProgId
         {
             [MethodImpl(MethodImplOptions.NoInlining)]
-            get
-            {
-                var version = typeof(global::Corel.Interop.VGCore.Application).Assembly.GetName().Version;
-                return "CorelDRAW.Application." + version.Major;
-            }
+            get { return ProgIdOf(typeof(global::Corel.Interop.VGCore.Application).Assembly.GetName().Version); }
+        }
+
+        /// <summary>The COM name of the CorelDRAW an interop assembly of this version belongs to.</summary>
+        internal static string ProgIdOf(Version version)
+        {
+            return version == null ? Any : Any + "." + version.Major;
         }
 
         /// <summary>CorelDRAW's program file by its COM name; null when that version is not installed.</summary>

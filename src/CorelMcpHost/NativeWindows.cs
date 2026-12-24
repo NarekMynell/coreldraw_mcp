@@ -12,8 +12,22 @@ namespace CorelMcp.Host
     {
         public IntPtr Handle;
 
-        /// <summary>Its title, its words and its buttons, in one line.</summary>
+        /// <summary>The process whose it is.</summary>
+        public int Pid;
+
+        public string Title;
+
+        /// <summary>The name of its class: what Windows, or the program, made it as.</summary>
+        public string Kind;
+
+        /// <summary>Its title, its words and its buttons, in one line; what it is, when it has none.</summary>
         public string Text;
+
+        /// <summary>
+        /// Whether it asks something for certain: Windows' own dialog with more than a Cancel to press. Any other window may
+        /// only show how far a work is.
+        /// </summary>
+        public bool Asks;
     }
 
     /// <summary>The windows of a program on this process's desktop, asked of Windows and not of the program.</summary>
@@ -23,25 +37,98 @@ namespace CorelMcp.Host
         private const uint WmClose = 0x0010;
         private const uint WmCommand = 0x0111;
         private const uint WmGetText = 0x000D;
+        private const uint WmKeyDown = 0x0100;
+        private const uint WmKeyUp = 0x0101;
+        private const int Escape = 0x1B;
         private const uint AbortIfHung = 0x0002;
+        private const int Style = -16;
+        private const int Caption = 0x00C00000;
+        private const int Sizing = 0x00040000 | 0x00010000; // a frame to drag, a box to fill the screen
+
+        /// <summary>The class of Windows' own dialogs.</summary>
+        internal const string WindowsDialog = "#32770";
 
         /// <summary>The answers tried on a message box that has no Cancel: No, OK, Ignore, Abort.</summary>
         private static readonly int[] Answers = { 7, 1, 5, 3 };
 
+        /// <summary>The buttons of Windows' own that answer a question: those, and Yes, Retry, Close, Try again, Continue.</summary>
+        private static readonly int[] Questions = { 7, 1, 5, 3, 6, 4, 8, 10, 11 };
+
         /// <summary>The dialog the program waits at, the innermost if there are several; null when there is none.</summary>
         public static Dialog DialogOf(int pid)
         {
+            return First(pid, window => IsDialog(window, true));
+        }
+
+        /// <summary>
+        /// The same in a program nobody sees. Its main window, which may not be shown at all, is never it. Beside a dialog, it
+        /// is any window with words that stands while the main one takes no input, or that wasn't there before: a program that
+        /// draws its own, as CorelDRAW does, need not tell Windows that it waits.
+        /// </summary>
+        public static Dialog QuestionOf(int pid, IntPtr main, ICollection<IntPtr> before)
+        {
+            var dialog = First(pid, window => window != main && IsDialog(window, false));
+            if (dialog != null || main == IntPtr.Zero) return dialog;
+            var held = !IsWindowEnabled(main);
+            return First(pid, window => window != main && (held || !before.Contains(window)) && HasTitle(window));
+        }
+
+        /// <summary>
+        /// The same in one that has yet to say which of its windows is the main one: that one can be made larger, a
+        /// question has a title and cannot.
+        /// </summary>
+        public static Dialog QuestionAtStart(int pid)
+        {
+            return First(pid, window => IsDialog(window, false)) ?? First(pid, window =>
+            {
+                var style = GetWindowLong(window, Style);
+                return (style & Caption) == Caption && (style & Sizing) != Sizing && HasTitle(window);
+            });
+        }
+
+        /// <summary>The windows of a program that are shown now.</summary>
+        public static HashSet<IntPtr> Shown(int pid)
+        {
+            var shown = new HashSet<IntPtr>();
+            Each(pid, window => { shown.Add(window); return true; });
+            return shown;
+        }
+
+        /// <summary>What the titles of its windows say.</summary>
+        public static string[] TitlesOf(int pid)
+        {
+            return Shown(pid).Select(TitleOf).Where(title => title.Length > 0).Distinct().ToArray();
+        }
+
+        /// <summary>The first of the program's windows, from the top down, that is this and takes input.</summary>
+        private static Dialog First(int pid, Func<IntPtr, bool> isIt)
+        {
             Dialog found = null;
+            Each(pid, window =>
+            {
+                if (!IsWindowEnabled(window) || !isIt(window)) return true;
+                var kind = KindOf(window);
+                var text = TextOf(window);
+                found = new Dialog
+                {
+                    Handle = window, Pid = pid, Title = TitleOf(window), Kind = kind,
+                    Text = text.Length > 0 ? text : "a window without words (" + kind + ")",
+                    Asks = kind == WindowsDialog && Questions.Any(button => GetDlgItem(window, button) != IntPtr.Zero)
+                };
+                return false;
+            });
+            return found;
+        }
+
+        /// <summary>Go through the windows a program shows, from the top down, for as long as the visitor says so.</summary>
+        private static void Each(int pid, Func<IntPtr, bool> visit)
+        {
             EnumWindows((window, _) =>
             {
                 uint owner;
                 GetWindowThreadProcessId(window, out owner);
-                if (owner != (uint)pid || !IsWindowVisible(window) || !IsWindowEnabled(window)) return true;
-                if (!IsDialog(window)) return true;
-                found = new Dialog { Handle = window, Text = TextOf(window) };
-                return false; // the windows come from the top down
+                return owner != (uint)pid || !IsWindowVisible(window) || visit(window);
             }, IntPtr.Zero);
-            return found;
         }
 
         /// <summary>The processes of a program that have a window, shown or not, on this process's desktop.</summary>
@@ -62,25 +149,33 @@ namespace CorelMcp.Host
         }
 
         /// <summary>
-        /// Windows' own dialog class, or a window that has disabled the one it belongs to, as every modal one does.
+        /// Windows' own dialog class, or a window that has disabled the one it belongs to, as every modal one does. In a
+        /// program that is seen, that one is in sight.
         /// </summary>
-        private static bool IsDialog(IntPtr window)
+        private static bool IsDialog(IntPtr window, bool seen)
         {
             var parent = GetWindow(window, Owner);
-            if (parent != IntPtr.Zero && IsWindowVisible(parent) && !IsWindowEnabled(parent)) return true;
-            var name = new StringBuilder(64);
-            GetClassName(window, name, name.Capacity);
-            return name.ToString() == "#32770";
+            if (parent != IntPtr.Zero && !IsWindowEnabled(parent) && (!seen || IsWindowVisible(parent))) return true;
+            return KindOf(window) == WindowsDialog;
         }
 
-        /// <summary>Close it as Cancel does; a message box that has none gets its most careful answer.</summary>
+        private static string KindOf(IntPtr window)
+        {
+            var name = new StringBuilder(256);
+            GetClassName(window, name, name.Capacity);
+            return name.ToString();
+        }
+
+        /// <summary>
+        /// Close it as Cancel does; a message box that has none gets its most careful answer, any other window Escape.
+        /// </summary>
         public static void Dismiss(Dialog dialog)
         {
             PostMessage(dialog.Handle, WmClose, IntPtr.Zero, IntPtr.Zero);
             for (var i = 0; i < 10; i++)
             {
                 System.Threading.Thread.Sleep(50);
-                if (!IsWindow(dialog.Handle)) return;
+                if (!IsWindow(dialog.Handle) || !IsWindowVisible(dialog.Handle)) return;
             }
             foreach (var answer in Answers)
             {
@@ -88,6 +183,31 @@ namespace CorelMcp.Host
                 PostMessage(dialog.Handle, WmCommand, new IntPtr(answer), IntPtr.Zero);
                 return;
             }
+            var to = FocusIn(dialog.Handle);
+            PostMessage(to, WmKeyDown, new IntPtr(Escape), new IntPtr(0x00010001));
+            PostMessage(to, WmKeyUp, new IntPtr(Escape), new IntPtr(unchecked((int)0xC0010001)));
+        }
+
+        /// <summary>What a key pressed in the window goes to: the field in hand, else the window itself.</summary>
+        private static IntPtr FocusIn(IntPtr window)
+        {
+            uint pid;
+            var input = new ThreadInput { Size = Marshal.SizeOf<ThreadInput>() };
+            return GetGUIThreadInfo(GetWindowThreadProcessId(window, out pid), ref input) &&
+                   input.Focus != IntPtr.Zero && IsChild(window, input.Focus) ? input.Focus : window;
+        }
+
+        /// <summary>The title as Windows keeps it: the program isn't asked, so one that hangs holds nobody up.</summary>
+        private static string TitleOf(IntPtr window)
+        {
+            var title = new StringBuilder(512);
+            GetWindowText(window, title, title.Capacity);
+            return title.ToString().Trim();
+        }
+
+        private static bool HasTitle(IntPtr window)
+        {
+            return TitleOf(window).Length > 0;
         }
 
         private static string TextOf(IntPtr window)
@@ -144,8 +264,30 @@ namespace CorelMcp.Host
         [DllImport("user32.dll")]
         private static extern IntPtr GetDlgItem(IntPtr dialog, int id);
 
+        [DllImport("user32.dll")]
+        private static extern bool IsChild(IntPtr parent, IntPtr window);
+
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowText(IntPtr window, StringBuilder title, int size);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetWindowLong(IntPtr window, int which);
+
+        /// <summary>GUITHREADINFO: what a program's thread has in hand.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ThreadInput
+        {
+            public int Size;
+            public int Flags;
+            public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+            public int Left, Top, Right, Bottom;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool GetGUIThreadInfo(uint thread, ref ThreadInput input);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern bool PostMessage(IntPtr window, uint message, IntPtr wide, IntPtr low);

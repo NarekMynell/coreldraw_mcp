@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using CorelMcp.Host;
@@ -7,6 +9,7 @@ using CorelMcp.Json;
 using CorelMcp.Mcp;
 using CorelMcp.Tools;
 using Xunit;
+using corel = Corel.Interop.VGCore;
 
 namespace CorelMcpHost.Tests
 {
@@ -65,25 +68,197 @@ namespace CorelMcpHost.Tests
             Assert.Null(dialog);
         }
 
-        [Fact]
-        public void One_that_cannot_start_unseen_is_ended_and_its_dialog_told()
+        [Theory]
+        [InlineData("MessageBox.Show(\"Sign in or buy\", \"CorelDRAW Graphics Suite\");", "Sign in or buy", "sign_in", "sign in there")]
+        [InlineData("MessageBox.Show(\"Recover plate.cdr?\", \"File Recovery\");", "Recover plate.cdr?", "question", "the answer is theirs")]
+        [InlineData("Application.Run(new Form { Text = \"Licence\", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false });",
+            "Licence", "question", "the answer is theirs")]
+        public void One_that_asks_as_it_starts_is_ended_unanswered_and_told_of(string does, string asks, string why, string told)
         {
-            using (var program = new StandIn("MessageBox.Show(\"Sign in\", \"Corel\");")) // as one without a sign-in does
+            using (var program = new StandIn(does + " System.IO.File.WriteAllText(Application.ExecutablePath + \".answered\", \"\");"))
             {
                 BackgroundDesk.Start(_desktop.Name, "\"" + program.File + "\"");
+                var registry = new ToolRegistry();
+                registry.Define("start", "As a call that starts CorelDRAW: held until COM gives up.", null, args =>
+                {
+                    Thread.Sleep(15000);
+                    return JsonValue.Null;
+                });
                 var settings = new HostSettings { Background = true };
                 var watch = new DialogWatch(new CorelConnection(settings), settings) { AtStart = TimeSpan.FromMilliseconds(300) };
-                var told = _desktop.From(() =>
-                {
-                    var clock = Stopwatch.StartNew();
-                    string said;
-                    while ((said = watch.Look()) == null && clock.Elapsed.TotalSeconds < 10) Thread.Sleep(50);
-                    Thread.Sleep(300);
-                    return said;
-                });
-                Assert.Contains("Sign in", told);
-                Assert.Contains("A person has to open CorelDRAW", told);
+                var answer = _desktop.From(() => watch.Answer(new McpProtocol(registry), Calls("start")).ToJson())["result"];
+                Assert.Contains("A person has to open CorelDRAW", answer["content"][0]["text"].AsString());
+                Assert.Contains(told, answer["content"][0]["text"].AsString());
+                Assert.True(answer["isError"].Value<bool>());
+                Assert.Equal("needs_person", answer["_meta"]["kind"].AsString());
+                Assert.Equal(why, answer["_meta"]["why"].AsString());
+                Assert.Contains(asks, answer["_meta"]["asks"].AsString());
+                Thread.Sleep(200);
                 Assert.False(program.Runs);
+                Assert.False(File.Exists(program.File + ".answered"));
+            }
+        }
+
+        private static JsonRpcRequest Calls(string tool)
+        {
+            return new JsonRpcRequest
+            {
+                JsonRpc = "2.0", Id = 1, Method = "tools/call", Params = new JsonObject { ["name"] = tool }
+            };
+        }
+
+        [Fact]
+        public void Its_own_window_is_no_question_as_it_starts()
+        {
+            using (var program = StandIn.WithMain(""))
+            using (program.Start(_desktop))
+            {
+                var settings = new HostSettings { Background = true };
+                var watch = new DialogWatch(new CorelConnection(settings), settings) { AtStart = TimeSpan.FromMilliseconds(100) };
+                Assert.Null(Look(watch, () => false, 1));
+                Assert.True(program.Runs);
+            }
+        }
+
+        /// <summary>Look as the watch of a call does, until a person is needed, this has come, or the time is over.</summary>
+        private Held Look(DialogWatch watch, Func<bool> until, double seconds = 10)
+        {
+            return _desktop.From(() =>
+            {
+                var clock = Stopwatch.StartNew();
+                while (clock.Elapsed.TotalSeconds < seconds)
+                {
+                    var held = watch.Look();
+                    if (held != null || until()) return held;
+                    Thread.Sleep(50);
+                }
+                return null;
+            });
+        }
+
+        /// <summary>The watch over a program that was attached to while its main window was there, and this other one.</summary>
+        private DialogWatch Over(Process process, bool background, string besides = null)
+        {
+            Notes.Take();
+            DialogWatch.Closed = null;
+            var fake = new FakeCorel(open: false);
+            var main = StandIn.MainOn(_desktop, besides).ToInt32();
+            var frame = fake.Make<corel.AppWindow>("frame", ("get_Handle", _ => main));
+            var settings = new HostSettings { Background = background };
+            var connection = new CorelConnection(settings);
+            _desktop.From(() =>
+            {
+                connection.Hold(fake.Make<corel.Application>("app", ("get_AppWindow", _ => frame)), process, true);
+                return true;
+            });
+            return new DialogWatch(connection, settings)
+            {
+                Unseen = TimeSpan.FromMilliseconds(300), Seen = TimeSpan.FromMilliseconds(300),
+                Stubborn = TimeSpan.FromMilliseconds(1500)
+            };
+        }
+
+        [Theory]
+        [InlineData("new Form { Text = \"Font substitution\" }.Show();")] // it tells Windows nothing
+        [InlineData("main.Hide(); main.Enabled = false; var asks = new Form { Owner = main }; asks.Controls.Add(new Label " +
+                    "{ Text = \"Font substitution\" }); asks.FormClosed += (a, b) => main.Enabled = true; asks.Show();")]
+                    // without a title, over a main window that isn't shown
+        public void A_question_CorelDRAW_draws_itself_is_closed_where_nobody_sees_it(string asks)
+        {
+            using (var program = StandIn.WithMain(asks))
+            {
+                var watch = Over(program.Start(_desktop), true);
+                program.Go();
+                Assert.Null(Look(watch, () => DialogWatch.Closed != null));
+                Assert.Contains("Font substitution", DialogWatch.Closed);
+                Assert.Contains("closed as Cancel would", Assert.Single(Notes.Take()));
+                Thread.Sleep(300);
+                Assert.True(program.Runs); // its main window was not taken for one
+            }
+        }
+
+        [Fact]
+        public void One_that_was_there_before_is_a_question_only_while_the_main_window_takes_no_input()
+        {
+            using (var program = StandIn.WithMain("main.Enabled = false;", "new Form { Text = \"Objects\" }.Show();"))
+            {
+                var watch = Over(program.Start(_desktop), true, "Objects");
+                Look(watch, () => DialogWatch.Closed != null, 1);
+                Assert.Null(DialogWatch.Closed); // a docker that floats
+                program.Go();
+                Look(watch, () => DialogWatch.Closed != null);
+                Assert.Contains("Objects", DialogWatch.Closed);
+            }
+        }
+
+        [Theory]
+        [InlineData("{ }")] // it computes
+        [InlineData("{ System.IO.File.WriteAllBytes(Application.ExecutablePath + \".out\", new byte[500000]); System.Threading.Thread.Sleep(30); }")]
+        public void A_window_that_shows_how_far_a_work_is_stands_until_the_work_is_done(string work)
+        {
+            using (var program = StandIn.WithMain(
+                "main.Enabled = false; new Form { Text = \"Exporting\", Owner = main }.Show(); " +
+                "new System.Threading.Thread(() => { var clock = System.Diagnostics.Stopwatch.StartNew(); " +
+                "while (clock.ElapsedMilliseconds < 2500) " + work + " }) { IsBackground = true }.Start();"))
+            {
+                var watch = Over(program.Start(_desktop), true);
+                program.Go();
+                Look(watch, () => false, 1.8);
+                Assert.Null(DialogWatch.Closed);
+                Look(watch, () => DialogWatch.Closed != null);
+                Assert.Contains("Exporting", DialogWatch.Closed);
+            }
+        }
+
+        [Fact]
+        public void One_without_a_button_gets_Escape()
+        {
+            using (var program = StandIn.WithMain(
+                "var asks = new Form { Text = \"Which profile?\", KeyPreview = true }; asks.Controls.Add(new TextBox()); " +
+                "var escaped = false; asks.FormClosing += (a, b) => b.Cancel = !escaped; " +
+                "asks.KeyDown += (a, b) => { if (b.KeyCode == Keys.Escape) { escaped = true; asks.Close(); } }; asks.Show();"))
+            using (var process = program.Start(_desktop))
+            {
+                var watch = Over(process, true);
+                program.Go();
+                Look(watch, () => DialogWatch.Closed != null);
+                Thread.Sleep(500);
+                Assert.DoesNotContain("Which profile?", _desktop.From(() => NativeWindows.TitlesOf(process.Id)));
+                Assert.True(program.Runs);
+            }
+        }
+
+        [Fact]
+        public void One_that_will_not_close_ends_the_CorelDRAW_nobody_sees()
+        {
+            using (var program = StandIn.WithMain(
+                "var asks = new Form { Text = \"Nothing helps\" }; asks.FormClosing += (a, b) => b.Cancel = true; asks.Show();"))
+            {
+                var watch = Over(program.Start(_desktop), true);
+                program.Go();
+                Look(watch, () => !program.Runs, 15);
+                Assert.False(program.Runs);
+                Assert.Contains(Notes.Take(), note => note.Contains("Nothing helps") && note.Contains("would not let it be closed"));
+            }
+        }
+
+        [Fact]
+        public void In_a_persons_own_a_dialog_is_told_and_left_and_any_other_window_is_theirs()
+        {
+            using (var program = StandIn.WithMain(
+                "new Form { Text = \"Objects\" }.Show(); var ask = new Timer { Interval = 1500, Enabled = true }; ask.Tick += (a, b) => " +
+                "{ ask.Stop(); MessageBox.Show(main, \"Save changes?\", \"CorelDRAW\", MessageBoxButtons.YesNo); };"))
+            using (var process = program.Start(_desktop))
+            {
+                var watch = Over(process, false);
+                program.Go();
+                Assert.Null(Look(watch, () => false, 1));
+                var held = Look(watch, () => false);
+                Assert.Equal("dialog", held.Why);
+                Assert.Contains("Save changes?", held.Asks);
+                Assert.Contains("a person must answer", held.Told);
+                Assert.Equal(3, _desktop.From(() => NativeWindows.TitlesOf(process.Id)).Length);
+                Assert.Null(DialogWatch.Closed);
             }
         }
 
@@ -132,10 +307,7 @@ namespace CorelMcpHost.Tests
                 });
                 var settings = new HostSettings { Background = true, Timeout = TimeSpan.FromSeconds(2) };
                 var watch = new DialogWatch(new CorelConnection(settings), settings);
-                var answer = _desktop.From(() => watch.Answer(new McpProtocol(registry), new JsonRpcRequest
-                {
-                    JsonRpc = "2.0", Id = 1, Method = "tools/call", Params = new JsonObject { ["name"] = "hang" }
-                }).ToJson());
+                var answer = _desktop.From(() => watch.Answer(new McpProtocol(registry), Calls("hang")).ToJson());
                 var content = (JsonArray)answer["result"]["content"];
                 Assert.Contains("ended after a while", content[0]["text"].AsString());
                 Assert.Contains("had not answered this call for 2 s", content[1]["text"].AsString());

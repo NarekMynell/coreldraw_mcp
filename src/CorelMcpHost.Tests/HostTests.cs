@@ -123,6 +123,13 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void Of_several_CorelDRAWs_it_is_the_one_the_server_was_built_for()
+        {
+            Assert.Equal("CorelDRAW.Application.26", CorelInstall.ProgIdOf(new Version(26, 0)));
+            Assert.Equal("CorelDRAW.Application", CorelInstall.ProgIdOf(null));
+        }
+
+        [Fact]
         public void A_busy_CorelDRAW_is_asked_again_for_a_while()
         {
             Assert.Equal(100, MessageFilter.Wait(0, 2));

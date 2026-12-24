@@ -175,7 +175,7 @@ namespace CorelMcp.Tools
             if (pid == 0) return json;
             json["pid"] = pid;
             json["startedHere"] = HostContext.Connection.Started;
-            var dialog = NativeWindows.DialogOf(pid);
+            var dialog = HostContext.Connection.Question();
             if (dialog != null) json["dialog"] = dialog.Text;
             return json;
         }

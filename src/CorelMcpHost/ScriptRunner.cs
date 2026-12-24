@@ -20,11 +20,19 @@ namespace CorelMcp.Host
     {
         private static Running _running;
 
-        /// <summary>Stop the code that runs now, or is about to: the client no longer waits for it.</summary>
-        public static void Cancel()
+        /// <summary>How long code that is stopped may take to come to its next statement, before its thread is aborted.</summary>
+        private static readonly TimeSpan Grace = TimeSpan.FromSeconds(1);
+
+        /// <summary>The same as the server ends: Claude Code leaves it half a second, for the screen and the undo step too.</summary>
+        private static readonly TimeSpan LastGrace = TimeSpan.FromMilliseconds(100);
+
+        /// <summary>
+        /// Stop the code that runs now, or is about to: the client no longer waits for it, or is gone altogether.
+        /// </summary>
+        public static void Cancel(bool atTheEnd = false)
         {
             var running = Volatile.Read(ref _running);
-            if (running != null) running.Stop("stopped: the call was taken back");
+            if (running != null) running.Stop("stopped: the call was taken back", atTheEnd ? LastGrace : Grace);
         }
 
         public static JsonValue Run(string code, TimeSpan limit)
@@ -61,7 +69,7 @@ namespace CorelMcp.Host
                 }
                 result["result"] = running.Do(() => ScriptValue.ToJson(method(scope)));
             }
-            catch (Exception ex) when (!CorelConnection.IsGone(ex))
+            catch (Exception ex) when (!HostContext.Connection.IsLost(ex))
             {
                 throw new ToolArgumentException(Failure(ex, scope));
             }
@@ -113,8 +121,6 @@ namespace CorelMcp.Host
             private const int Done = 1;
             private const int Aborting = 2;
 
-            private static readonly TimeSpan Grace = TimeSpan.FromSeconds(1);
-
             private readonly TimeSpan _limit;
             private Thread _thread;
             private int _state;
@@ -135,7 +141,7 @@ namespace CorelMcp.Host
             {
                 Step();
                 _thread = Thread.CurrentThread;
-                using (new Timer(_ => Stop("stopped: it ran longer than " + _limit.TotalSeconds + " s"), null, _limit,
+                using (new Timer(_ => Stop("stopped: it ran longer than " + _limit.TotalSeconds + " s", Grace), null, _limit,
                     Timeout.InfiniteTimeSpan))
                 {
                     try
@@ -164,13 +170,13 @@ namespace CorelMcp.Host
                 }
             }
 
-            public void Stop(string why)
+            /// <summary>Asked twice, it is stopped by whichever has the shorter patience, for the reason given first.</summary>
+            public void Stop(string why, TimeSpan grace)
             {
-                if (_why != null) return;
-                _why = why;
+                if (_why == null) _why = why;
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
-                    Thread.Sleep(Grace);
+                    Thread.Sleep(grace);
                     if (_thread != null && Interlocked.CompareExchange(ref _state, Aborting, Open) == Open)
                         _thread.Abort();
                 });

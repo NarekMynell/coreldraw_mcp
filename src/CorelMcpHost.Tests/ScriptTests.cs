@@ -191,6 +191,44 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void As_the_server_ends_code_is_stopped_before_its_client_ends_it()
+        {
+            Assert.Equal(1, Run("1")["result"].Value<int>()); // the compiler is warm
+            var ended = new ManualResetEventSlim();
+            string said = null;
+            new Thread(() =>
+            {
+                said = Refused("app.Visible = true; System.Threading.Thread.Sleep(20000);");
+                ended.Set();
+            }) { IsBackground = true }.Start();
+            Assert.True(SpinWait.SpinUntil(() => _fake.App.Visible, 10000)); // it has begun
+            var watch = Stopwatch.StartNew();
+            ScriptRunner.Cancel(); // it was just taken back
+            ScriptRunner.Cancel(atTheEnd: true);
+            Assert.True(ended.Wait(10000));
+            Assert.InRange(watch.ElapsedMilliseconds, 0, 450); // Claude Code leaves it 500
+            Assert.Contains("taken back", said);
+            Assert.Equal("app.Refresh()", _fake.Calls.Last());
+        }
+
+        [Fact]
+        public void What_is_no_longer_there_is_a_mistake_of_the_code_while_CorelDRAW_is()
+        {
+            var before = HostContext.Connection;
+            HostContext.Connection = new CorelConnection(new HostSettings());
+            try
+            {
+                HostContext.Connection.Hold(_fake.App, null, true);
+                Assert.StartsWith("line 2: COMException", Refused(
+                    "print(1);\nthrow new System.Runtime.InteropServices.COMException(\"closed\", unchecked((int)0x80010108));"));
+            }
+            finally
+            {
+                HostContext.Connection = before;
+            }
+        }
+
+        [Fact]
         public void A_CorelDRAW_that_is_gone_is_told_by_the_connection_not_here()
         {
             _thread.Around = work => work();

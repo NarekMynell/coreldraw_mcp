@@ -90,6 +90,49 @@ namespace CorelMcpHost.Tests
             return new StandIn("Application.Run(new Form());");
         }
 
+        private const string Main = "CorelDRAW 2024 (64-Bit)";
+
+        /// <summary>
+        /// One whose main window ("main") is open, and that does more once it is told to (<see cref="Go"/>); what it does
+        /// first, as its window opens.
+        /// </summary>
+        public static StandIn WithMain(string then, string first = "")
+        {
+            return new StandIn(
+                "var main = new Form { Text = \"" + Main + "\" }; main.Shown += (s, e) => { " + first + " }; " +
+                "var go = new Timer { Interval = 30, Enabled = true }; " +
+                "go.Tick += (s, e) => { if (!System.IO.File.Exists(Application.ExecutablePath + \".go\")) return; " +
+                "go.Stop(); " + then + " }; Application.Run(main);");
+        }
+
+        public void Go()
+        {
+            System.IO.File.WriteAllText(File + ".go", "");
+        }
+
+        /// <summary>The main window of the one on a desktop, once it and this other one are shown.</summary>
+        public static IntPtr MainOn(UnseenDesktop desktop, string besides = null)
+        {
+            return desktop.From(() =>
+            {
+                var watch = Stopwatch.StartNew();
+                while (watch.Elapsed.TotalSeconds < 10)
+                {
+                    var main = FindWindow(null, Main);
+                    if (main != IntPtr.Zero && IsWindowVisible(main) &&
+                        (besides == null || FindWindow(null, besides) != IntPtr.Zero)) return main;
+                    Thread.Sleep(50);
+                }
+                throw new InvalidOperationException("no main window");
+            });
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindow(string kind, string title);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr window);
+
         /// <summary>Start it on a desktop, and wait until it has a window there.</summary>
         public Process Start(UnseenDesktop desktop)
         {
