@@ -1,0 +1,16 @@
+{
+ "commit": "8f310dc",
+ "at": "2026-12-25 01:16",
+ "seconds": 39.3,
+ "passed": true,
+ "what": "what check_dxf says of random plates, against what shapely makes of the same",
+ "version": "1.0.47",
+ "against": {
+  "shapely": "2.2.0"
+ },
+ "plates": 2400,
+ "touching": 93,
+ "thin_told": 3677,
+ "thin_found": 1182,
+ "wrong": []
+}

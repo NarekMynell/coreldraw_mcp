@@ -1,0 +1,20 @@
+{
+ "commit": "8f310dc",
+ "at": "2026-12-25 01:21",
+ "seconds": 89.9,
+ "passed": true,
+ "what": "the unit tests of the server and of the tools it shares with the add-on",
+ "coreldraw": 25,
+ "tests": 1303,
+ "CorelMcpHost.Tests": {
+  "failed": 0,
+  "passed": 1050,
+  "skipped": 0
+ },
+ "CorelMcpAddon.Tests": {
+  "failed": 0,
+  "passed": 253,
+  "skipped": 0
+ },
+ "wrong": []
+}

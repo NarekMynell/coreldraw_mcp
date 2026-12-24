@@ -1,0 +1,28 @@
+{
+ "commit": "8f310dc",
+ "at": "2026-12-25 01:17",
+ "seconds": 37.3,
+ "passed": true,
+ "what": "what check_pdf says of the data of random pictures: whole, cut off, and with a few bytes that are others",
+ "version": "1.0.47",
+ "whole": 2000,
+ "told_when_cut": {
+  "ASCII85": "84 of 84",
+  "ASCIIHex": "81 of 81",
+  "Flate": "121 of 121",
+  "JPEG": "443 of 443",
+  "LZW": "60 of 60",
+  "RunLength": "81 of 81",
+  "as it is": "89 of 89"
+ },
+ "told_when_spoiled": {
+  "ASCII85": "92 of 95",
+  "ASCIIHex": "76 of 76",
+  "Flate": "164 of 166",
+  "JPEG": "328 of 417",
+  "LZW": "68 of 72",
+  "RunLength": "42 of 77",
+  "as it is": "0 of 97"
+ },
+ "wrong": []
+}

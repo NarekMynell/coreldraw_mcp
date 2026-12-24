@@ -169,16 +169,26 @@ of the compiler is one change in three places: `build.ps1` (its version and hash
 
 ## What is proven
 
+Whatever needs no CorelDRAW is held to other programs by the scripts in `checks/`. Each is run with
+[uv](https://docs.astral.sh/uv/) (`uv run checks/edges.py`), asks the built server (`dist`, or the one `CORELDRAW_MCP_EXE`
+names) as a client does, takes a minute or two, and leaves its numbers, and whatever it found wrong, in `docs/proofs/`.
+
+| Check | What it holds to what |
+|---|---|
+| `tests.py` | The unit tests, the server's and those of the tools it shares with the add-on |
+| `fonts.py` | What `list_fonts` says of the fonts on this PC, to the letter tables in the font files |
+| `contours.py` | What `check_dxf` finds too thin in random plates, or touching, and their sizes and metres of cut, to shapely |
+| `edges.py` | What `check_pdf` says of the cut line of random pages, to how MuPDF and PDFium draw them |
+| `pictures.py` | What it says of the data of random pictures in every packing: whole, cut off, a few bytes changed |
+| `pdfs.py` | What it makes of other people's PDFs, to MuPDF: 13 that CorelDRAW 12 to 2020 had made, 1,134 of Mozilla's pdf.js |
+| `harm.py` | Small PDFs that say very much: each is looked through or given up in its time and its room |
+
 On CorelDRAW 2024 (25.2.1) alone: the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW
 started with `--background` has all its windows on the hidden desktop, and that one which stops at its sign-in is ended
 and told of in 11 s. Every page Corel keeps on a PC for that window, a subscription's and a trial's, was shown in a
-stand-in's: those that only tell of days left, and the sign-in where it may wait, are passed, no other is. For 2025 and 2026 it is built the
-same way, against their own interop, and was never tried.
-`list_fonts` agrees with the letter tables in the font files themselves (425 fonts, 19 of them with every Armenian
-letter, in 0.3 s with the server's start). How a whole file ends was read off real ones: the 185 drawings and templates
-that come with CorelDRAW, and 939 SVG files it had exported (6 of them in UTF-16). What `check_pdf` says of 13 PDFs that
-CorelDRAW had made (versions 12 to 2020) was held against MuPDF: the same pages, sizes and coarsest pictures, and every
-thing on them where MuPDF has it.
+stand-in's: those that only tell of days left, and the sign-in where it may wait, are passed, no other is. For 2025 and
+2026 it is built the same way, against their own interop, and was never tried. How a whole file ends was read off real
+ones: the 185 drawings and templates that come with CorelDRAW, and 939 SVG files it had exported (6 of them in UTF-16).
 
 Not tried live yet, for the CorelDRAW at hand was not signed in: drawing, pictures, exports (the DXF's options among
 them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own. To look at first: which windows

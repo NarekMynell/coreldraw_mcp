@@ -1,0 +1,344 @@
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["numpy", "pillow", "pymupdf", "pypdfium2"]
+# ///
+"""
+What check_pdf says of the cut line of random pages, against how two other programs, MuPDF and PDFium, draw them.
+
+    uv run checks/edges.py                      the pages the receipt counts
+    uv run checks/edges.py drawn 7 100          a hundred others, by a seed; `flat`: each made one picture
+    uv run checks/edges.py drawn 7 100 42       the 42nd of them alone, with all that is said of it
+
+Only what the check says against both programs counts as wrong: where these differ from one another nobody knows.
+"""
+
+import json
+import math
+import random
+import re
+import sys
+import time
+
+import numpy as np
+import pymupdf
+import pypdfium2 as pdfium
+from common import WORK, Server, receipt, side_by_side
+from pages import BLEED, FINE, PT, Flat, Pdf, Scene
+
+PARTS = [("drawn", seed, 55) for seed in range(1, 9)] + [("flat", seed, 110) for seed in range(9, 13)]
+SAYS = {
+    "what reaches the cut line": "ends",
+    "past the cut line lies": "changes",
+    "something thin lies": "line",
+    "some of it goes past": "stops",
+    "something ends at the cut line": "may change",
+    "it has no bleed, and what": "bare",
+}
+SIDES = ["left", "right", "bottom", "top"]
+
+pymupdf.TOOLS.set_aa_level(0)
+pymupdf.TOOLS.set_icc(False)
+pymupdf.TOOLS.mupdf_display_errors(False)
+pymupdf.TOOLS.mupdf_display_warnings(False)
+
+
+def told(answer):
+    """What is said of the cut line: of each kind (side, from, to) in mm; and the kinds of which only the worst are named."""
+    places, cut = {}, set()
+    for one in answer.get("problems", []) + answer.get("notes", []):
+        for begins, kind in SAYS.items():
+            if one.startswith(begins):
+                for side, low, high in re.findall(r"(left|right|bottom|top) from (-?\d+) to (-?\d+) mm", one):
+                    places.setdefault(kind, []).append((SIDES.index(side), int(low), int(high)))
+                if re.search(r" and \d+ more", one):
+                    cut.add(kind)
+    return places, cut
+
+
+def strips(scene, data, deep, google=False):
+    """The colours along each side as it is shown: [side][along][past], from `deep` mm inside the cut to the bleed's edge."""
+    if google:
+        document = pdfium.PdfDocument(data)
+        page = document[0]
+        way = {"no_smoothpath": True, "no_smoothimage": True, "may_draw_forms": False, "rev_byteorder": True}
+        whole = page.render(scale=FINE / PT, force_bitmap_format=pdfium.raw.FPDFBitmap_BGRx, **way).to_numpy()[..., :3].copy()
+        page.close()
+        document.close()
+    else:
+        document = pymupdf.open("pdf", data)
+        shown = document[0].get_displaylist()
+    (wide, high), (x, y) = scene.sheet, scene.off
+    left, top, right, bottom = x, high - y - scene.h, x + scene.w, high - y  # from the top left corner
+    if scene.turn == 90:
+        left, top, right, bottom = high - bottom, left, high - top, right
+    elif scene.turn == 180:
+        left, top, right, bottom = wide - right, high - bottom, wide - left, high - top
+    elif scene.turn == 270:
+        left, top, right, bottom = top, wide - right, bottom, wide - left
+    boxes = [
+        (left - BLEED, top, left + deep, bottom),
+        (right - deep, top, right + BLEED, bottom),
+        (left, bottom - deep, right, bottom + BLEED),
+        (left, top - BLEED, right, top + deep),
+    ]
+    along = [
+        lambda dots: dots[::-1, ::-1],
+        lambda dots: dots[::-1],
+        lambda dots: dots.transpose(1, 0, 2),
+        lambda dots: dots.transpose(1, 0, 2)[:, ::-1],
+    ]
+    seen = []
+    for box, turned in zip(boxes, along, strict=True):
+        x0, y0, x1, y1 = (round(one * FINE) for one in box)
+        if google:
+            dots = whole[y0:y1, x0:x1]
+        else:
+            clip, how = pymupdf.Rect(*[one / FINE * PT for one in (x0, y0, x1, y1)]), pymupdf.Matrix(FINE / PT, FINE / PT)
+            drawn = shown.get_pixmap(matrix=how, colorspace=pymupdf.csRGB, alpha=False, clip=clip)
+            if (drawn.width, drawn.height) != (x1 - x0, y1 - y0):
+                raise SystemExit(f"{drawn.irect} is not {(x0, y0, x1, y1)}")
+            dots = np.frombuffer(drawn.samples, np.uint8).reshape(drawn.height, drawn.width, 3)
+        seen.append(turned(dots).astype(np.float32) / 255)
+    return seen
+
+
+def white(dots):
+    return dots.min(-1) >= 0.98
+
+
+def apart(one, other):
+    return np.abs(one - other).sum(-1)
+
+
+def near(long, shift, alike):
+    """Of each place along: whether alike(place, other) holds there, or no farther than `shift` dots aside."""
+    here = np.arange(long)
+    found = alike(here, here).copy()
+    left = np.flatnonzero(~found)
+    if len(left):
+        there = left[:, None] + np.arange(-shift, shift + 1)[None, :]
+        inside = (there >= 0) & (there < long)
+        found[left] = (alike(np.broadcast_to(left[:, None], there.shape), there.clip(0, long - 1)) & inside).any(1)
+    return found
+
+
+INSIDE = 0.7  # mm looked at inside the cut
+
+
+def judged(real, own, surely):
+    """
+    What is wrong at each place along a side, by kind, as it is drawn (`real`) and with each thing in a colour of its own
+    (`own`): what is surely so has to be told, and nothing may be told that isn't perhaps so.
+    """
+    long = real.shape[0]
+
+    def row(mm):
+        return round((mm + INSIDE) * FINE)
+
+    def differ(i, j, r, q):
+        looks, things = apart(real[i, r], real[j, q]), apart(own[i, r], own[j, q])
+        paper = white(real[i, r]) ^ white(real[j, q])
+        if surely:
+            return np.where(paper, looks >= 0.25, looks >= 0.45) & (things >= 0.08)
+        return np.where(paper, looks > 0.03, looks > 0.1) & (things > 0.02)
+
+    first, last = (row(-0.4), row(0.4)) if surely else (row(-0.6), row(0.6) - 1)
+    bend = 1.4 if surely else 0.6  # how aslant something may go on
+    broken, others = np.zeros(long, bool), np.zeros(long, bool)
+    shift = max(1, math.ceil(19 * bend))
+    for r in range(first, last):
+        broken |= ~near(long, shift, lambda i, j, r=r: ~differ(i, j, r, r + 1))
+        if not surely:
+            others |= ~near(long, shift, lambda i, j, r=r: apart(own[i, r], own[j, r + 1]) <= 0.02)
+    every = np.arange(long)
+    if surely:
+        inside, past = real[:, first], real[:, last]
+        steady = broken & (white(inside) == white(real[:, row(-0.6)]))
+        steady &= (apart(inside, real[:, row(-0.6)]) < 0.05) & (apart(past, real[:, row(0.55)]) < 0.05)
+        change = steady & differ(every, every, first, last)
+        wrong = {
+            "ends": change & ~white(inside) & white(past),
+            "changes": change & ~white(past),
+            "line": steady & (apart(inside, past) <= 0.1),
+        }
+    else:
+        # What is seen half a mm on either side may be told a dot or two farther on, and as it is a hair nearer or farther.
+        ends, changes, line = (np.zeros(long, bool) for _ in range(3))
+        for r in range(row(-0.6), row(-0.4) + 1):
+            for q in range(row(0.4), row(0.6)):
+                one, other = real[:, r], real[:, q]
+                ends |= ~white(one) & white(other)
+                changes |= differ(every, every, r, q) & ~white(other)
+                line |= (apart(one, other) < 0.45) | (apart(own[:, r], own[:, q]) < 0.05)
+        about = {"ends": ends, "changes": changes, "line": line}
+        wrong = {kind: broken & near(long, 3, lambda i, j, what=what: what[j]) for kind, what in about.items()}
+        wrong["may change"] = others | broken
+
+    # What goes past the cut and ends in the bleed: color here, paper there, and nothing alike near.
+    goes, edge = np.zeros(long, bool), real.shape[1] - 1
+    shift = max(1, math.ceil(5.7 * bend))
+    for r in range(*((row(0.6), row(BLEED - 0.3)) if surely else (row(0.4), row(BLEED - 0.05) - 1))):
+        here, paper = ~white(real[:, r]), white(real[:, r + 1])
+        if surely:  # no thin line that only lies there, nor a thin white one
+            here &= apart(real[:, r], real[:, r - 6]) < 0.05
+            paper &= white(real[:, min(r + 7, edge)])
+        goes |= here & paper & ~near(long, shift, lambda i, j, r=r: ~differ(i, j, r, r + 1))
+        if not surely:  # what a picture's soft edge hides is seen where it is in one colour
+            soft = near(long, shift, lambda i, j, r=r: apart(own[i, r], own[j, r + 1]) <= 0.02)
+            goes |= ~white(real[:, r - 4]) & white(real[:, min(r + 6, edge)]) & ~soft
+    wrong["stops"] = goes & np.logical_and.reduce([~white(real[:, row(mm)]) for mm in (0.4, 0.5, 0.6)]) if surely else goes
+    wrong["bare"] = np.logical_and.reduce([~white(real[:, row(mm)]) for mm in ((-0.5, -0.55, -0.45) if surely else (-0.5,))])
+
+    # Where a picture itself turns white: from there on all is white, whatever is one with the other.
+    pale = white(real)
+    turns = np.where(pale.all(1), 0, np.where(pale[:, -1], pale.shape[1] - np.argmin(pale[:, ::-1], 1), 0)) / FINE - INSIDE
+    wrong["own ends"], wrong["own stops"] = (turns > -0.65) & (turns < 0.8), (turns > 0.3) & (turns < BLEED)
+    return wrong
+
+
+def stretches(places, gap, least):
+    """Stretches of places, those nearer than `gap` mm one, with more than `least` mm in them, from and to in mm."""
+    at = np.flatnonzero(places)
+    parts = np.split(at, np.flatnonzero(np.diff(at) > gap * FINE) + 1) if len(at) else []
+    return [(part[0] / FINE, (part[-1] + 1) / FINE) for part in parts if len(part) / FINE >= least]
+
+
+def untold(places, low, high, have):
+    """How many mm of those places in a stretch nothing that is told covers; whole mm are told."""
+    left = places.copy()
+    for _, start, end in have:
+        left[max(0, int((start - 0.7) * FINE)) : int((end + 0.7) * FINE)] = False
+    return left[int(low * FINE) : int(high * FINE)].sum() / FINE
+
+
+def compared(scene, answer, real, own):
+    """What is said of a page against how it is drawn."""
+    says, cut = told(answer)
+    wrong = []
+    # Something else half a mm past it, or something thin along it: a hair nearer or farther it is the other.
+    also = {"changes": ["line"], "line": ["changes"]}
+    for side, name in enumerate(SIDES):
+        surely, perhaps = judged(real[side], own[side], True), judged(real[side], own[side], False)
+        for kind in ["ends", "changes", "line", "stops"] if scene.bleed else ["bare"]:
+            ways = [kind, *also.get(kind, []), *(["may change"] if scene.odd and kind in also else [])]
+            if cut.intersection(ways):
+                continue
+            have = [one for way in ways for one in says.get(way, []) if one[0] == side]
+            for low, high in stretches(surely[kind], 1.5, 1.5):
+                # Where a thing's own end cuts what runs aslant short up to a mm of it is let go.
+                if untold(surely[kind], low, high, have) > 1.2:
+                    wrong.append(f"untold: {kind} {name} from {low:.1f} to {high:.1f}; told {have}")
+        for kind, places in says.items():
+            for where, low, high in places:
+                if where != side:
+                    continue
+                start, end = max(0, int((low - 0.6) * FINE)), int((high + 0.6) * FINE)
+                there = perhaps[kind] | (perhaps["own " + kind] if kind in ("ends", "stops") and high - low >= 9 else False)
+                there = there[start:end]
+                at = np.flatnonzero(there) / FINE
+                if len(at) / FINE < (0.05 if high - low <= 3 else 0.7):
+                    wrong.append(f"not so: {kind} {name} from {low} to {high}")
+                elif at[0] > 2.4 or len(there) / FINE - at[-1] > 2.4:
+                    wrong.append(
+                        f"too long: {kind} {name} from {low} to {high}; it is from {start / FINE + at[0]:.1f} to {start / FINE + at[-1]:.1f}"
+                    )
+    return wrong
+
+
+DEEP = 9  # mm looked at inside the cut where a page is one picture
+
+
+def compared_flat(answer, real, square):
+    """What is said of a page that is one picture, of whose ends only means of squares are known."""
+    says, _ = told(answer)
+    wrong = []
+    for side, name in enumerate(SIDES):
+        dark = 1 - real[side] @ np.array([0.299, 0.587, 0.114], np.float32)
+        many = dark.shape[1]
+        inner = int((DEEP - 0.6 - 3 * square) * FINE)
+        ground, beyond = dark[:, inner], dark[:, inner:]
+        whole = np.abs(beyond - ground[:, None]) < 0.02
+        gone = beyond < 0.005
+        first = np.where(whole.all(1), many, np.argmin(whole, 1))  # where it is no longer the ground
+        after = gone.shape[1] - np.argmin(gone[:, ::-1], 1)  # from where on it is white
+        past = (inner + (first + after) / 2) / FINE - DEEP
+        sharp = (ground > 0.08) & (after - first <= 3) & gone[:, -1]
+        for kind, low, high in (("ends", -0.3, 0.3), ("stops", 0.7, BLEED - 0.4)):
+            have = [one for one in says.get(kind, []) if one[0] == side]
+            here = sharp & (past > low) & (past < high)
+            for start, end in stretches(here, 0.01, 12 + 2 * square):
+                at = past[int(start * FINE) : int(end * FINE)]
+                if at.max() - at.min() <= 0.11 and untold(here, start, end, have) > 1.2 + 2 * square:
+                    wrong.append(f"untold: {kind} {name} from {start:.1f} to {end:.1f}, {at.mean():.2f} mm past; told {have}")
+        # Loosely: something inside, white at the bleed's edge, and it ends about there, for no more than in which square it
+        # does is sure; nor is it along the side.
+        ink = dark > 0.02
+        final = np.where(ink.any(1), many - np.argmax(ink[:, ::-1], 1), 0) / FINE - DEEP
+        bounds = {"ends": (-0.6, 0.6), "stops": (0.4, BLEED)}
+        for kind, places in says.items():
+            for where, low, high in places:
+                if where == side:
+                    least, most = bounds.get(kind, (99, -99))
+                    less = min(square, (high - low) / 4)
+                    at = final[int(max(0, low + less) * FINE) : int((high - less) * FINE)]
+                    if ((at > least - square) & (at < most + square)).mean() < 0.5:
+                        wrong.append(f"not so: {kind} {name} from {low} to {high}")
+    return wrong
+
+
+def looked_at(server, kind, seed, number, aloud=False):
+    """One page: what is said of it, and what is wrong with that by both programs."""
+    rnd = random.Random(seed * 1000003 + number)
+    scene = Scene(rnd)
+    path = WORK / f"{kind}_{seed}_{number if aloud else 'now'}.pdf"
+    if kind == "flat":
+        made = Flat(scene, rnd)
+        path.write_bytes(made.bytes())
+        answer = server.call("check_pdf", path=str(path))
+        by = [compared_flat(answer, strips(scene, Pdf(scene).bytes(), DEEP), made.square)]
+    else:
+        path.write_bytes(Pdf(scene).bytes())
+        answer = server.call("check_pdf", path=str(path))
+        real, own = Pdf(scene, judged=True).bytes(), Pdf(scene, apart=True, judged=True).bytes()
+        by = [compared(scene, answer, strips(scene, real, INSIDE), strips(scene, own, INSIDE))]
+        if by[0] or aloud:
+            by.append(compared(scene, answer, strips(scene, real, INSIDE, True), strips(scene, own, INSIDE, True)))
+    if aloud:
+        print(path, json.dumps(answer, indent=1), *by, sep="\n")
+    return answer, by[0] if all(by) else []
+
+
+def main():
+    began = time.time()
+    WORK.mkdir(exist_ok=True)
+    if len(sys.argv) > 4:
+        with Server() as server:
+            looked_at(server, sys.argv[1], int(sys.argv[2]), int(sys.argv[4]), aloud=True)
+    elif len(sys.argv) > 1:
+        kind, seed, count = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+        wrong, places = [], 0
+        with Server() as server:
+            for number in range(count):
+                answer, by = looked_at(server, kind, seed, number)
+                places += sum(map(len, told(answer)[0].values()))
+                wrong += [f"{kind} {seed} {number}: {one}" for one in by]
+            print(json.dumps({"pages": count, "places": places, "wrong": wrong, "version": server.version}))
+    else:
+        parts = side_by_side(PARTS, at_once=12)
+        drawn, flat = (
+            [part for part, (kind, *_) in zip(parts, PARTS, strict=True) if kind == which] for which in ("drawn", "flat")
+        )
+        receipt(
+            "edges",
+            [one for part in parts for one in part["wrong"]],
+            began,
+            what="what check_pdf says of the cut line of random pages, against how MuPDF and PDFium draw them",
+            version=parts[0]["version"],
+            against={"mupdf": pymupdf.mupdf_version, "pdfium": str(pdfium.version.PDFIUM_INFO)},
+            pages=sum(part["pages"] for part in drawn),
+            pages_as_one_picture=sum(part["pages"] for part in flat),
+            places_told=sum(part["places"] for part in parts),
+        )
+
+
+main()

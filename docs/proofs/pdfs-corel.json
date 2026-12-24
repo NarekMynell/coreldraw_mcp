@@ -1,0 +1,19 @@
+{
+ "commit": "8f310dc",
+ "at": "2026-12-25 01:17",
+ "seconds": 8.0,
+ "passed": true,
+ "what": "what check_pdf makes of other people's PDFs, against what MuPDF does",
+ "version": "1.0.47",
+ "against": {
+  "mupdf": "1.28.7"
+ },
+ "files": 13,
+ "sha256_of_all": "e020f1b0974a75edf90ea8604e406dd5a08ea87070782bb731e4ab25d8a7b70a",
+ "pages": 550,
+ "slowest_seconds": 2.21,
+ "refused": {},
+ "called_broken": 0,
+ "broken_though_mupdf_is_silent": {},
+ "wrong": []
+}

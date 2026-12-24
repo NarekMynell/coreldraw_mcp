@@ -1,0 +1,30 @@
+{
+ "commit": "8f310dc",
+ "at": "2026-12-25 01:18",
+ "seconds": 45.8,
+ "passed": true,
+ "what": "what check_pdf makes of other people's PDFs, against what MuPDF does",
+ "version": "1.0.47",
+ "against": {
+  "mupdf": "1.28.7"
+ },
+ "files": 1134,
+ "sha256_of_all": "f90a32cc408f1b3f983d3fe20f5fd28bfc46be39df2968bdf50cc0137f0858f5",
+ "pages": 1916,
+ "slowest_seconds": 4.91,
+ "refused": {
+  "a password locks it.": 9,
+  "no pages can be found in it.": 5,
+  "it is nested too deep.": 1,
+  "it doesn't begin as one.": 1
+ },
+ "called_broken": 46,
+ "broken_though_mupdf_is_silent": {
+  "bug1669099.pdf": "it writes in a font that isn't in it",
+  "issue17492.pdf": "it writes in a font that isn't in it",
+  "issue21570.pdf": "it has a word without its numbers",
+  "issue5954.pdf": "it writes in a font that isn't in it",
+  "issue6541.pdf": "it draws a picture that isn't in it"
+ },
+ "wrong": []
+}

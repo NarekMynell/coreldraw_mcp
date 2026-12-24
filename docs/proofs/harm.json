@@ -1,0 +1,74 @@
+{
+ "commit": "8f310dc",
+ "at": "2026-12-25 01:19",
+ "seconds": 73.2,
+ "passed": true,
+ "what": "small PDFs that say very much: how long check_pdf looks at each and how much memory it takes",
+ "version": "1.0.47",
+ "files": {
+  "rectangles": {
+   "kb": 99,
+   "seconds": 16.5,
+   "most_mb": 1209,
+   "left_mb": 40,
+   "said": "there is more in it than can be looked at."
+  },
+  "bends": {
+   "kb": 124,
+   "seconds": 13.4,
+   "most_mb": 1787,
+   "left_mb": 41,
+   "said": "there is more in it than can be looked at."
+  },
+  "joins": {
+   "kb": 27,
+   "seconds": 22.2,
+   "most_mb": 1495,
+   "left_mb": 73,
+   "said": "there is more in it than can be looked at."
+  },
+  "dots": {
+   "kb": 46,
+   "seconds": 28.4,
+   "most_mb": 1145,
+   "left_mb": 69,
+   "said": "there is more in it than can be looked at."
+  },
+  "bent lines": {
+   "kb": 62,
+   "seconds": 8.8,
+   "most_mb": 2113,
+   "left_mb": 88,
+   "said": "there is more in it than can be looked at."
+  },
+  "frames": {
+   "kb": 31,
+   "seconds": 18.7,
+   "most_mb": 704,
+   "left_mb": 195,
+   "said": "looked through: 1 problems"
+  },
+  "stripes": {
+   "kb": 3024,
+   "seconds": 12.7,
+   "most_mb": 1842,
+   "left_mb": 136,
+   "said": "there is more in it than can be looked at."
+  },
+  "lines": {
+   "kb": 9,
+   "seconds": 32.1,
+   "most_mb": 1110,
+   "left_mb": 203,
+   "said": "looked through: 0 problems"
+  },
+  "contours": {
+   "kb": 31,
+   "seconds": 25.1,
+   "most_mb": 1326,
+   "left_mb": 153,
+   "said": "looked through: 0 problems"
+  }
+ },
+ "wrong": []
+}

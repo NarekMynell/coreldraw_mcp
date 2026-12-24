@@ -20,6 +20,10 @@ dist/
 .mimocode/
 node_modules/
 
+## What the checks write for the server to read
+checks/work/
+__pycache__/
+
 ## Add-on runtime artefacts (written next to the deployed DLL)
 corelmcp.log
 *.wixpdb

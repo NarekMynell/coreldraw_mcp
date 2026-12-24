@@ -1,0 +1,17 @@
+{
+ "commit": "8f310dc",
+ "at": "2026-12-25 01:17",
+ "seconds": 7.8,
+ "passed": true,
+ "what": "what list_fonts says of the fonts on this PC, against the letter tables in the font files",
+ "version": "1.0.47",
+ "fonts": 425,
+ "held_to_their_files": 374,
+ "with_every_letter": {
+  "armenian": 19,
+  "cyrillic": 165,
+  "western": 134
+ },
+ "list_seconds": 0.05,
+ "wrong": []
+}
