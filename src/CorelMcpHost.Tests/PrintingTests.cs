@@ -213,7 +213,7 @@ namespace CorelMcpHost.Tests
                 Assert.Equal("20 20 20", Dots(Page(), _fake.Page("Master Page", 210, 297, _fake.Frame(Large()))));
             }
             // What isn't printed isn't in the file.
-            Assert.Equal("200 200 406", Dots(_fake.Page("Page 1", 210, 297, false, Large())));
+            Assert.Equal("200 200 406", Dots(_fake.Page("Page 1", 210, 297, new[] { _fake.Layer("Layer 1", true, false, Large()) })));
         }
 
         [Fact]

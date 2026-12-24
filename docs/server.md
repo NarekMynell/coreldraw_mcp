@@ -163,6 +163,8 @@ versions merge:
   they were afterwards, those that changed along with another too; `export` takes `colors`. Spot colours stay inks of
   their own whatever the document says (`spotColors` false mixes them), and one that something is drawn with and the file
   hasn't is a problem.
+- A layer hidden on the screen is printed and exported all the same, unless its `printable` is off (Corel's help): what
+  lies on one is told in the `check` of a PDF or a DXF, and in `set_layer`.
 
 ```powershell
 dotnet build src/CorelMcpHost/CorelMcpHost.csproj -c Release -p:CorelDrawVersion=25

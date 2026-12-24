@@ -415,6 +415,47 @@ namespace CorelMcp.Tools
             }
         }
 
+        /// <summary>The pages an export is of: every one, or the one in hand.</summary>
+        internal static List<corel.Page> Pages(corel.Document doc, bool all)
+        {
+            return all ? Enumerable.Range(1, doc.Pages.Count).Select(at => doc.Pages[at]).ToList() : new List<corel.Page> { doc.ActivePage };
+        }
+
+        /// <summary>
+        /// The layers that go out with a page, in print and in an export: its own and the master page's. One hidden on the
+        /// screen goes out too, for only "printable" keeps a layer in (Corel's help, "Change layer properties").
+        /// </summary>
+        internal static IEnumerable<corel.Layer> GoingOut(corel.Page page)
+        {
+            return page.AllLayers.Cast<corel.Layer>().Where(layer => layer.Printable);
+        }
+
+        /// <summary>What is on a layer and on the page, were it by a corner.</summary>
+        internal static IEnumerable<corel.Shape> On(corel.Page page, corel.Layer layer)
+        {
+            double left = page.LeftX, right = page.RightX, bottom = page.BottomY, top = page.TopY;
+            return layer.Shapes.Cast<corel.Shape>().Where(shape => shape.Type != corel.cdrShapeType.cdrGuidelineShape &&
+                shape.RightX > left && shape.LeftX < right && shape.TopY > bottom && shape.BottomY < top);
+        }
+
+        /// <summary>What goes out with its pages though nobody sees it on the screen, said; null when there is no such thing.</summary>
+        internal static string Unseen(corel.Document doc, bool all)
+        {
+            try
+            {
+                var layers = Pages(doc, all).SelectMany(page => GoingOut(page).Where(layer => !layer.Visible && On(page, layer).Any()))
+                    .Select(layer => layer.Name).Distinct().ToList();
+                return layers.Count == 0 ? null
+                    : "hidden on the screen, but it goes out: what is on " + (layers.Count == 1 ? "layer " : "layers ") +
+                      string.Join(", ", layers.Take(8)) + " ('printable' false in set_layer keeps it in)";
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("What is hidden on the screen could not be looked for: " + ex.Message);
+                return null;
+            }
+        }
+
         /// <summary>Bounding-box width and height of the shapes, converted to millimetres.</summary>
         internal static (double widthMm, double heightMm) SelectionSizeMm(List<corel.Shape> shapes, corel.Document doc)
         {

@@ -51,9 +51,9 @@ namespace CorelMcp.Tools
                 "Change layer properties: visibility, editability (lock), printability or name.",
                 Schema.Required(("name", Schema.Name("Name of the layer to update.")))
                     .WithOptional(
-                        ("visible", Schema.Bool("True shows the layer, false hides it.")),
+                        ("visible", Schema.Bool("On the screen: what is on a hidden layer still goes out, unless 'printable' is false.")),
                         ("editable", Schema.Bool("False locks the layer against editing, true unlocks it.")),
-                        ("printable", Schema.Bool("Include the layer when printing.")),
+                        ("printable", Schema.Bool("Whether what is on it is printed and exported.")),
                         ("rename", Schema.Name("A new name for the layer."))),
                 args =>
                 {

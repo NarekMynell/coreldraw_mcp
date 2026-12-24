@@ -113,7 +113,7 @@ namespace CorelMcpHost.Tests
                 Assert.Equal(0, given[0]); // the dots of a picture are nobody's spot colours
                 return colors.Select(one => _fake.Color(one)).ToArray();
             }));
-            void Draw(bool printed, params corel.Shape[] shapes) => _pages[0] = _fake.Page("Page 1", 90, 50, printed, shapes);
+            void Draw(bool printed, params corel.Shape[] shapes) => _pages[0] = _fake.Page("Page 1", 90, 50, new[] { _fake.Layer("Cuts", !printed, printed, shapes) });
 
             _fake.Own = _fake.Palette("Document", "=Red", "CutContour", "PANTONE 286 C", "Varnish");
             Draw(true, Cut(10, "=Red"));
@@ -138,6 +138,29 @@ namespace CorelMcpHost.Tests
             Assert.Equal("spot colours are still inks of their own in it: CutContour, PANTONE 286C", Told("export_pdf", "{'spotColors':false}"));
             _fake.Writes = _ => Card();
             Assert.Equal("", Told("export_pdf", "{'spotColors':false}"));
+        }
+
+        [Fact]
+        public void What_the_screen_hides_and_the_file_has_is_told()
+        {
+            corel.Layer Layer(string name, bool visible, bool printable, double x) => _fake.Layer(name, visible, printable, _fake.Rectangle(x, 10, 20, 20));
+            corel.Page Page(params corel.Layer[] layers) => _fake.Page("Page 1", 90, 50, layers);
+            string Hidden(string args) => ((JsonArray)Call("export_pdf", args)["check"]["notes"])?.Select(one => one.AsString())
+                .SingleOrDefault(one => one.StartsWith("hidden on the screen"));
+
+            _pages[0] = Page(Layer("Print", true, true, 10), Layer("Kept in", false, false, 10), Layer("Beside", false, true, 90), _fake.Layer("Empty", false, true));
+            Assert.Null(Hidden("{}"));
+            _pages = new[] { Page(Layer("Old", false, true, 10)), Page(Layer("Notes", false, true, 80), Layer("Old", false, true, 10)) };
+            _fake.Writes = _ => Card(2);
+            Assert.Equal("hidden on the screen, but it goes out: what is on layer Old ('printable' false in set_layer keeps it in)", Hidden("{}"));
+            Assert.Equal("hidden on the screen, but it goes out: what is on layers Old, Notes ('printable' false in set_layer keeps it in)", Hidden("{'range':'all'}"));
+            _fake.Selected.Add(_fake.Rectangle(0, 0, 10, 10));
+            Assert.Null(Hidden("{'range':'selection'}")); // CorelDRAW selects nothing that is hidden
+
+            var broken = _fake.Make<corel.Layer>("broken", ("get_Printable", _ => throw new InvalidOperationException("no answer")));
+            _pages = new[] { Page(broken) };
+            _fake.Writes = _ => Card();
+            Assert.Equal("", Told("export_pdf", "{}")); // what can't be told stops nothing
         }
 
         [Fact]

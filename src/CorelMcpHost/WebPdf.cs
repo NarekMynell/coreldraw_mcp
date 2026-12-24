@@ -97,7 +97,7 @@ namespace CorelMcp.Host
             var largest = 0.0;
             void Count(double width, double height) => largest = Math.Max(largest,
                 Units.ToMillimeters(width, doc) / Units.MmPerInch * Units.ToMillimeters(height, doc) / Units.MmPerInch);
-            var pages = Enumerable.Range(1, doc.Pages.Count).Select(at => doc.Pages[at]).ToList();
+            var pages = ExportTools.Pages(doc, true);
             foreach (var page in pages) Count(page.SizeWidth, page.SizeHeight);
             // What lies on the master page is on every page.
             foreach (var page in pages.Concat(new[] { doc.MasterPage }))

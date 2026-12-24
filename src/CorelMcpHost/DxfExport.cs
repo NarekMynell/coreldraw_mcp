@@ -136,7 +136,7 @@ namespace CorelMcp.Host
         {
             var path = Path.GetFullPath(PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path"));
             var plan = Plan(args);
-            var said = Write(args, path, size => plan.Drawn = size);
+            var said = Write(args, path, plan);
             try
             {
                 said["check"] = DxfCheck.Of(path, plan, Looking.ForThisCall());
@@ -154,7 +154,7 @@ namespace CorelMcp.Host
             return said;
         }
 
-        private static JsonObject Write(JsonObject args, string path, Action<(double width, double height)?> measured)
+        private static JsonObject Write(JsonObject args, string path, DxfPlan plan)
         {
             var unit = Pick(args, "unit", "mm", Units);
             var version = Pick(args, "version", "2000", Versions);
@@ -162,7 +162,8 @@ namespace CorelMcp.Host
             return CorelBridge.Run(() => ExportTools.Ranged(args, DocumentTools.RequireActiveDocument(), (range, selection) =>
             {
                 var doc = DocumentTools.RequireActiveDocument();
-                measured(Drawn(doc, range, selection));
+                plan.Drawn = Drawn(doc, range, selection);
+                if (selection == null) plan.Unseen = ExportTools.Unseen(doc, range == corel.cdrExportRange.cdrAllPages);
                 var before = ExportTools.Written(path);
                 string refused = null;
                 ExportTools.WithDocumentPreserved(doc, () =>
@@ -220,15 +221,8 @@ namespace CorelMcp.Host
             if (range == corel.cdrExportRange.cdrAllPages) return null;
             try
             {
-                var shapes = selection;
-                if (shapes == null)
-                {
-                    shapes = new List<corel.Shape>();
-                    foreach (corel.Layer layer in doc.ActivePage.Layers)
-                        if (layer.Visible && layer.Printable)
-                            foreach (corel.Shape shape in layer.Shapes)
-                                if (shape.Type != corel.cdrShapeType.cdrGuidelineShape) shapes.Add(shape);
-                }
+                var shapes = selection ?? ExportTools.GoingOut(doc.ActivePage).SelectMany(layer => layer.Shapes.Cast<corel.Shape>())
+                    .Where(shape => shape.Type != corel.cdrShapeType.cdrGuidelineShape).ToList();
                 return shapes.Count == 0 ? ((double, double)?)null : ExportTools.SelectionSizeMm(shapes, doc);
             }
             catch (Exception ex)

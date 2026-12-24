@@ -43,6 +43,9 @@ namespace CorelMcp.Host
 
         /// <summary>Its spot colours were to be mixed of the other inks.</summary>
         public bool Mixed;
+
+        /// <summary>What the drawing doesn't show on the screen and yet is in it, said.</summary>
+        public string Unseen;
     }
 
     /// <summary>
@@ -275,6 +278,7 @@ namespace CorelMcp.Host
                 _notes.Add("layers that are switched off, so nothing on them is printed: " + string.Join(", ", _paint.Layers.Hidden.Take(8)));
             if (_paint.Notes > 0)
                 _notes.Add(Counted(_paint.Notes, "note, stamp or form field in it that prints too", "notes, stamps or form fields in it that print too"));
+            if (_plan.Unseen != null) _notes.Add(_plan.Unseen);
             if (_plan.Part) _notes.Add("only some of the page's shapes went out, so what it measures was held to nothing");
         }
 

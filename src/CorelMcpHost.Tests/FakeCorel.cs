@@ -111,7 +111,7 @@ namespace CorelMcpHost.Tests
             var page = Make<corel.Page>("page",
                 ("get_Name", _ => "Page 1"), ("get_Index", _ => 1), ("get_SizeWidth", _ => 210.0),
                 ("get_SizeHeight", _ => 297.0), ("get_Shapes", _ => shapes), ("get_ActiveLayer", _ => layer),
-                ("get_Layers", _ => layers), ("get_BoundingBox", _ => area));
+                ("get_Layers", _ => layers), ("get_AllLayers", _ => layers), ("get_BoundingBox", _ => area), ("get_RightX", _ => 210.0), ("get_TopY", _ => 297.0));
             var pages = Make<corel.Pages>("pages", ("get_Count", _ => 1), ("get_Item", _ => page));
             var palettes = Make<corel.PaletteManager>("palettes",
                 ("get_PaletteCount", _ => Palettes.Count), ("GetPalette", given => Palettes[Convert.ToInt32(given[0]) - 1]),
@@ -200,18 +200,22 @@ namespace CorelMcpHost.Tests
         /// <summary>A page of this size, in the document's unit, and what is on it.</summary>
         public corel.Page Page(string name, double width, double height, params corel.Shape[] shapes)
         {
-            return Page(name, width, height, true, shapes);
+            return Page(name, width, height, new[] { Layer("Layer 1", true, true, shapes) });
         }
 
-        /// <summary>One whose only layer may not go out with it.</summary>
-        public corel.Page Page(string name, double width, double height, bool printable, params corel.Shape[] shapes)
+        /// <summary>A layer that is seen on the screen or not, and goes out with its page or not.</summary>
+        public corel.Layer Layer(string name, bool visible, bool printable, params corel.Shape[] shapes)
         {
-            var layer = Make<corel.Layer>("layer", ("get_Printable", _ => printable), ("get_Visible", _ => true),
+            return Make<corel.Layer>("layer", ("get_Name", _ => name), ("get_Visible", _ => visible), ("get_Printable", _ => printable),
                 ("get_Shapes", _ => Holding(shapes)));
-            var layers = Make<corel.Layers>("layers", ("GetEnumerator", _ => ((IEnumerable)new[] { layer }).GetEnumerator()));
+        }
+
+        public corel.Page Page(string name, double width, double height, corel.Layer[] all)
+        {
+            var layers = Make<corel.Layers>("layers", ("GetEnumerator", _ => ((IEnumerable)all).GetEnumerator()));
             return Make<corel.Page>("page", ("get_Name", _ => name), ("get_SizeWidth", _ => width), ("get_RightX", _ => width),
                 ("get_SizeHeight", _ => height), ("get_TopY", _ => height), ("get_Layers", _ => layers), ("get_AllLayers", _ => layers),
-                ("get_Shapes", _ => layer.Shapes));
+                ("get_Shapes", _ => Holding(all.SelectMany(one => one.Shapes.Cast<corel.Shape>()).ToList())));
         }
 
         /// <summary>A shape that shows of these what lies in it, or a group of them.</summary>

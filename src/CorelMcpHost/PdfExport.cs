@@ -109,21 +109,13 @@ namespace CorelMcp.Host
             if (!plan.Mixed) plan.Spots = SpotColors.Of(doc);
             var range = ExportTools.RangeOf(args, "page", "all", "selection");
             plan.Part = range == "selection";
-            var pages = plan.Part ? new List<corel.Page>()
-                : range == "all" ? Enumerable.Range(1, doc.Pages.Count).Select(i => doc.Pages[i]).ToList() : new List<corel.Page> { doc.ActivePage };
-            plan.DrawnWith = spots => CorelBridge.Run(() => DrawnWith(plan.Part ? ShapeTarget.ResolveToShow(args) : pages.SelectMany(Printed), spots));
+            var pages = plan.Part ? new List<corel.Page>() : ExportTools.Pages(doc, range == "all");
+            plan.DrawnWith = spots => CorelBridge.Run(() => DrawnWith(plan.Part ? ShapeTarget.ResolveToShow(args)
+                : pages.SelectMany(page => ExportTools.GoingOut(page).SelectMany(layer => ExportTools.On(page, layer))), spots));
             if (plan.Part) return plan;
+            plan.Unseen = ExportTools.Unseen(doc, range == "all");
             plan.Drawn = pages.Select(page => (Units.ToMillimeters(page.SizeWidth, doc), Units.ToMillimeters(page.SizeHeight, doc))).ToList();
             return plan;
-        }
-
-        /// <summary>What is printed of a page: what lies beside it, or on a layer that isn't printed, is in no file.</summary>
-        private static IEnumerable<corel.Shape> Printed(corel.Page page)
-        {
-            double left = page.LeftX, right = page.RightX, bottom = page.BottomY, top = page.TopY;
-            return page.AllLayers.Cast<corel.Layer>().Where(layer => layer.Printable)
-                .SelectMany(layer => layer.Shapes.Cast<corel.Shape>())
-                .Where(shape => shape.RightX > left && shape.LeftX < right && shape.TopY > bottom && shape.BottomY < top);
         }
 
         /// <summary>Which of these spot colours one of the shapes has, in a group or a frame too.</summary>

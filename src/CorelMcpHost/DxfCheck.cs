@@ -24,8 +24,9 @@ namespace CorelMcp.Host
         public int? Pieces;
         public int? Holes;
 
-        /// <summary>What the drawing it was made of measures, mm.</summary>
+        /// <summary>What the drawing it was made of measures, mm; what that doesn't show on the screen and yet is in it, said.</summary>
         public (double width, double height)? Drawn;
+        public string Unseen;
 
         /// <summary>A file with more sides than this, its curves flattened, isn't looked at side by side.</summary>
         public long MostSides = 6000000;
@@ -136,6 +137,8 @@ namespace CorelMcp.Host
                 _problems.Add((hidden == 1 ? "1 line or text" : hidden + " lines and texts") + " not shown (on a layer that " +
                               "is off or frozen, or beside the drawing): not measured, and a table's program may cut them; " +
                               "keep them out of the file");
+
+            if (_plan.Unseen != null) _notes.Add(_plan.Unseen);
 
             // All it shows against all that was drawn, whatever of it is cut.
             if (_plan.Drawn != null && file.Lines.Count > 0)

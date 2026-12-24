@@ -109,18 +109,24 @@ namespace CorelMcpHost.Tests
         {
             Draw(0, 0, 120, 60);
             _fake.Shape(corel.cdrShapeType.cdrGuidelineShape, -500, 0, 1000, 1);
-            var large = new[] { _fake.Rectangle(0, 0, 900, 900) };
+            var large = _fake.Rectangle(0, 0, 900, 900);
             _fake.Shapes.RemoveAt(2);
-            var hidden = _fake.Make<corel.Shapes>("hidden shapes", ("GetEnumerator", _ => large.GetEnumerator()));
-            _fake.Layers = new[]
-            {
-                _fake.Layers[0],
-                _fake.Make<corel.Layer>("notes", ("get_Visible", _ => true), ("get_Printable", _ => false), ("get_Shapes", _ => hidden)),
-                _fake.Make<corel.Layer>("hidden", ("get_Visible", _ => false), ("get_Printable", _ => true), ("get_Shapes", _ => hidden))
-            };
+            var drawn = _fake.Layers[0];
+            _fake.Layers = new[] { drawn, _fake.Layer("notes", true, false, large) };
             Answer("ExportEx", _ => new DxfFilter(_path, content: Plate(120, 60, 4)));
             Assert.True(Export()["check"]["clean"].Value<bool>());
             Assert.Null(Export()["check"]["notes"]);
+
+            // What only the screen hides goes to the laser too.
+            _fake.Layers = new[] { drawn, _fake.Layer("old", false, true, large) };
+            Answer("ExportEx", _ => new DxfFilter(_path, content: Plate(900, 900, 4)));
+            const string Hidden = "hidden on the screen, but it goes out: what is on layer old ('printable' false in set_layer keeps it in)";
+            Assert.Equal(new[] { Hidden }, ((JsonArray)Export()["check"]["notes"]).Select(one => one.AsString()));
+            Assert.Equal(new[] { Hidden }, ((JsonArray)Export(("range", "all"))["check"]["notes"]).Select(one => one.AsString()));
+            _fake.Selected.Add(large);
+            Assert.Null(Export(("range", "selection"))["check"]["notes"]); // what was chosen is what goes out
+            _fake.Layers = new[] { drawn };
+            Answer("ExportEx", _ => new DxfFilter(_path, content: Plate(120, 60, 4)));
 
             // Of every page, how large each came out can't be told apart.
             _fake.Shapes.Clear();
@@ -222,7 +228,8 @@ namespace CorelMcpHost.Tests
             _answers = _answers.Concat(new[] { (member, answer) }).ToArray();
             _fake.Open.Clear();
             _fake.Open.Add(_fake.Document("written", "", "Untitled-1",
-                _answers.Concat(new (string, Func<object[], object>)[] { ("get_ActivePage", _ => _fake.Doc.ActivePage) }).ToArray()));
+                _answers.Concat(new (string, Func<object[], object>)[] { ("get_ActivePage", _ => _fake.Doc.ActivePage), ("get_Pages", _ => _fake.Doc.Pages),
+                    ("get_SelectionRange", _ => _fake.Range(_fake.Selected)) }).ToArray()));
         }
 
         private (string, Func<object[], object>)[] _answers = new (string, Func<object[], object>)[0];
