@@ -26,19 +26,22 @@ namespace CorelMcp.Host
 
         /// <summary>What the drawing it was made of measures, mm.</summary>
         public (double width, double height)? Drawn;
+
+        /// <summary>A file with more sides than this, its curves flattened, isn't looked at side by side.</summary>
+        public long MostSides = 6000000;
     }
 
     /// <summary>
     /// Reads a DXF back as a cutting table does and tells what would make it stop, cut twice or cut wrong: a contour that
     /// doesn't close, lines on lines, contours that cross, text, a unit that isn't the one asked for, middles that fall
-    /// out, places thinner than the plate, and what isn't as planned. metalwork's check_dxf.py tells the same of any file;
-    /// here it goes with the export, for whoever has no Python to run.
+    /// out, places thinner than the plate, what the file has and doesn't show, and what isn't as planned. metalwork's
+    /// check_dxf.py tells the same of any file; here it goes with the export, for whoever has no Python to run.
     /// </summary>
     internal sealed class DxfCheck
     {
         /// <summary>How far a flattened curve may leave the true one, and how near two lines are one place, mm.</summary>
         private const double Flat = 0.01;
-        private const double Same = 0.02;
+        private const double Same = Straits.Same;
 
         /// <summary>Ends this near each other, mm, count as joined.</summary>
         private const double Gap = 0.05;
@@ -54,7 +57,6 @@ namespace CorelMcp.Host
 
         /// <summary>More than this is not looked at line by line: nobody waits minutes for an export.</summary>
         private const long MostBytes = 60L << 20;
-        private const int MostSides = 600000;
 
         /// <summary>The units a DXF names, by $INSUNITS, and what each is in mm.</summary>
         private static readonly Dictionary<int, (string name, double mm)> Units = new Dictionary<int, (string, double)>
@@ -94,27 +96,48 @@ namespace CorelMcp.Host
             var file = new DxfFile(path, Flat / mm);
             var said = new JsonObject { ["clean"] = false };
 
-            var wanted = _plan.Cut == null ? null : new HashSet<string>(_plan.Cut, StringComparer.OrdinalIgnoreCase);
-            var aside = 0;
-            var lines = new List<List<Spot>>();
             var layers = new JsonObject();
             foreach (var layer in file.Lines.GroupBy(line => line.layer)) layers[layer.Key] = layer.Count();
-            foreach (var (layer, points) in file.Lines)
-                if (wanted != null && !wanted.Contains(layer)) aside++;
-                else lines.Add(mm == 1 ? points : points.Select(spot => new Spot(spot.X * mm, spot.Y * mm)).ToList());
+            var aside = 0;
+            var lines = file.Lines.Select(line => line.points).ToList();
+            var unread = file.Unread.OrderBy(one => one.Key.what, StringComparer.Ordinal).ToList();
+            var hidden = file.Hidden.Sum(one => one.Value);
+            if (_plan.Cut != null)
+            {
+                var there = layers.Keys.Concat(unread.Select(one => one.Key.layer)).Concat(file.Hidden.Keys).Distinct().ToList();
+                var known = new HashSet<string>(there.Concat(file.Named), StringComparer.OrdinalIgnoreCase);
+                var missing = _plan.Cut.Where(name => !known.Contains(name)).ToList();
+                if (missing.Count > 0)
+                    _problems.Add("no layer " + string.Join(", ", missing) + " in it: what it has lies on " +
+                                  (there.Count == 0 ? "none" : string.Join(", ", there)));
+                var wanted = new HashSet<string>(_plan.Cut, StringComparer.OrdinalIgnoreCase);
+                lines = file.Lines.Where(line => wanted.Contains(line.layer)).Select(line => line.points).ToList();
+                aside = file.Lines.Count - lines.Count + unread.Where(one => !wanted.Contains(one.Key.layer)).Sum(one => one.Value);
+                unread.RemoveAll(one => !wanted.Contains(one.Key.layer));
+                var shown = file.Hidden.Where(one => wanted.Contains(one.Key)).Sum(one => one.Value);
+                aside += hidden - shown;
+                hidden = shown;
+            }
 
             if (file.Unit == 0) Unsaid(file.Version);
             else if (file.Unit != asked.Key)
                 _problems.Add("the file says its unit is " +
                               (Units.TryGetValue(file.Unit, out var other) ? other.name : "no. " + file.Unit) + ", not " +
                               _plan.Unit);
-            foreach (var one in file.Unread.OrderBy(one => one.Key.what, StringComparer.Ordinal))
-                if (wanted != null && !wanted.Contains(one.Key.layer)) aside += one.Value;
-                else
-                    _problems.Add(Counted(one.Value, one.Key.what) + " on layer " + one.Key.layer + ": nothing to cut; " +
-                                  "make it curves, or keep it out of the file");
+            foreach (var one in unread)
+                _problems.Add(Counted(one.Value, one.Key.what) + " on layer " + one.Key.layer + ": nothing to cut; " +
+                              "make it curves, or keep it out of the file");
+            if (hidden > 0)
+                _problems.Add((hidden == 1 ? "1 line or text" : hidden + " lines and texts") + " not shown (on a layer that " +
+                              "is off or frozen, or beside the drawing): not measured, and a table's program may cut them; " +
+                              "keep them out of the file");
 
-            var whole = lines.Where(points => Length(points) > 1e-3).ToList();
+            // All it shows against all that was drawn, whatever of it is cut.
+            if (_plan.Drawn != null && file.Lines.Count > 0)
+                Compare(Scaled(Box.Of(file.Lines.SelectMany(line => line.points)), mm), _plan.Drawn.Value);
+            if (mm != 1)
+                lines = lines.Select(points => points.Select(spot => new Spot(spot.X * mm, spot.Y * mm)).ToList()).ToList();
+            var whole = lines.Where(points => Contours.Length(points) > 1e-3).ToList();
             if (whole.Count < lines.Count) _problems.Add(Counted(lines.Count - whole.Count, "line") + " without a length");
             if (whole.Count == 0) _problems.Add("there is nothing to cut in it");
             else Measure(whole, said);
@@ -142,23 +165,24 @@ namespace CorelMcp.Host
 
         private void Measure(List<List<Spot>> lines, JsonObject said)
         {
-            var meets = new List<(Spot place, int ends)>();
+            var meets = new List<Spot>();
             var opened = new List<List<Spot>>();
             var closed = Chained(lines, opened, meets);
             foreach (var points in opened.Take(Shown))
             {
                 Spot from = points[0], to = points[points.Count - 1];
                 _problems.Add("open contour: from " + At(from, 2) + " to " + At(to, 2) + ", " + Number(from.To(to), 2) +
-                              " mm apart, " + Number(Length(points), 1) + " mm long");
+                              " mm apart, " + Number(Contours.Length(points), 1) + " mm long");
             }
             if (opened.Count > Shown) _problems.Add(opened.Count - Shown + " more open contours");
             if (meets.Count > 0)
-                _problems.Add("more than two lines meet at " + At(meets.Select(one => one.place).ToList()) +
-                              ": which way the cut goes on is a guess");
+                _problems.Add("more than two lines meet at " + At(meets) + ": which way the cut goes on is a guess");
 
             var all = closed.Concat(opened).ToList();
-            if (all.Sum(points => points.Count) > MostSides)
-                _notes.Add("too many lines to look for doubled and crossing ones, and for thin places");
+            var sides = all.Sum(points => (long)points.Count);
+            if (sides > _plan.MostSides)
+                _problems.Add("too many lines (" + sides + " once its curves are flattened) to look for doubled and crossing " +
+                              "ones and for thin places: put less into one file");
             else
             {
                 List<Spot> on = new List<Spot>(), cross = new List<Spot>();
@@ -168,13 +192,13 @@ namespace CorelMcp.Host
                 if (cross.Count > 0) _problems.Add("contours cross or touch at " + At(cross));
             }
 
-            var levels = Depths(closed);
+            int[] holders;
+            var levels = Contours.Nested(closed, out holders);
             var pieces = closed.Where((_, i) => levels[i] % 2 == 0).ToList();
             var holes = closed.Where((_, i) => levels[i] % 2 != 0).ToList();
             var loose = closed.Where((_, i) => levels[i] > 0 && levels[i] % 2 == 0).ToList();
 
             var box = Box.Of(all.SelectMany(points => points));
-            if (_plan.Drawn != null) Compare(box, _plan.Drawn.Value);
             if (_plan.Size != null)
             {
                 var (a, b) = _plan.Size.Value;
@@ -188,40 +212,47 @@ namespace CorelMcp.Host
             if (loose.Count > 0)
             {
                 var told = Counted(loose.Count, "piece") + " inside a hole, loose once it is cut: at " +
-                           At(loose.Select(Middle).ToList());
+                           At(loose.Select(points => Box.Of(points).Middle).ToList());
                 if (_plan.Pieces == pieces.Count) _notes.Add(told);
                 else _problems.Add(told + "; a letter's middle needs bridges, a part nested there is counted by 'pieces'");
             }
 
-            var slim = holes.Select(points => (size: Narrow(points), points)).OrderBy(one => one.size).ToList();
-            var thickness = _plan.Thickness;
-            if (thickness > 0)
+            double? narrowest = null;
+            if (sides <= _plan.MostSides)
             {
-                var small = slim.Where(one => one.size < thickness - 0.05).ToList(); // flattened, a circle is a hair smaller
-                if (small.Count > 0)
-                    _thin.Add(Counted(small.Count, "hole") + " narrower than the " + Number(thickness, 2) + " mm plate, from " +
-                              Number(small[0].size, 1) + " mm: at " + At(small.Select(one => Middle(one.points)).ToList()));
-                var near = closed.Sum(points => points.Count) > MostSides
-                    ? new List<(double size, Spot place)>() : Webs(closed, thickness);
-                if (near.Count > 0)
-                    _thin.Add(Counted(near.Count, "web") + " thinner than the " + Number(thickness, 2) + " mm plate, from " +
-                              Number(near[0].size, 1) + " mm: at " + At(near.Select(one => one.place).ToList()));
+                var thin = new ThinPlaces(closed, levels, holders, _plan.Thickness);
+                var plate = "the " + Number(_plan.Thickness, 2) + " mm plate";
+                Thin(Counted(thin.Holes.Count, "hole") + " narrower than " + plate, thin.Holes);
+                Thin("steel thinner than " + plate + " in " + Counted(thin.Steel.Count, "place"), thin.Steel);
+                Thin(Counted(thin.Gaps.Count, "gap") + " narrower than " + plate, thin.Gaps);
+                narrowest = thin.NarrowestHole;
             }
 
             said["widthMm"] = Math.Round(box.Width, 2);
             said["heightMm"] = Math.Round(box.Height, 2);
             said["pieces"] = pieces.Count;
             said["holes"] = holes.Count;
-            said["cutMetres"] = Math.Round(all.Sum(Length) / 1000, 2);
-            if (slim.Count > 0) said["narrowestHoleMm"] = Math.Round(slim[0].size, 1);
+            said["cutMetres"] = Math.Round(all.Sum(Contours.Length) / 1000, 2);
+            if (narrowest != null) said["narrowestHoleMm"] = Math.Round(narrowest.Value, 1);
             if (pieces.Count > 1)
             {
-                var sizes = pieces.Select(Box.Of)
+                var sizes = pieces.Select(points => Box.Of(points))
                     .GroupBy(one => Number(one.Width, 1) + " x " + Number(one.Height, 1))
                     .OrderByDescending(one => one.Count()).ToList();
                 var told = sizes.Take(12).Select(one => (JsonValue)(one.Key + (one.Count() > 1 ? " (" + one.Count() + ")" : "")));
                 said["pieceSizesMm"] = new JsonArray(told.ToArray());
             }
+        }
+
+        private void Thin(string what, List<(double size, Spot place)> found)
+        {
+            if (found.Count > 0)
+                _thin.Add(what + ", from " + Number(found[0].size, 1) + " mm: at " + At(found.Select(one => one.place).ToList()));
+        }
+
+        private static Box Scaled(Box box, double by)
+        {
+            return new Box { X0 = box.X0 * by, Y0 = box.Y0 * by, X1 = box.X1 * by, Y1 = box.Y1 * by };
         }
 
         /// <summary>
@@ -243,8 +274,7 @@ namespace CorelMcp.Host
         // ------------------------------------------------------------ contours
 
         /// <summary>The lines joined end to end: closed contours; open ones; places where more than two ends meet.</summary>
-        private static List<List<Spot>> Chained(List<List<Spot>> lines, List<List<Spot>> opened,
-            List<(Spot place, int ends)> meets)
+        private static List<List<Spot>> Chained(List<List<Spot>> lines, List<List<Spot>> opened, List<Spot> meets)
         {
             bool Ring(List<Spot> points) => points.Count > 3 && points[0].To(points[points.Count - 1]) <= Math.Min(Gap, Same);
             var closed = lines.Where(Ring).ToList();
@@ -255,11 +285,13 @@ namespace CorelMcp.Host
             var grid = new Grid(Math.Max(Gap, Same) * 4);
             for (var end = 0; end < ends; end++) grid.Add(end, End(end), End(end));
             var pairs = new List<(double apart, int one, int other)>();
+            var others = new List<int>();
             for (var end = 0; end < ends; end++)
             {
                 var here = End(end);
-                var others = grid.Near(here, here, Gap).Where(o => o != end && End(o).To(here) <= Gap).ToList();
-                if (others.Count > 1 && others.All(o => end < o)) meets.Add((here, others.Count + 1));
+                grid.Near(here, here, Gap, others);
+                others.RemoveAll(o => o == end || End(o).To(here) > Gap);
+                if (others.Count > 1 && others.All(o => end < o)) meets.Add(here);
                 pairs.AddRange(others.Where(o => end < o).Select(o => (End(o).To(here), end, o)));
             }
             var joined = new Dictionary<int, int>();
@@ -295,82 +327,54 @@ namespace CorelMcp.Host
             return closed;
         }
 
-        /// <summary>How many of the others each closed contour lies in.</summary>
-        private static int[] Depths(List<List<Spot>> contours)
-        {
-            var boxes = contours.Select(Box.Of).ToList();
-            var areas = contours.Select(points => Math.Abs(Area(points))).ToList();
-            var depths = new int[contours.Count];
-            for (var i = 0; i < contours.Count; i++)
-            {
-                // A middle of a side, not a corner: contours that touch do so at corners more often.
-                var points = contours[i];
-                var longest = Enumerable.Range(0, points.Count - 1).OrderByDescending(n => points[n].To(points[n + 1])).First();
-                var spot = new Spot((points[longest].X + points[longest + 1].X) / 2, (points[longest].Y + points[longest + 1].Y) / 2);
-                for (var j = 0; j < contours.Count; j++)
-                    if (j != i && boxes[j].Has(spot) && areas[j] > areas[i] && Inside(spot, contours[j])) depths[i]++;
-            }
-            return depths;
-        }
-
-        private static bool Inside(Spot spot, List<Spot> points)
-        {
-            var within = false;
-            for (var i = 0; i + 1 < points.Count; i++)
-            {
-                Spot a = points[i], b = points[i + 1];
-                if (a.Y > spot.Y != b.Y > spot.Y && spot.X < (b.X - a.X) * (spot.Y - a.Y) / (b.Y - a.Y) + a.X) within = !within;
-            }
-            return within;
-        }
-
         // ------------------------------------------------------------ what is wrong
 
         /// <summary>Where lines lie on each other (how many mm, near where) and where contours cross or touch.</summary>
         private static double Conflicts(List<List<Spot>> contours, List<Spot> on, List<Spot> cross)
         {
-            var sides = new List<(int of, Spot a, Spot b, double along)>();
-            var totals = new List<double>();
+            var sides = new List<(int of, int at, double along)>();
+            var totals = new double[contours.Count];
             for (var n = 0; n < contours.Count; n++)
-            {
-                var gone = 0.0;
                 for (var i = 0; i + 1 < contours[n].Count; i++)
                 {
                     var size = contours[n][i].To(contours[n][i + 1]);
-                    if (size > 1e-6) sides.Add((n, contours[n][i], contours[n][i + 1], gone));
-                    gone += size;
+                    if (size > 1e-6) sides.Add((n, i, totals[n]));
+                    totals[n] += size;
                 }
-                totals.Add(gone);
-            }
             if (sides.Count == 0) return 0;
-            var ring = contours.Select(points => points[0].To(points[points.Count - 1]) <= Same).ToList();
-            var typical = sides.Select(side => side.a.To(side.b)).OrderBy(size => size).ElementAt(sides.Count / 2);
-            var grid = new Grid(Math.Max(1, typical * 2));
+            var sizes = sides.Select(side => contours[side.of][side.at].To(contours[side.of][side.at + 1])).ToArray();
+            Array.Sort(sizes);
+            var grid = new Grid(Math.Max(1, sizes[sizes.Length / 2] * 2), totals.Sum());
+            var near = new List<int>();
             var doubled = 0.0;
             for (var i = 0; i < sides.Count; i++)
             {
-                var one = sides[i];
-                foreach (var j in grid.Near(one.a, one.b, Same))
+                var (of, at, along) = sides[i];
+                Spot a = contours[of][at], b = contours[of][at + 1];
+                grid.Near(a, b, Same, near);
+                foreach (var j in near)
                 {
                     var other = sides[j];
+                    Spot c = contours[other.of][other.at];
                     double shared;
-                    Spot at;
-                    if (!Meet(one.a, one.b, other.a, other.b, out shared, out at)) continue;
+                    Spot place;
+                    if (!Meet(a, b, c, contours[other.of][other.at + 1], out shared, out place)) continue;
                     if (shared > 0)
                     {
                         doubled += shared;
-                        on.Add(new Spot((one.a.X + one.b.X) / 2, (one.a.Y + one.b.Y) / 2));
+                        on.Add(new Spot((a.X + b.X) / 2, (a.Y + b.Y) / 2));
                         continue;
                     }
-                    if (one.of == other.of)
+                    if (of == other.of)
                     {
                         // Neighbours along one contour meet at their corner: that is the contour going on.
-                        var apart = Math.Abs(one.along + one.a.To(at) - (other.along + other.a.To(at)));
-                        if (Math.Min(apart, ring[one.of] ? totals[one.of] - apart : apart) <= Same) continue;
+                        var apart = Math.Abs(along + a.To(place) - (other.along + c.To(place)));
+                        var ring = contours[of][0].To(contours[of][contours[of].Count - 1]) <= Same;
+                        if (Math.Min(apart, ring ? totals[of] - apart : apart) <= Same) continue;
                     }
-                    cross.Add(at);
+                    cross.Add(place);
                 }
-                grid.Add(i, one.a, one.b);
+                grid.Add(i, a, b);
             }
             Spread(on);
             Spread(cross);
@@ -391,7 +395,7 @@ namespace CorelMcp.Host
                 double low = Math.Max(0, Math.Min(t0, t1)), high = Math.Min(lu, Math.Max(t0, t1));
                 if (high - low <= Same) return false;
                 var middle = (low + high) / 2 / lu;
-                if (Off(new Spot(a.X + ux * middle, a.Y + uy * middle), c, d) > Same) return false;
+                if (Contours.Off(new Spot(a.X + ux * middle, a.Y + uy * middle), c, d) > Same) return false;
                 shared = high - low;
                 return true;
             }
@@ -409,161 +413,16 @@ namespace CorelMcp.Host
             const double apart = 0.5;
             var grid = new Grid(apart);
             var kept = new List<Spot>();
+            var near = new List<int>();
             foreach (var spot in places)
             {
-                if (grid.Near(spot, spot, apart).Any(i => kept[i].To(spot) < apart)) continue;
+                grid.Near(spot, spot, apart, near);
+                if (near.Any(i => kept[i].To(spot) < apart)) continue;
                 grid.Add(kept.Count, spot, spot);
                 kept.Add(spot);
             }
             places.Clear();
             places.AddRange(kept);
-        }
-
-        /// <summary>About how wide a hole is at its narrowest: a circle's diameter, a slot's width.</summary>
-        private static double Narrow(List<Spot> points)
-        {
-            var box = Box.Of(points);
-            return Math.Min(Math.Min(box.Width, box.Height), 4 * Math.Abs(Area(points)) / Length(points));
-        }
-
-        /// <summary>Where two contours run nearer to each other than that, the nearest first, one place for each pair.</summary>
-        private static List<(double size, Spot place)> Webs(List<List<Spot>> contours, double thinnest)
-        {
-            var grid = new Grid(Math.Max(thinnest, 1) * 2);
-            var sides = new List<(int of, Spot a, Spot b)>();
-            var found = new Dictionary<(int, int), (double size, Spot place)>();
-            for (var n = 0; n < contours.Count; n++)
-            {
-                var from = sides.Count;
-                for (var i = 0; i + 1 < contours[n].Count; i++)
-                {
-                    Spot a = contours[n][i], b = contours[n][i + 1];
-                    foreach (var j in grid.Near(a, b, thinnest))
-                    {
-                        var other = sides[j];
-                        var near = new[]
-                        {
-                            (size: Off(a, other.a, other.b), place: a), (size: Off(b, other.a, other.b), place: b),
-                            (size: Off(other.a, a, b), place: other.a), (size: Off(other.b, a, b), place: other.b)
-                        }.OrderBy(one => one.size).First();
-                        (double size, Spot place) before;
-                        if (near.size <= Same || near.size >= thinnest - 0.05 ||
-                            found.TryGetValue((other.of, n), out before) && before.size <= near.size) continue;
-                        found[(other.of, n)] = near;
-                    }
-                    sides.Add((n, a, b));
-                }
-                for (var i = from; i < sides.Count; i++) grid.Add(i, sides[i].a, sides[i].b);
-            }
-            return found.Values.OrderBy(one => one.size).ToList();
-        }
-
-        // ------------------------------------------------------------ measures
-
-        /// <summary>How far a spot is from the side ab.</summary>
-        internal static double Off(Spot spot, Spot a, Spot b)
-        {
-            double dx = b.X - a.X, dy = b.Y - a.Y;
-            var length = dx * dx + dy * dy;
-            var t = length == 0 ? 0 : Math.Max(0, Math.Min(1, ((spot.X - a.X) * dx + (spot.Y - a.Y) * dy) / length));
-            return spot.To(new Spot(a.X + t * dx, a.Y + t * dy));
-        }
-
-        private static double Length(List<Spot> points)
-        {
-            var length = 0.0;
-            for (var i = 0; i + 1 < points.Count; i++) length += points[i].To(points[i + 1]);
-            return length;
-        }
-
-        private static double Area(List<Spot> points)
-        {
-            var area = 0.0;
-            for (var i = 0; i + 1 < points.Count; i++) area += points[i].X * points[i + 1].Y - points[i + 1].X * points[i].Y;
-            return area / 2;
-        }
-
-        private static Spot Middle(List<Spot> points)
-        {
-            var box = Box.Of(points);
-            return new Spot((box.X0 + box.X1) / 2, (box.Y0 + box.Y1) / 2);
-        }
-
-        private struct Box
-        {
-            public double X0, Y0, X1, Y1;
-
-            public double Width => X1 - X0;
-            public double Height => Y1 - Y0;
-
-            public static Box Of(IEnumerable<Spot> points)
-            {
-                var box = new Box { X0 = double.MaxValue, Y0 = double.MaxValue, X1 = double.MinValue, Y1 = double.MinValue };
-                foreach (var spot in points)
-                {
-                    box.X0 = Math.Min(box.X0, spot.X);
-                    box.Y0 = Math.Min(box.Y0, spot.Y);
-                    box.X1 = Math.Max(box.X1, spot.X);
-                    box.Y1 = Math.Max(box.Y1, spot.Y);
-                }
-                return box;
-            }
-
-            public bool Has(Spot spot)
-            {
-                return X0 <= spot.X && spot.X <= X1 && Y0 <= spot.Y && spot.Y <= Y1;
-            }
-        }
-
-        /// <summary>Sides by the squares of a grid they run through, to find neighbours without looking at everything.</summary>
-        private sealed class Grid
-        {
-            private readonly double _size;
-            private readonly Dictionary<(long, long), List<int>> _cells = new Dictionary<(long, long), List<int>>();
-
-            public Grid(double size)
-            {
-                _size = size;
-            }
-
-            /// <summary>The squares within that distance of a side: column by column, those of its part in the column.</summary>
-            private IEnumerable<(long, long)> Squares(Spot a, Spot b, double within)
-            {
-                if (a.X > b.X) (a, b) = (b, a);
-                var slope = b.X - a.X > 1e-9 ? (b.Y - a.Y) / (b.X - a.X) : 0;
-                for (var i = (long)Math.Floor((a.X - within) / _size); i <= (long)Math.Floor((b.X + within) / _size); i++)
-                {
-                    double y0 = a.Y, y1 = b.Y;
-                    if (slope != 0)
-                    {
-                        y0 = a.Y + (Math.Max(a.X, Math.Min(b.X, i * _size - within)) - a.X) * slope;
-                        y1 = a.Y + (Math.Max(a.X, Math.Min(b.X, (i + 1) * _size + within)) - a.X) * slope;
-                    }
-                    var last = (long)Math.Floor((Math.Max(y0, y1) + within) / _size);
-                    for (var j = (long)Math.Floor((Math.Min(y0, y1) - within) / _size); j <= last; j++) yield return (i, j);
-                }
-            }
-
-            public void Add(int thing, Spot a, Spot b)
-            {
-                foreach (var square in Squares(a, b, 0))
-                {
-                    List<int> there;
-                    if (!_cells.TryGetValue(square, out there)) _cells[square] = there = new List<int>();
-                    there.Add(thing);
-                }
-            }
-
-            public HashSet<int> Near(Spot a, Spot b, double within)
-            {
-                var found = new HashSet<int>();
-                foreach (var square in Squares(a, b, within))
-                {
-                    List<int> there;
-                    if (_cells.TryGetValue(square, out there)) found.UnionWith(there);
-                }
-                return found;
-            }
         }
 
         // ------------------------------------------------------------ in words

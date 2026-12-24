@@ -15,13 +15,14 @@ It adds what the add-on can't do from inside:
   Armenian or Cyrillic letters and sets others in their place; `create_text` and `create_paragraph_text` tell of it here.
 - **`undo`**: the last step, or several, taken back. One `run_code` or one `batch` is one step.
 - **`export_dxf` for a cutting table**: in millimetres (or `unit`), for AutoCAD 2000 (or `version`), text as curves (or
-  not). When CorelDRAW does not take these options the file is written all the same, and the answer says so. Every file
-  is read back as a table does (`check` in the answer): its true size against what is drawn, pieces, holes, metres of cut,
-  and what stops a table or spoils the work: open contours, lines on lines, crossings, text, a middle that falls out, holes
-  and webs thinner than the plate. It is held to what was planned, where the call says it: `size`, `pieces`, `holes`,
-  `thickness`. A file whose version could name its unit and doesn't is no clean one until `size` or the drawing itself
-  proves its scale; R12 and R14 can't name one, and that is only noted. **`check_dxf`** does it to any DXF, with no
-  CorelDRAW.
+  not); `export` with the format `dxf` is the same. When CorelDRAW does not take these options the file is written all the
+  same, and the answer says so. Every file is read back as a table does (`check` in the answer): its true size against
+  what is drawn, pieces, holes, metres of cut, and what stops a table or spoils the work: open contours, lines on lines,
+  crossings, text, a middle that falls out, what the file has and doesn't show; and with the plate's `thickness` every
+  hole, strip of steel and gap that is narrower, however it lies or bends. It is held to what was planned, where the call
+  says it: `size`, `pieces`, `holes`, and `cutLayers`, whose names must be there. A file whose version could name its unit
+  and doesn't is no clean one until `size` or the drawing itself proves its scale; R12 and R14 can't name one, and that is
+  only noted. **`check_dxf`** does it to any DXF, with no CorelDRAW.
 - **A CorelDRAW of its own** (`--background`): on a Windows desktop no screen shows. It never takes the focus, and it is
   never the one a person or another session works in: should Windows hand that one over, the call refuses it.
 - **Dialogs never hold a call for good.** In a CorelDRAW nobody sees they are closed as Cancel would and the answer says

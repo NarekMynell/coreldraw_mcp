@@ -16,6 +16,7 @@ namespace CorelMcpHost.Tests
         private readonly FakeCorel _fake = new FakeCorel();
         private readonly string _path = Path.Combine(Path.GetTempPath(), "CorelMcpTests-" + Guid.NewGuid().ToString("N") + ".dxf");
         private readonly ToolDescriptor _tool;
+        private readonly ToolDescriptor _any;
 
         public DxfExportTests(CorelThread thread)
         {
@@ -23,7 +24,7 @@ namespace CorelMcpHost.Tests
             HostContext.Settings = new HostSettings();
             var registry = ToolCatalog.Build();
             DxfExport.Follow(registry);
-            Assert.True(registry.TryGet("export_dxf", out _tool));
+            Assert.True(registry.TryGet("export_dxf", out _tool) && registry.TryGet("export", out _any));
         }
 
         public void Dispose()
@@ -52,6 +53,21 @@ namespace CorelMcpHost.Tests
             Export(("unit", "in"), ("version", "2018"), ("textAsCurves", false), ("range", "all"));
             Assert.Equal("Units 0, Version 23, TextAsCurves False, FillUnmapped False, Finish", string.Join(", ", filter.Told));
             Assert.Contains(_fake.Calls, call => call.Contains("cdrDXF, cdrAllPages"));
+        }
+
+        [Fact]
+        public void The_export_of_any_format_writes_a_dxf_the_same_way_and_the_others_its_own()
+        {
+            var filter = new DxfFilter(_path, content: Plate(120, 60, 4));
+            Answer("ExportEx", _ => filter);
+            var said = _any.Handler(new JsonObject { ["path"] = _path, ["format"] = " .DXF" });
+            Assert.Contains("Units 3, Version 1, TextAsCurves True", string.Join(", ", filter.Told));
+            Assert.True(said["check"]["clean"].Value<bool>());
+            Assert.Contains("export_dxf", _any.Description);
+
+            Answer("Export", _ => { File.WriteAllText(_path, "<svg></svg>"); return null; });
+            Assert.Null(_any.Handler(new JsonObject { ["path"] = _path, ["format"] = "svg" })["check"]);
+            Assert.Equal("<svg></svg>", File.ReadAllText(_path));
         }
 
         [Fact]

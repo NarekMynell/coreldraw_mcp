@@ -37,9 +37,9 @@ namespace CorelMcp.Host
             ("size", Schema.Str("What all of it was planned to measure, mm, e.g. \"600x200\", either way round.")),
             ("pieces", Schema.Integer("How many pieces the table was planned to cut out.")),
             ("holes", Schema.Integer("How many holes were planned in them.")),
-            ("thickness", Schema.Number("The plate, mm: then holes and webs narrower than it are told too.")),
+            ("thickness", Schema.Number("The plate, mm: then holes, steel and gaps narrower than it are told too.")),
             ("cutLayers", Schema.Str("The layers that are cut, e.g. \"Cut, Holes\"; what lies on others is only counted. " +
-                                     "Default: all of them."))
+                                     "Default: all of them. One the file hasn't is told."))
         };
 
         /// <summary>Take the place of the engine's export_dxf, and offer the check of any DXF beside it.</summary>
@@ -49,7 +49,8 @@ namespace CorelMcp.Host
                 "check_dxf",
                 "Read a DXF back as a cutting table does: its true size, pieces, holes and metres of cut, and what makes a " +
                 "table stop or cut wrong: open contours, lines on lines, crossings, text, a wrong unit, middles that fall " +
-                "out, and whatever isn't as planned. export_dxf does it to every file it writes. No CorelDRAW is needed.",
+                "out, what is hidden in it, and whatever isn't as planned. export_dxf does it to every file it writes. No " +
+                "CorelDRAW is needed.",
                 Schema.Required(("path", Schema.Str("The .dxf file.")))
                     .WithOptional(new[] { ("unit", Schema.Str("What one unit of it should be: " + Names(Units) +
                                                               ". Default mm.")) }.Concat(ForTheCheck).ToArray()),
@@ -81,6 +82,14 @@ namespace CorelMcp.Host
                     ("textAsCurves", Schema.Bool("Write text as its outlines. Default true.")))
                 .WithOptional(ForTheCheck);
             tool.Handler = Export;
+
+            // Whoever asks export for one gets it by the same way, checked too.
+            ToolDescriptor any;
+            if (!registry.TryGet("export", out any)) return;
+            var others = any.Handler;
+            any.Description += " A dxf is written and checked as export_dxf does it, which also takes its unit and plan.";
+            any.Handler = args =>
+                ToolArgs.String(args, "format", "").Trim().TrimStart('.').ToLowerInvariant() == "dxf" ? Export(args) : others(args);
         }
 
         /// <summary>What a call says the file must be.</summary>

@@ -178,7 +178,7 @@ namespace CorelMcpHost.Tests
             Assert.True(wider["clean"].Value<bool>());
             Assert.Equal("it measures 200 x 100 mm, what is drawn 150 x 100: look why", Only(wider, "notes"));
             Assert.Contains("not at true size", // a line has a length alone
-                Texts(Checked(Line(0, 0, 254, 0), drawn: (10, 0)), "problems").Last());
+                Texts(Checked(Line(0, 0, 254, 0), drawn: (10, 0)), "problems")[0]);
         }
 
         [Fact]
@@ -188,10 +188,113 @@ namespace CorelMcpHost.Tests
             var said = Checked(drawing, thickness: 8); // a hole as wide as the plate is thick will do
             Assert.False(said["clean"].Value<bool>());
             Assert.Null(said["problems"]);
-            Assert.StartsWith("2 webs thinner than the 8 mm plate, from 0.5 mm: at (99.5, 25)", Only(said, "tooThin"));
+            Assert.StartsWith("steel thinner than the 8 mm plate in 2 places, from 0.5 mm: at (99.5, 25)", Only(said, "tooThin"));
             said = Checked(drawing, thickness: 10);
             Assert.StartsWith("3 holes narrower than the 10 mm plate, from 8 mm: at ", Texts(said, "tooThin")[0]);
             Assert.True(Checked(Rectangle(0, 0, 100, 50) + Circle(20, 25, 5), thickness: 10)["clean"].Value<bool>());
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(30)]
+        [InlineData(45)]
+        [InlineData(200)]
+        public void A_slot_is_as_narrow_as_its_sides_are_apart_however_it_lies(double degrees)
+        {
+            foreach (var slot in new[]
+                     {
+                         new[] { (1.5, 0.0, 0.0), (58.5, 0, 1), (58.5, 3, 0), (1.5, 3, 1) },
+                         new[] { (0.0, 0.0, 0.0), (40, 0, 0), (40, 3, 0), (3, 3, 0), (3, 40, 0), (0, 40, 0) } // an L of two
+                     })
+            {
+                var drawing = Rectangle(-100, -100, 300, 300) + Outline(Turned(slot, degrees, 50, 50));
+                var said = Checked(drawing, thickness: 5);
+                Assert.StartsWith("1 hole narrower than the 5 mm plate, from 3 mm: at ", Only(said, "tooThin"));
+                Assert.Equal(3, Number(said["narrowestHoleMm"]));
+                Assert.True(Checked(drawing, thickness: 3)["clean"].Value<bool>());
+                Assert.Equal(3, Number(Checked(drawing)["narrowestHoleMm"]));
+            }
+        }
+
+        [Fact]
+        public void A_hole_that_is_a_triangle_is_as_wide_as_the_largest_circle_in_it()
+        {
+            var drawing = Rectangle(0, 0, 100, 100) + Outline(new[] { (40.0, 40.0, 0.0), (50, 40, 0), (45, 48.66, 0) });
+            Assert.StartsWith("1 hole narrower than the 7 mm plate, from 5.8 mm", Only(Checked(drawing, thickness: 7), "tooThin"));
+            Assert.True(Checked(drawing, thickness: 5)["clean"].Value<bool>());
+        }
+
+        public static IEnumerable<object[]> Slender()
+        {
+            const string steel = "steel thinner than the 10 mm plate in 1 place, from ";
+            yield return new object[] { "a strip", new double[] { 0, 0, 100, 0, 100, 3, 0, 3 }, steel + "3 mm" };
+            yield return new object[] { "a letter's strokes", new[] { 0, 0, 60, 0, 60, 3, 3, 3, 3, 48.5, 40, 48.5, 40, 51.5, 3, 51.5, 3, 97, 60, 97, 60, 100, 0, 100 }, steel + "3 mm" };
+            yield return new object[] { "a neck", new double[] { 0, 0, 48, 0, 50, 14, 52, 0, 100, 0, 100, 30, 52, 30, 50, 16, 48, 30, 0, 30 }, steel + "2 mm: at (50, 15)" };
+            yield return new object[] { "a cut that nearly parts it", new double[] { 0, 0, 100, 0, 100, 30, 60, 30, 50, 4, 40, 30, 0, 30 }, steel + "4 mm: at (50, 2)" };
+            yield return new object[] { "a tab", new double[] { 0, 0, 100, 0, 100, 50, 52, 50, 52, 55, 49, 55, 49, 50, 0, 50 }, steel + "3 mm" };
+            yield return new object[] { "a needle", new double[] { 0, 0, 60, 0, 60, 60, 35, 60, 30, 117, 25, 60, 0, 60 }, steel };
+            yield return new object[] { "a notch", new double[] { 0, 0, 49, 0, 49, 20, 51, 20, 51, 0, 100, 0, 100, 50, 0, 50 }, "1 gap narrower than the 10 mm plate, from 2 mm" };
+        }
+
+        [Theory]
+        [MemberData(nameof(Slender))]
+        public void Steel_and_gaps_of_one_contour_thinner_than_the_plate_are_told(string name, double[] places, string told)
+        {
+            var corners = Enumerable.Range(0, places.Length / 2).Select(i => (places[2 * i], places[2 * i + 1], 0.0)).ToList();
+            // Wherever it begins, and whichever way round it goes.
+            foreach (var way in corners.SelectMany((_, n) => new[] { 1, -1 }.Select(step =>
+                         corners.Select((__, i) => corners[(n + step * i + corners.Count) % corners.Count]).ToList())))
+            {
+                var said = Checked(Outline(way), thickness: 10);
+                Assert.StartsWith(told, Only(said, "tooThin"));
+                Assert.Null(said["problems"]);
+                // A plate it is wide enough for. A needle is thin at its end whatever the plate: the thinner, the less of it.
+                Assert.True(Checked(Outline(way), thickness: name == "a needle" ? 0.1 : 2)["clean"].Value<bool>());
+            }
+        }
+
+        [Fact]
+        public void Corners_points_and_rough_edges_are_as_they_are_drawn()
+        {
+            var star = Enumerable.Range(0, 10).Select(i => (i % 2 == 0 ? 80 : 30.6, Math.PI * i / 5))
+                .Select(one => (one.Item1 * Math.Cos(one.Item2), one.Item1 * Math.Sin(one.Item2), 0.0)).ToArray();
+            foreach (var corners in new[]
+                     {
+                         new[] { (0.0, 0.0, 0.0), (40, 0, 0), (40, 40, 0), (0, 40, 0) }, star,
+                         new[] { (0.0, 0.0, 0.0), (45, 0, 0), (50, 18.7, 0), (55, 0, 0), (100, 0, 0), (100, 50, 0), (0, 50, 0) }, // cut to a point
+                         new[] { (0.0, 0.0, 0.0), (60, 0, 0), (60, 60, 0), (35, 60, 0), (30, 88.4, 0), (25, 60, 0), (0, 60, 0) }, // 20 degrees
+                         new[] { (0.0, 0.0, 0.0), (60, 0, 0), (60, 60, 0), (32, 60, 0), (30, 80, 0), (28, 60, 0), (0, 60, 0) }, // 11, and short
+                         new[] { (18.75, 10.0, 0.0), (15, 6.25, 0), (16.25, 5, 0), (32.5, 12.5, 0), (8.75, 35, 0) }, // 20, and blunt
+                         new[] { (0.0, 0.0, 0.0), (100, 0, 0), (100, 50, 0), (51, 50, 0), (51, 50.3, 0), (50, 50.3, 0), (50, 50, 0), (0, 50, 0) }
+                     })
+                foreach (var degrees in new[] { 0, 45, 160 })
+                    Assert.True(Checked(Outline(Turned(corners, degrees)), thickness: 10)["clean"].Value<bool>());
+        }
+
+        [Fact]
+        public void No_width_is_measured_across_another_line()
+        {
+            var said = Checked(Outline(new[] { (17.0, 8.0, 0.0), (0, 22, 0), (4, 26, 0), (23, 1, 0), (7, 20, 0) }), thickness: 6);
+            Assert.StartsWith("steel thinner than the 6 mm plate in 1 place, from 1.1 mm: at (8.6, 18.9)", Only(said, "tooThin"));
+        }
+
+        [Fact]
+        public void What_lies_between_two_cuts_is_steel_or_a_gap()
+        {
+            // Between a plate's edge and its hole and between holes there is steel; between two pieces, and between a hole and
+            // a piece nested in it, a gap.
+            var said = Checked(Rectangle(0, 0, 100, 100) + Rectangle(104, 0, 50, 100) + Rectangle(7, 7, 60, 60) +
+                               Rectangle(11, 11, 40, 40) + Rectangle(7, 70, 60, 20), thickness: 8, pieces: 3);
+            Assert.Equal(new[] { "steel thinner than the 8 mm plate in 3 places, from 3 mm", "2 gaps narrower than the 8 mm plate, from 4 mm" },
+                Texts(said, "tooThin").Select(told => told.Split(':')[0]));
+            // A piece in a hole is near the hole's edge, and as near to nothing beyond it.
+            said = Checked(Rectangle(0, 0, 100, 100) + Rectangle(2, 2, 60, 60) + Rectangle(4, 4, 40, 40), thickness: 5, pieces: 2);
+            Assert.Equal(new[] { "steel thinner than the 5 mm plate in 1 place, from 2 mm", "1 gap narrower than the 5 mm plate, from 2 mm" },
+                Texts(said, "tooThin").Select(told => told.Split(':')[0]));
+            // A tongue that stands in a hole is steel too.
+            var comb = new[] { (20.0, 20.0, 0.0), (80, 20, 0), (80, 50, 0), (52, 50, 0), (52, 32, 0), (48, 32, 0), (48, 50, 0), (20, 50, 0) };
+            Assert.StartsWith("steel thinner than the 8 mm plate in 1 place, from 4 mm: at (50, ",
+                Only(Checked(Rectangle(0, 0, 100, 100) + Outline(comb), thickness: 8), "tooThin"));
         }
 
         [Fact]
@@ -296,6 +399,86 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void A_layer_that_is_not_there_is_told()
+        {
+            var drawing = Rectangle(0, 0, 50, 30, "Cut") + Circle(25, 15, 6, "Holes") + Entity("TEXT", "MARK", (1, "P12"));
+            Assert.Equal("no layer Hole in it: what it has lies on Cut, Holes, MARK",
+                Only(Checked(drawing, cut: new[] { "CUT", "Hole" }), "problems"));
+            Assert.True(Checked(drawing, cut: new[] { "CUT", "holes" })["clean"].Value<bool>());
+            // One the file knows and has nothing on is no slip.
+            Assert.True(Checked(drawing, cut: new[] { "CUT", "HOLES", "BEND" }, tables: Layer("Bend"))["clean"].Value<bool>());
+        }
+
+        [Fact]
+        public void What_is_not_shown_is_not_measured_and_told()
+        {
+            var plate = Rectangle(0, 0, 50, 30);
+            string tables = Layer("OFF", colour: -7) + Layer("Ice", flags: 5);
+            string Block(string inIt) => "0\nBLOCK\n8\n0\n2\nHOLE\n10\n0\n20\n0\n" + inIt + "0\nENDBLK\n";
+            var unseen = Line(0, 0, 500, 500, "off") + Circle(900, 900, 5, "ice") + Entity("TEXT", "0", (1, "A4"), (67, 1)) +
+                         Entity("CIRCLE", "0", (60, 1), (10, 700), (20, 0), (40, 9)) +
+                         Entity("INSERT", "ICE", (2, "HOLE"), (10, 25), (20, 15));
+            var said = Checked(plate + unseen, tables: tables, 
+                blocks: Block(Circle(0, 0, 4) + Line(300, 0, 400, 0, "ICE") + Circle(0, 0, 3, "CUT")));
+            Assert.Equal(new[] { 50.0, 30, 1, 0 }, Numbers(said, "widthMm", "heightMm", "pieces", "holes"));
+            Assert.StartsWith("7 lines and texts not shown (on a layer that is off", Only(said, "problems"));
+            // A block put on a layer that is only off shows what lies on layers of its own that aren't.
+            said = Checked(plate + Entity("INSERT", "OFF", (2, "HOLE"), (10, 25), (20, 15)), tables: tables,
+                blocks: Block(Circle(0, 0, 4, "CUT") + Circle(0, 0, 90)));
+            Assert.Equal(1, Number(said["holes"]));
+            Assert.StartsWith("1 line or text not shown", Only(said, "problems"));
+            // On a layer that isn't cut it is one of the marks.
+            said = Checked(plate + Line(0, 0, 500, 500, "off"), tables: tables, cut: new[] { "0" });
+            Assert.True(said["clean"].Value<bool>());
+            Assert.Equal(1, Number(said["notCut"]));
+        }
+
+        [Fact]
+        public void An_older_file_is_read_in_the_code_page_it_names_and_only_to_its_end()
+        {
+            string Old(string page) => "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$DWGCODEPAGE\n3\n" + page +
+                                       "\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n" + Rectangle(0, 0, 50, 30, "Рез") +
+                                       "0\nENDSEC\n0\nEOF\n\n\nsaved by a program that goes on\n";
+            File.WriteAllText(_path, Old("ansi_1251"), Encoding.GetEncoding(1251));
+            var said = DxfCheck.Of(_path, new DxfPlan { Cut = new[] { "рез" } });
+            Assert.True(said["clean"].Value<bool>());
+            Assert.Equal(1, Number(said["layers"]["Рез"]));
+            File.WriteAllText(_path, Old("ANSI_99999"), Encoding.GetEncoding(1251)); // there is none: as Windows has it
+            Assert.Equal(1, Number(DxfCheck.Of(_path, new DxfPlan())["layers"]["Ðåç"]));
+        }
+
+        [Fact]
+        public void All_that_is_drawn_is_compared_with_the_drawing_and_only_what_is_cut_with_the_plan()
+        {
+            var drawing = Rectangle(0, 0, 200, 100, "Cut") + Rectangle(-50, -50, 300, 300, "Frame");
+            var said = Checked(drawing, cut: new[] { "Cut" }, drawn: (300, 300), size: (200, 100));
+            Assert.True(said["clean"].Value<bool>());
+            Assert.Null(said["notes"]);
+            Assert.Equal(new[] { 200.0, 100 }, Numbers(said, "widthMm", "heightMm"));
+            said = Checked(drawing, cut: new[] { "Cut" }, drawn: (30, 30));
+            Assert.Equal("not at true size: it measures 300 x 300 mm, what is drawn 30 x 30", Only(said, "problems"));
+        }
+
+        [Fact]
+        public void What_is_too_much_to_look_at_side_by_side_does_not_pass()
+        {
+            Write(Rectangle(0, 0, 200, 100) + Circle(50, 50, 20));
+            var said = DxfCheck.Of(_path, new DxfPlan { MostSides = 60, Thickness = 5 });
+            Assert.False(said["clean"].Value<bool>());
+            Assert.StartsWith("too many lines (", Only(said, "problems"));
+            Assert.Equal(new[] { 200.0, 100, 1, 1 }, Numbers(said, "widthMm", "heightMm", "pieces", "holes"));
+        }
+
+        [Fact]
+        public void A_line_to_the_end_of_the_world_takes_no_longer()
+        {
+            var from = System.Diagnostics.Stopwatch.StartNew();
+            var said = Checked(Rectangle(0, 0, 50, 30) + Circle(25, 15, 6) + Line(100, 0, 1e9, 1e9), thickness: 3);
+            Assert.StartsWith("open contour: from (100, 0)", Only(said, "problems"));
+            Assert.InRange(from.Elapsed.TotalSeconds, 0, 20);
+        }
+
+        [Fact]
         public void A_large_file_takes_seconds()
         {
             var many = new StringBuilder();
@@ -324,14 +507,14 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void The_tool_says_the_same_of_any_file()
         {
-            Write(Rectangle(0, 0, 50, 30, "CUT") + Circle(25, 15, 2, "CUT") + Line(0, 0, 9, 9, "MARK"));
+            Write(Rectangle(0, 0, 50, 30, "CUT") + Circle(25, 15, 2, "Holes") + Line(0, 0, 9, 9, "MARK"));
             var said = Call(new JsonObject { ["path"] = _path, ["thickness"] = 5, ["cutLayers"] = " cut , holes" });
             Assert.StartsWith("1 hole narrower than the 5 mm plate, from 4 mm: at (25, 15)", Only(said, "tooThin"));
             Assert.Equal(1, Number(said["notCut"]));
 
             said = Call(new JsonObject
             {
-                ["path"] = _path, ["cutLayers"] = "CUT", ["size"] = "30 × 50.5 mm", ["pieces"] = 1, ["holes"] = 2
+                ["path"] = _path, ["cutLayers"] = "CUT,HOLES", ["size"] = "30 × 50.5 mm", ["pieces"] = 1, ["holes"] = 2
             });
             Assert.Equal(new[] { "it measures 50 x 30 mm, not 30 x 50.5", "1 hole, not 2" }, Texts(said, "problems"));
         }
@@ -363,20 +546,21 @@ namespace CorelMcpHost.Tests
 
         private JsonObject Checked(string entities, double thickness = 0, int? units = 4, string blocks = "", string unit = "mm",
             string[] cut = null, (double, double)? drawn = null, (double, double)? size = null, int? pieces = null,
-            int? holes = null, string year = "AC1015")
+            int? holes = null, string year = "AC1015", string tables = "")
         {
-            Write(entities, units, blocks, year);
+            Write(entities, units, blocks, year, tables);
             return DxfCheck.Of(_path, new DxfPlan
             {
                 Unit = unit, Thickness = thickness, Cut = cut, Drawn = drawn, Size = size, Pieces = pieces, Holes = holes
             });
         }
 
-        private void Write(string entities, int? units = 4, string blocks = "", string year = "AC1015")
+        private void Write(string entities, int? units = 4, string blocks = "", string year = "AC1015", string tables = "")
         {
             File.WriteAllText(_path, "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\n" + year + "\n" +
                                      (units == null ? "" : "9\n$INSUNITS\n70\n" + units + "\n") +
-                                     "0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n" + blocks + "0\nENDSEC\n" +
+                                     "0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n9\n" + tables +
+                                     "0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n" + blocks + "0\nENDSEC\n" +
                                      "0\nSECTION\n2\nENTITIES\n" + entities + "0\nENDSEC\n0\nEOF\n");
         }
 
@@ -384,6 +568,12 @@ namespace CorelMcpHost.Tests
         {
             return string.Concat(new (int code, object value)[] { (0, kind), (8, layer) }.Concat(pairs)
                 .Select(one => string.Format(CultureInfo.InvariantCulture, "{0}\n{1}\n", one.code, one.value)));
+        }
+
+        /// <summary>A layer's own entry: off by a colour below nothing, frozen by the first of its flags.</summary>
+        private static string Layer(string name, int flags = 0, int colour = 7)
+        {
+            return "0\nLAYER\n2\n" + name + "\n70\n" + flags + "\n62\n" + colour + "\n";
         }
 
         private static string Line(double x1, double y1, double x2, double y2, string layer = "0")
@@ -402,6 +592,14 @@ namespace CorelMcpHost.Tests
             var all = corners.ToList();
             return Entity("LWPOLYLINE", layer, new (int, object)[] { (90, all.Count), (70, 1) }.Concat(
                 all.SelectMany(one => new (int, object)[] { (10, one.x), (20, one.y), (42, one.bulge) })).ToArray());
+        }
+
+        /// <summary>The corners turned round the origin and moved.</summary>
+        private static IEnumerable<(double x, double y, double bulge)> Turned(
+            IEnumerable<(double x, double y, double bulge)> corners, double degrees, double x = 0, double y = 0)
+        {
+            double cos = Math.Cos(degrees * Math.PI / 180), sin = Math.Sin(degrees * Math.PI / 180);
+            return corners.Select(one => (one.x * cos - one.y * sin + x, one.x * sin + one.y * cos + y, one.bulge));
         }
 
         private static string Rectangle(double x, double y, double width, double height, string layer = "0")

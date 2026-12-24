@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 namespace CorelMcp.Host
 {
     /// <summary>A place in a drawing.</summary>
-    internal struct Spot
+    internal struct Spot : IEquatable<Spot>
     {
         public readonly double X, Y;
 
@@ -25,11 +25,27 @@ namespace CorelMcp.Host
             var dy = other.Y - Y;
             return Math.Sqrt(dx * dx + dy * dy);
         }
+
+        public bool Equals(Spot other)
+        {
+            return X == other.X && Y == other.Y;
+        }
+
+        public override bool Equals(object other)
+        {
+            return other is Spot spot && Equals(spot);
+        }
+
+        public override int GetHashCode()
+        {
+            return (X, Y).GetHashCode();
+        }
     }
 
     /// <summary>
-    /// A DXF as a cutting table's program takes it in: the unit it names, and every line of it, blocks put in their
-    /// places and curves flattened. What no table can follow (text, a hatch) is counted.
+    /// A DXF as a cutting table's program takes it in: the unit it names, and every line it shows, blocks put in their
+    /// places and curves flattened. What no table can follow (text, a hatch), and what the file has and doesn't show, is
+    /// counted.
     /// </summary>
     internal sealed class DxfFile
     {
@@ -51,6 +67,9 @@ namespace CorelMcp.Host
         /// <summary>A letter an older DXF, which has no Unicode, spells out.</summary>
         private static readonly Regex Spelled = new Regex(@"\\U\+([0-9A-Fa-f]{4})");
 
+        /// <summary>The code page a file from before 2007 names, when it has any letters of its own.</summary>
+        private static readonly Regex CodePage = new Regex(@"\$DWGCODEPAGE\s+3\s+[A-Z_]*(\d{3,5})", RegexOptions.IgnoreCase);
+
         /// <summary>How far a flattened curve may leave the true one, in the file's units.</summary>
         private readonly double _flat;
 
@@ -58,11 +77,21 @@ namespace CorelMcp.Host
         private readonly Dictionary<string, Block> _blocks = new Dictionary<string, Block>();
         private readonly List<Entity> _entities = new List<Entity>();
 
-        /// <summary>Every line drawn, with the layer it is on.</summary>
+        /// <summary>Its layers nobody sees: off (a colour below nothing) or frozen, and the frozen ones alone.</summary>
+        private readonly HashSet<string> _off = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _frozen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The layers its table names, drawn on or not.</summary>
+        public readonly List<string> Named = new List<string>();
+
+        /// <summary>Every line shown, with the layer it is on.</summary>
         public readonly List<(string layer, List<Spot> points)> Lines = new List<(string, List<Spot>)>();
 
         /// <summary>What was drawn and can't be cut: what it is, its layer, how many.</summary>
         public readonly Dictionary<(string what, string layer), int> Unread = new Dictionary<(string, string), int>();
+
+        /// <summary>By layer: how many lines and texts the file has there and doesn't show.</summary>
+        public readonly Dictionary<string, int> Hidden = new Dictionary<string, int>();
 
         /// <summary>The unit it names ($INSUNITS), 0 for none; and its version ($ACADVER).</summary>
         public int Unit
@@ -125,7 +154,7 @@ namespace CorelMcp.Host
         {
             _flat = flat;
             Sort(Groups(path));
-            Trace(_entities, spot => spot, null, 0);
+            Trace(_entities, spot => spot, null, 0, false);
         }
 
         // ------------------------------------------------------------ the file
@@ -135,17 +164,15 @@ namespace CorelMcp.Host
             var raw = File.ReadAllBytes(path);
             if (raw.Length > 18 && Encoding.ASCII.GetString(raw, 0, 18) == "AutoCAD Binary DXF")
                 throw new InvalidDataException("it is a binary DXF, not a text one");
-            string text;
-            try { text = new UTF8Encoding(false, true).GetString(raw); }
-            catch (DecoderFallbackException) { text = Encoding.GetEncoding(1252).GetString(raw); }
             var pairs = new List<(int, string)>();
-            using (var lines = new StringReader(text.TrimStart('\uFEFF')))
+            using (var lines = new StringReader(Text(raw)))
             {
                 for (string code, value; (code = lines.ReadLine()) != null && (value = lines.ReadLine()) != null;)
                 {
                     int number;
                     if (!int.TryParse(code.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number))
                         throw new InvalidDataException("\"" + Short(code) + "\" is no DXF group code");
+                    if (number == 0 && value.Trim() == "EOF") break;
                     pairs.Add((number, value.Trim()));
                 }
             }
@@ -153,14 +180,27 @@ namespace CorelMcp.Host
             return pairs;
         }
 
+        /// <summary>The file's text: UTF-8, or in the code page it names, as those before 2007 are.</summary>
+        private static string Text(byte[] raw)
+        {
+            try { return new UTF8Encoding(false, true).GetString(raw).TrimStart('\uFEFF'); }
+            catch (DecoderFallbackException) { }
+            var text = Encoding.GetEncoding(1252).GetString(raw);
+            var named = CodePage.Match(text);
+            if (!named.Success) return text;
+            try { return Encoding.GetEncoding(int.Parse(named.Groups[1].Value, CultureInfo.InvariantCulture)).GetString(raw); }
+            catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException) { return text; }
+        }
+
         private static string Short(string text)
         {
             return text.Length <= 40 ? text : text.Substring(0, 40) + "...";
         }
 
-        /// <summary>The header's variables, the blocks and what is drawn, each with its own groups.</summary>
+        /// <summary>The header's variables, the layers, the blocks and what is drawn, each with its own groups.</summary>
         private void Sort(List<(int code, string value)> groups)
         {
+            var layers = new List<Entity>();
             string section = null, variable = null;
             Block block = null;
             Entity current = null;
@@ -171,6 +211,7 @@ namespace CorelMcp.Host
                     current = null;
                     if (value == "SECTION") section = "";
                     else if (value == "ENDSEC") section = null;
+                    else if (section == "TABLES" && value == "LAYER") layers.Add(current = new Entity { Kind = value });
                     else if (section == "BLOCKS" && value == "BLOCK") block = new Block();
                     else if (section == "BLOCKS" && value == "ENDBLK")
                     {
@@ -197,6 +238,18 @@ namespace CorelMcp.Host
                     else if (code == 20) block.Y = Value(value);
                 }
             }
+            foreach (var layer in layers)
+            {
+                var name = Lettered(layer.Word(2));
+                Named.Add(name);
+                if (((int)layer.Number(70) & 1) != 0) _frozen.Add(name);
+                if (layer.Number(62, 7) < 0 || _frozen.Contains(name)) _off.Add(name);
+            }
+        }
+
+        private static string Lettered(string name)
+        {
+            return Spelled.Replace(name, one => ((char)Convert.ToInt32(one.Groups[1].Value, 16)).ToString());
         }
 
         private static bool Parse(string text, out double number)
@@ -213,7 +266,7 @@ namespace CorelMcp.Host
 
         // ------------------------------------------------------------ what is drawn
 
-        private void Trace(List<Entity> entities, Func<Spot, Spot> place, string layer, int depth)
+        private void Trace(List<Entity> entities, Func<Spot, Spot> place, string layer, int depth, bool unseen)
         {
             for (var i = 0; i < entities.Count; i++)
             {
@@ -221,38 +274,43 @@ namespace CorelMcp.Host
                 var corners = new List<Entity>();
                 if (entity.Kind == "POLYLINE")
                     while (i + 1 < entities.Count && entities[i + 1].Kind == "VERTEX") corners.Add(entities[++i]);
-                var own = Spelled.Replace(entity.Word(8, "0"),
-                    one => ((char)Convert.ToInt32(one.Groups[1].Value, 16)).ToString());
+                var own = Lettered(entity.Word(8, "0"));
                 if (layer != null && own == "0") own = layer; // layer 0 in a block is the layer the block is put on
+                // 60: invisible; 67: on the sheet round the drawing, not in it.
+                var hidden = unseen || entity.Number(60) == 1 || entity.Number(67) == 1;
                 if (entity.Kind == "INSERT")
                 {
                     Block block;
                     if (depth > 8 || !_blocks.TryGetValue(entity.Word(2), out block))
                     {
-                        Count("block that isn't in the file", own);
+                        Count("block that isn't in the file", own, hidden);
                         continue;
                     }
+                    hidden |= _frozen.Contains(own); // frozen, it takes all of the block with it; off, only its own
                     for (var column = 0; column < Math.Max(1, (int)entity.Number(70, 1)); column++)
                         for (var row = 0; row < Math.Max(1, (int)entity.Number(71, 1)); row++)
-                            Trace(block.Entities, Inserted(entity, block, place, column, row), own, depth + 1);
+                            Trace(block.Entities, Inserted(entity, block, place, column, row), own, depth + 1, hidden);
                     continue;
                 }
+                hidden |= _off.Contains(own);
                 var points = Drawn(entity, corners);
                 if (points == null)
                 {
                     string what;
                     if (!Undrawn.Contains(entity.Kind))
-                        Count(NotCut.TryGetValue(entity.Kind, out what) ? what : entity.Kind, own);
+                        Count(NotCut.TryGetValue(entity.Kind, out what) ? what : entity.Kind, own, hidden);
                 }
-                else if (points.Count > 1) Lines.Add((own, points.Select(place).ToList()));
+                else if (points.Count > 1)
+                    if (hidden) Count(null, own, true);
+                    else Lines.Add((own, points.Select(place).ToList()));
             }
         }
 
-        private void Count(string what, string layer)
+        private void Count(string what, string layer, bool hidden)
         {
             int before;
-            Unread.TryGetValue((what, layer), out before);
-            Unread[(what, layer)] = before + 1;
+            if (hidden) Hidden[layer] = Hidden.TryGetValue(layer, out before) ? before + 1 : 1;
+            else Unread[(what, layer)] = Unread.TryGetValue((what, layer), out before) ? before + 1 : 1;
         }
 
         /// <summary>Where a point of a block comes to lie in the drawing.</summary>
@@ -367,8 +425,8 @@ namespace CorelMcp.Host
             {
                 var middle = (t0 + t1) / 2;
                 var p = at(middle);
-                var far = Math.Max(DxfCheck.Off(p, p0, p1),
-                    Math.Max(DxfCheck.Off(at((t0 + middle) / 2), p0, p1), DxfCheck.Off(at((middle + t1) / 2), p0, p1)));
+                var far = Math.Max(Contours.Off(p, p0, p1),
+                    Math.Max(Contours.Off(at((t0 + middle) / 2), p0, p1), Contours.Off(at((middle + t1) / 2), p0, p1)));
                 if (depth < 14 && (far > _flat || depth < 1))
                 {
                     Halve(t0, p0, middle, p, depth + 1);
