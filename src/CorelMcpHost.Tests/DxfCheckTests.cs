@@ -112,6 +112,14 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void Cuts_are_held_to_each_other_across_the_squares_they_are_kept_by()
+        {
+            // Sides of 10 mm are kept by squares of 20: these two lie either side of x = 20.
+            var said = Checked(Rectangle(9.995, 0, 10, 10) + Rectangle(20.005, 0, 10, 10));
+            Assert.Contains(Texts(said, "problems"), one => one.StartsWith("10 mm of lines lie on other lines"));
+        }
+
+        [Fact]
         public void An_end_of_a_line_that_all_but_reaches_another_touches_it()
         {
             foreach (var one in new[] { Line(20, 0.01, 20, 20), Line(20, 20, 20, 0.01) })
