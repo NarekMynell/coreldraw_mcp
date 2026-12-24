@@ -1,0 +1,193 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace CorelMcp.Host
+{
+    /// <summary>What a colour is made of: a printer's four inks, a screen's three lights, or an ink with its own name.</summary>
+    internal sealed class PdfInk
+    {
+        private static readonly string[] Four = { "Cyan", "Magenta", "Yellow", "Black" };
+
+        public static readonly PdfInk Gray = new PdfInk("gray", 1), Rgb = new PdfInk("rgb", 3), Cmyk = new PdfInk("cmyk", 4, Four);
+        public static readonly PdfInk Lab = new PdfInk("lab", 3), Unknown = new PdfInk("unknown", 0);
+
+        /// <summary>The colour of marks for the press, every ink there is, full; and one that prints nothing at all.</summary>
+        public const string Every = "All", None = "None";
+
+        public readonly string Kind;
+
+        /// <summary>How many numbers a colour is written with; 0: one, a place in <see cref="Table"/>, or nobody knows.</summary>
+        public readonly int Parts;
+
+        /// <summary>The inks with names of their own in it (a Pantone, CutContour).</summary>
+        public readonly string[] Named;
+
+        /// <summary>Whose names its numbers go by, of the four inks too.</summary>
+        private readonly string[] _names;
+        private string _called;
+
+        /// <summary>The colours that numbers stand for, one after another, a byte for each part, and what these are written in.</summary>
+        public byte[] Table;
+        public PdfInk Of;
+
+        public PdfInk(string kind, int parts, params string[] names)
+        {
+            Kind = kind;
+            Parts = parts;
+            _names = names;
+            Named = names.Where(one => !Four.Contains(one) && one != None).ToArray();
+        }
+
+        /// <summary>Inks called by their names.</summary>
+        public static PdfInk By(string[] names)
+        {
+            return new PdfInk(names.All(one => Four.Contains(one) || one == None) ? "cmyk" : "spot", names.Length, names);
+        }
+
+        /// <summary>One whose colours stand in a table.</summary>
+        public PdfInk With(byte[] table)
+        {
+            return new PdfInk(Kind, 0, _names) { Table = table, Of = this };
+        }
+
+        /// <summary>The colour a page begins with in it: black, or inks called by their names full.</summary>
+        public double[] First => this == Cmyk ? new double[] { 0, 0, 0, 1 } :
+            Table != null ? new double[1] : Enumerable.Repeat(IsInks ? 1.0 : 0, Parts).ToArray();
+
+        /// <summary>Whether it is written in inks: the more, the darker.</summary>
+        public bool IsInks => Kind == "cmyk" || Kind == "spot";
+
+        /// <summary>A colour by itself: one that is a place in a table is what stands there.</summary>
+        public (PdfInk ink, double[] parts) Plain(double[] parts)
+        {
+            if (Table == null) return (this, parts);
+            if (parts == null || parts.Length == 0) return (Of, null);
+            var from = (int)Math.Max(0, Math.Min(Table.Length, parts[0])) * Of.Parts;
+            return (Of, Of.Parts == 0 || from + Of.Parts > Table.Length ? null
+                : Table.Skip(from).Take(Of.Parts).Select((one, i) => Kind != "lab" ? one / 255.0 : i == 0 ? one / 2.55 : one - 128.0).ToArray());
+        }
+
+        /// <summary>Whether nothing is printed in that colour: the paper stays bare.</summary>
+        public bool IsBare(double[] parts)
+        {
+            if (parts == null || parts.Length < Parts || Parts == 0) return false;
+            const double hair = 0.004;
+            return Kind == "gray" || Kind == "rgb" ? parts.All(one => one >= 1 - hair) :
+                Kind == "lab" ? parts[0] >= 100 - hair : parts.Where((one, i) => _names[i] != None).All(one => one <= hair);
+        }
+
+        /// <summary>
+        /// Whether a colour printed over another, where nothing is taken out under it, changes nothing: no ink of its own, and
+        /// what is there stays. The four inks stay only when the page asks for it (overprint mode 1); any other white takes
+        /// them out.
+        /// </summary>
+        public bool IsLost(double[] parts, int mode)
+        {
+            return IsInks && IsBare(parts) && (Parts != 4 || Kind == "spot" || mode == 1);
+        }
+
+        /// <summary>A colour in red, green and blue, roughly; null for one whose look isn't told here.</summary>
+        public double[] Lights(double[] parts)
+        {
+            if (parts == null || parts.Length < Parts || Parts == 0) return null;
+            if (Kind == "gray") return new[] { parts[0], parts[0], parts[0] };
+            if (Kind == "rgb") return new[] { parts[0], parts[1], parts[2] };
+            if (Kind != "cmyk") return null;
+            var lights = new double[] { 1, 1, 1 };
+            for (var i = 0; i < Parts; i++)
+            {
+                var ink = Array.IndexOf(Four, _names[i]);
+                for (var light = 0; light < 3; light++)
+                    if (ink == light || ink == 3) lights[light] *= 1 - parts[i];
+            }
+            return lights;
+        }
+
+        /// <summary>
+        /// The same as three numbers that can be laid beside another's of the same <paramref name="name"/> (null: red, green and
+        /// blue; else inks of their own by how much of them there is, or how dark a Lab colour is and its hue); null: nobody can
+        /// tell.
+        /// </summary>
+        public double[] Look(double[] parts, out string name)
+        {
+            name = null;
+            var lights = Lights(parts);
+            if (lights != null || parts == null || Parts == 0 || Parts > 3 || parts.Length < Parts) return lights;
+            name = _called ?? (_called = string.Join("\n", new[] { Kind }.Concat(_names)));
+            return Enumerable.Range(0, 3).Select(i => i >= Parts ? 0 : Kind != "lab" ? parts[i] : i == 0 ? 1 - parts[i] / 100 : parts[i] / 100).ToArray();
+        }
+    }
+
+    /// <summary>The colour spaces a file writes its colours in.</summary>
+    internal sealed class PdfInks
+    {
+        private readonly PdfFile _file;
+        private readonly Action<string> _fault;
+        private readonly Dictionary<object, PdfInk> _known = new Dictionary<object, PdfInk>();
+
+        /// <param name="file">Where they are.</param>
+        /// <param name="fault">Told what is missing in it.</param>
+        public PdfInks(PdfFile file, Action<string> fault)
+        {
+            _file = file;
+            _fault = fault;
+        }
+
+        public PdfInk Of(object space, PdfDict resources, int depth = 0)
+        {
+            space = _file.Get(space);
+            if (space is PdfName name)
+                switch (name.Text)
+                {
+                    case "DeviceGray":
+                    case "CalGray":
+                    case "G":
+                        return PdfInk.Gray;
+                    case "DeviceRGB":
+                    case "CalRGB":
+                    case "RGB":
+                        return PdfInk.Rgb;
+                    case "DeviceCMYK":
+                    case "CMYK":
+                        return PdfInk.Cmyk;
+                    default:
+                        var named = depth > 8 ? null : _file.Get(_file.Part(resources, "ColorSpace"), name.Text);
+                        if (named != null) return Of(named, resources, depth + 1);
+                        if (name.Text != "Pattern") _fault("a colour space that isn't in the file");
+                        return PdfInk.Unknown;
+                }
+            if (!(space is List<object> list) || list.Count == 0 || depth > 8) return PdfInk.Unknown;
+            if (!_known.TryGetValue(list, out var ink)) _known[list] = ink = Listed(list, resources, depth);
+            return ink;
+        }
+
+        private PdfInk Listed(List<object> list, PdfDict resources, int depth)
+        {
+            var second = list.Count > 1 ? _file.Get(list[1]) : null;
+            switch ((_file.Get(list[0]) as PdfName)?.Text)
+            {
+                case "ICCBased":
+                    if (second is PdfStream profile) _file.Read(profile); // whether all of it is there
+                    var parts = _file.Number(PdfFile.Dict(second), "N", 0);
+                    return parts == 1 ? PdfInk.Gray : parts == 3 ? PdfInk.Rgb : parts == 4 ? PdfInk.Cmyk : PdfInk.Unknown;
+                case "Lab":
+                    return PdfInk.Lab;
+                case "Indexed":
+                case "I":
+                    // A table of colours: what is written is a place in it, so its first one says nothing of white.
+                    var of = Of(second, resources, depth + 1);
+                    var table = list.Count > 3 ? _file.Get(list[3]) : null;
+                    return of.With(table as byte[] ?? (table is PdfStream packed ? _file.Read(packed) : null) ?? new byte[0]);
+                case "Separation":
+                case "DeviceN":
+                    return PdfInk.By((second is List<object> several ? several.Select(_file.Get) : new[] { second })
+                        .OfType<PdfName>().Select(one => one.Text).ToArray());
+                case "Pattern": // with the colour space of tiles that have no colours of their own
+                    return second == null ? PdfInk.Unknown : Of(second, resources, depth + 1);
+                default:
+                    return Of(list[0], resources, depth + 1);
+            }
+        }
+    }
+}

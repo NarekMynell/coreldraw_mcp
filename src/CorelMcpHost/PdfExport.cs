@@ -25,9 +25,9 @@ namespace CorelMcp.Host
         {
             registry.Define(
                 "check_pdf",
-                "Read a PDF back as a print shop does: its pages' size and bleed, whether what reaches the cut line fills the " +
-                "bleed, its colours by kind and name, fonts that aren't in it, its coarsest picture, thinnest line and most ink, " +
-                "and whatever isn't as planned. export_pdf does it to every file it writes. No CorelDRAW is needed.",
+                "Read a PDF back as a print shop does: pages' size and bleed, whether what reaches the cut line fills the " +
+                "bleed, colours by kind and name, fonts not in it, the coarsest picture, thinnest line and most ink, what is " +
+                "damaged, and whatever isn't as planned. export_pdf does it to every file it writes. No CorelDRAW is needed.",
                 Schema.Required(("path", Schema.Str("The .pdf file."))).WithOptional(
                     ("size", Schema.Str("What a page was planned to measure once it is cut, mm, e.g. \"90x50\", either way round.")),
                     ("bleed", Schema.Number("The bleed that was asked for, mm.")),
@@ -44,7 +44,7 @@ namespace CorelMcp.Host
                         Curves = ToolArgs.Bool(args, "textAsCurves", false), Dpi = ToolArgs.Number(args, "dpi", 0),
                         Bleed = args.ContainsKey("bleed") ? ToolArgs.Number(args, "bleed") : (double?)null
                     };
-                    try { return PdfCheck.Of(path, plan); }
+                    try { return PdfCheck.Of(path, plan, Looking.ForThisCall()); }
                     catch (InvalidDataException ex)
                     {
                         throw new ToolArgumentException("'" + path + "' can't be read as a PDF: " + ex.Message + ".");
@@ -77,7 +77,7 @@ namespace CorelMcp.Host
             if (!(answer is JsonObject said) || plan == null) return answer;
             try
             {
-                said["check"] = PdfCheck.Of(ToolArgs.String(args, "path"), plan);
+                said["check"] = PdfCheck.Of(ToolArgs.String(args, "path"), plan, Looking.ForThisCall());
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
             {
@@ -106,7 +106,7 @@ namespace CorelMcp.Host
             if (plan.Colors == "native") plan.Colors = null;
             if (args.ContainsKey("bleed")) plan.Bleed = Units.ToMillimeters(ToolArgs.Number(args, "bleed"), doc);
             var range = ExportTools.RangeOf(args, "page", "all", "selection");
-            if (range == "selection") return plan;
+            if (plan.Part = range == "selection") return plan;
             var pages = range == "all" ? Enumerable.Range(1, doc.Pages.Count).Select(i => doc.Pages[i]) : new[] { doc.ActivePage };
             plan.Drawn = pages.Select(page => (Units.ToMillimeters(page.SizeWidth, doc), Units.ToMillimeters(page.SizeHeight, doc))).ToList();
             return plan;

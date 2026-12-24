@@ -2,175 +2,190 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 
 namespace CorelMcp.Host
 {
-    /// <summary>What a colour is made of: a printer's four inks, a screen's three lights, or an ink with its own name.</summary>
-    internal sealed class PdfInk
-    {
-        public static readonly PdfInk Gray = new PdfInk("gray", 1), Rgb = new PdfInk("rgb", 3), Cmyk = new PdfInk("cmyk", 4);
-        public static readonly PdfInk Lab = new PdfInk("lab", 3), Unknown = new PdfInk("unknown", 0);
-
-        /// <summary>The colour of marks for the press: every ink there is, full.</summary>
-        public const string Every = "All";
-
-        public readonly string Kind;
-        public readonly int Parts;
-
-        /// <summary>The inks with names of their own in it (a Pantone, CutContour).</summary>
-        public readonly string[] Named;
-
-        public PdfInk(string kind, int parts, params string[] named)
-        {
-            Kind = kind;
-            Parts = parts;
-            Named = named;
-        }
-
-        /// <summary>The colour a page begins with in it: black, or inks called by their names full.</summary>
-        public double[] First => this == Cmyk ? new double[] { 0, 0, 0, 1 } :
-            Enumerable.Repeat(Kind == "spot" || Kind == "cmyk" ? 1.0 : 0, Parts).ToArray();
-
-        /// <summary>Whether nothing is printed in that colour: the paper stays bare.</summary>
-        public bool IsBare(double[] parts)
-        {
-            if (parts == null || parts.Length < Parts || Parts == 0) return false;
-            const double hair = 0.004;
-            return Kind == "gray" || Kind == "rgb" ? parts.All(one => one >= 1 - hair) :
-                Kind == "lab" ? parts[0] >= 100 - hair : parts.All(one => one <= hair);
-        }
-    }
-
     /// <summary>One thing a page paints.</summary>
     internal sealed class PdfMark
     {
-        /// <summary>shape, line, text or picture.</summary>
+        /// <summary>
+        /// shape, line, text or picture; pattern: all of a shape that is filled with one, what that is made of comes by itself
+        /// (<see cref="IsTile"/>).
+        /// </summary>
         public string What;
 
         /// <summary>Where, each part of it by itself, in the page's points; what a frame round it cuts off isn't there.</summary>
         public List<Box> Boxes;
 
+        /// <summary>Its contours in straight pieces, for whoever needs to know where it really is; null for text.</summary>
+        public Func<List<Spot[]>> Outline;
+
+        /// <summary>What lies in two of its contours is out of it.</summary>
+        public bool Odd;
+
+        /// <summary>What lets only a part of it be seen: a rectangle, and outlines of any form.</summary>
+        public Box Frame;
+        public PdfClip Clip;
+
         public PdfInk Ink;
+
+        /// <summary>Its colour; null: it has many, or nobody can tell.</summary>
         public double[] Parts;
 
         /// <summary>A line's thickness, points.</summary>
         public double Width;
 
-        /// <summary>A picture's dots an inch where it is coarsest, as large as it is printed.</summary>
+        /// <summary>A picture's dots an inch where it is coarsest, as large as it is printed; what it shows, and where.</summary>
         public double Dpi;
+        public PdfPicture Photo;
+        public Turn At;
 
         public PdfFont Font;
 
-        /// <summary>What lies under it is printed too: white then prints nothing.</summary>
+        /// <summary>What lies under it is printed too, and how (the overprint mode): white then may print nothing.</summary>
         public bool Over;
+        public int OverMode;
 
-        /// <summary>Something under it shows through.</summary>
+        /// <summary>Something under it shows through; how much of it doesn't, 0 to 1.</summary>
         public bool Clear;
+        public double Cover = 1;
+
+        /// <summary>It darkens what lies under it; it is laid over it in a way whose look isn't told here.</summary>
+        public bool Darkens, Unsure;
+
+        /// <summary>What it is a part of; null: only of the page.</summary>
+        public PdfGroup Group;
+
+        public bool IsSeen => Cover > 0 && (Group == null || Group.IsSeen);
+
+        /// <summary>A part of what a shape is filled with: it is somewhere in the shape, all of which is told as its place.</summary>
+        public bool IsTile;
 
         public bool IsBare => Ink.IsBare(Parts);
+
+        /// <summary>It is set to print over what lies under it, and has nothing to print.</summary>
+        public bool IsLost => Over && Ink.IsLost(Parts, OverMode);
     }
 
-    internal sealed class PdfFont
+    /// <summary>Things that are put together by themselves, as if nothing lay under them, and then laid over the rest as one.</summary>
+    internal sealed class PdfGroup
     {
-        public string Name;
+        /// <summary>What it is a part of itself; null: only of the page.</summary>
+        public readonly PdfGroup Outer;
 
-        /// <summary>Its letters are in the file.</summary>
-        public bool Inside;
+        /// <summary>How it is laid, as with any one thing (<see cref="PdfMark"/>).</summary>
+        public readonly double Cover;
+        public readonly bool Darkens, Unsure;
 
-        /// <summary>A letter takes two bytes.</summary>
-        public bool Wide;
+        /// <summary>Each thing in it takes the place of those that lie under it there.</summary>
+        public readonly bool Knocks;
 
-        public readonly Dictionary<int, double> Widths = new Dictionary<int, double>();
-        public double Usual = 500;
-        public double Up = 750, Down = -220;
+        /// <summary>It is laid as it is, its things one over the other, and so is all it is a part of; something of it is seen.</summary>
+        public readonly bool IsPlain, IsSeen;
+
+        public PdfGroup(PdfGroup outer, double cover, bool darkens = false, bool unsure = false, bool knocks = false)
+        {
+            (Outer, Cover, Darkens, Unsure, Knocks) = (outer, cover, darkens, unsure, knocks);
+            IsPlain = cover >= 1 && !darkens && !unsure && !knocks && (outer == null || outer.IsPlain);
+            IsSeen = cover > 0 && (outer == null || outer.IsSeen);
+        }
     }
 
     /// <summary>
-    /// Goes through what a page is drawn with and tells of everything it paints: where, in what colour, how thin, how
+    /// Goes through what the pages are drawn with and tells of everything they paint: where, in what colour, how thin, how
     /// sharp. Frames and patterns in it too. Nothing is drawn: what lies under something else is told all the same.
     /// </summary>
     internal sealed class PdfPaint
     {
         /// <summary>
-        /// A drawing in a drawing in a drawing; and how many steps it all may take, of which each of those is many: a small
+        /// A drawing in a drawing in a drawing; and how many steps a page may take, of which each of those is many: a small
         /// file can draw one in the other a billion times.
         /// </summary>
         private const int Deepest = 24;
         private const long MostSteps = 20000000;
         private const int Another = 100;
 
-        private static readonly HashSet<string> Process = new HashSet<string> { "Cyan", "Magenta", "Yellow", "Black", "None" };
+        /// <summary>Drawings in the drawing are kept unpacked for the next time, up to so many bytes.</summary>
+        private const long MostKept = 64L << 20;
 
-        private readonly PdfFile _file;
-        private readonly Action<PdfMark> _each;
-        private readonly Dictionary<object, PdfInk> _inks = new Dictionary<object, PdfInk>();
-        private readonly Dictionary<PdfDict, PdfFont> _fonts = new Dictionary<PdfDict, PdfFont>();
-        private long _steps;
+        /// <summary>The thinnest line there is, points: a nought is as thin as the printer can.</summary>
+        private const double Thinnest = 0.15;
 
-        /// <summary>What a program that shows the page stumbles over, and how often: the file is broken.</summary>
-        public readonly Dictionary<string, int> Faults = new Dictionary<string, int>();
+        /// <summary>From here on, points, it matters how a line ends.</summary>
+        private const double Thick = 1.5;
 
-        /// <summary>The words that mean nothing here: marks for other programs, how lines are dashed and joined.</summary>
+        private const string Lacks = "words without what they need";
+
+        /// <summary>The words that mean nothing here: marks for other programs, how lines are dashed.</summary>
         private static readonly HashSet<string> Passed = new HashSet<string>
         {
-            "BDC", "BMC", "BX", "DP", "EMC", "ET", "EX", "J", "M", "MP", "d", "d0", "d1", "i", "j", "ri"
+            "BX", "DP", "EX", "MP", "d", "d0", "d1", "i", "ri"
         };
+
+        /// <summary>What a small picture among the strokes calls its parts.</summary>
+        private static readonly Dictionary<string, string> Briefly = new Dictionary<string, string>
+        {
+            { "BPC", "BitsPerComponent" }, { "CS", "ColorSpace" }, { "D", "Decode" }, { "DP", "DecodeParms" }, { "F", "Filter" },
+            { "H", "Height" }, { "IM", "ImageMask" }, { "W", "Width" }
+        };
+
+        private readonly PdfFile _file;
+        private readonly PdfInks _inks;
+        private readonly PdfFonts _fonts;
+        private readonly PdfPictures _pictures;
+        private readonly Looking _looking;
+        private readonly Dictionary<PdfStream, byte[]> _forms = new Dictionary<PdfStream, byte[]>();
+        private Action<PdfMark> _each;
+        private long _steps, _kept;
+
+        /// <summary>Those of the layers it is in that are switched off: nothing of it is printed while there is one.</summary>
+        private readonly Stack<object> _off = new Stack<object>();
 
         /// <summary>The pattern's shape while its tile is looked at: that is where all of it is.</summary>
         private List<Box> _tiled;
 
-        public PdfPaint(PdfFile file, Action<PdfMark> each)
+        /// <summary>What a program that shows the pages stumbles over, and how often: the file is broken.</summary>
+        public readonly Dictionary<string, int> Faults = new Dictionary<string, int>();
+
+        /// <summary>The layers that are switched off.</summary>
+        public readonly PdfLayers Layers;
+
+        /// <summary>How many notes, stamps and form fields lie on the pages that are printed with them.</summary>
+        public int Notes { get; private set; }
+
+        public PdfPaint(PdfFile file, Looking looking)
         {
             _file = file;
-            _each = each;
-        }
-
-        /// <summary>From a place in a drawing to the page's points.</summary>
-        private struct Turn
-        {
-            public double A, B, C, D, E, F;
-
-            public static readonly Turn None = new Turn { A = 1, D = 1 };
-
-            public static Turn Of(double[] n)
-            {
-                return n == null || n.Length < 6 ? None : new Turn { A = n[0], B = n[1], C = n[2], D = n[3], E = n[4], F = n[5] };
-            }
-
-            /// <summary>This one first, then the other.</summary>
-            public Turn Then(Turn o)
-            {
-                return new Turn
-                {
-                    A = A * o.A + B * o.C, B = A * o.B + B * o.D, C = C * o.A + D * o.C, D = C * o.B + D * o.D,
-                    E = E * o.A + F * o.C + o.E, F = E * o.B + F * o.D + o.F
-                };
-            }
-
-            public Spot On(double x, double y)
-            {
-                return new Spot(x * A + y * C + E, x * B + y * D + F);
-            }
-
-            /// <summary>How much larger it makes things, one way with the other.</summary>
-            public double Scale => Math.Sqrt(Math.Abs(A * D - B * C));
-
-            public Box On(Box box)
-            {
-                return Box.Of(new[] { On(box.X0, box.Y0), On(box.X1, box.Y0), On(box.X1, box.Y1), On(box.X0, box.Y1) });
-            }
+            _looking = looking;
+            _inks = new PdfInks(file, Fault);
+            _fonts = new PdfFonts(file);
+            _pictures = new PdfPictures(file, _inks, looking);
+            Layers = new PdfLayers(file);
         }
 
         private sealed class State
         {
             public Turn At = Turn.None;
             public Box Frame;
+            public PdfClip Clip;
             public PdfInk Fill = PdfInk.Gray, Line = PdfInk.Gray;
             public double[] FillParts = { 0 }, LineParts = { 0 };
             public PdfStream FillTile, LineTile;
-            public double Width = 1;
-            public bool FillOver, LineOver, Clear;
+            public PdfPen Pen = new PdfPen { Width = 1, Limit = 10 };
+            public bool FillOver, LineOver;
+            public int OverMode;
+
+            /// <summary>How much of it covers: shapes and pictures, and lines.</summary>
+            public double FillCover = 1, LineCover = 1;
+
+            /// <summary>How it is laid over what lies under it: darkening it, or in some other way than as a rule.</summary>
+            public bool Darkens, Otherwise;
+
+            /// <summary>Something else says where it covers.</summary>
+            public bool Masked;
+
+            public PdfGroup Group;
+
             public PdfFont Font;
             public double Size, Wide = 1, Letter, Word, Lead, Rise;
             public int Mode;
@@ -181,9 +196,19 @@ namespace CorelMcp.Host
             }
         }
 
-        public void Page(PdfPage page)
+        /// <summary>One page, each thing it paints told as it comes.</summary>
+        public void Page(PdfPage page, Action<PdfMark> each)
         {
-            if (page.Dict["Contents"] != null) Draw(Parts(page), page.Resources, new State { Frame = page.Media }, 0);
+            _each = each;
+            _steps = 0;
+            _off.Clear();
+            _pictures.Turn();
+            if (page.Dict["Contents"] != null)
+                using (var parts = Parts(page).GetEnumerator())
+                    Draw(new PdfReader(() => parts.MoveNext() ? parts.Current : null), page.Resources,
+                        new State { At = page.Turn, Frame = page.Media }, 0);
+            foreach (var note in (_file.Get(page.Dict, "Annots") as List<object> ?? new List<object>()).Select(_file.Get).OfType<PdfDict>())
+                Note(page, note);
         }
 
         /// <summary>What a page is drawn with is often in parts, each unpacked as its turn comes.</summary>
@@ -195,28 +220,53 @@ namespace CorelMcp.Host
                 else Fault("a drawing that isn't in the file");
         }
 
-        private void Draw(IEnumerable<byte[]> drawing, PdfDict resources, State state, int depth)
+        /// <summary>A note, a stamp, a field to fill in: one that is printed is a drawing, laid in its place on the page.</summary>
+        private void Note(PdfPage page, PdfDict note)
         {
-            var parts = drawing.GetEnumerator();
-            if (!parts.MoveNext()) return;
-            var reader = new PdfReader(parts.Current);
+            const int hidden = 2, printed = 4;
+            if (((int)_file.Number(note, "F", 0) & (hidden | printed)) != printed || _file.Name(note, "Subtype") == "Popup" ||
+                IsOff(note["OC"])) return;
+            var look = _file.Get(_file.Part(note, "AP"), "N");
+            if (look is PdfDict states) look = _file.Get(states, _file.Name(note, "AS") ?? "");
+            double[] place = _file.Numbers(note["Rect"], 4), own = _file.Numbers((look as PdfStream)?.Dict["BBox"], 4);
+            if (!(look is PdfStream drawing) || place == null || own == null) return;
+            var from = Turn.Of(_file.Numbers(drawing.Dict["Matrix"], 6)).On(Room(own));
+            var to = Room(place);
+            if (from.Width <= 0 || from.Height <= 0) return;
+            Notes++;
+            double wide = to.Width / from.Width, high = to.Height / from.Height;
+            var at = new Turn { A = wide, D = high, E = to.X0 - from.X0 * wide, F = to.Y0 - from.Y0 * high };
+            Inner(drawing, new State { At = at.Then(page.Turn), Frame = page.Media }, page.Resources, 0);
+        }
+
+        private void Draw(PdfReader reader, PdfDict resources, State state, int depth)
+        {
             var args = new List<object>();
             var kept = new Stack<State>();
-            var path = new Path();
-            var framed = false;
+            var layers = new Stack<bool>();
+            var letters = new List<Box>();
+            var path = new PdfPath(_looking);
+            bool framed = false, odd = false;
             Turn text = Turn.None, line = Turn.None;
 
-            double[] Numbers(int count)
+            double[] Last(int count)
             {
                 var numbers = args.OfType<double>().ToArray();
                 return numbers.Length < count ? null : numbers.Skip(numbers.Length - count).ToArray();
             }
+            double[] Numbers(int count)
+            {
+                var numbers = Last(count);
+                if (numbers == null) Fault(Lacks);
+                return numbers;
+            }
             string Named() => args.Count == 0 ? null : (args[args.Count - 1] as PdfName)?.Text;
-            object Resource(string kind, string name)
+            object Resource(string kind, string what, string name)
             {
                 var found = name == null ? null : _file.Get(_file.Part(resources, kind), name);
-                if (found == null) Fault("a " + (kind == "XObject" ? "picture" : kind.ToLowerInvariant()) + " that isn't in the file");
-                return found;
+                if (kind == "XObject" ? found is PdfStream : PdfFile.Dict(found) != null) return found;
+                Fault("a " + what + " that isn't in the file");
+                return null;
             }
 
             void Colour(bool fill, PdfInk ink, double[] mix, PdfStream tile = null)
@@ -235,40 +285,63 @@ namespace CorelMcp.Host
                 }
             }
 
-            void Pattern(bool fill)
+            void Mixed(bool fill)
             {
-                var pattern = Resource("Pattern", Named());
-                var dict = PdfFile.Dict(pattern);
-                if (dict == null) Colour(fill, PdfInk.Unknown, null);
-                else if (pattern is PdfStream tile) Colour(fill, fill ? state.Fill : state.Line, Numbers(1), tile);
-                else Colour(fill, Ink(_file.Get(_file.Part(dict, "Shading"), "ColorSpace"), resources), null);
+                var ink = fill ? state.Fill : state.Line;
+                var mix = Numbers(Math.Max(1, ink.Parts));
+                if (mix != null) Colour(fill, ink, mix);
             }
 
-            void Paint(bool fill, bool stroke)
+            void Pattern(bool fill)
+            {
+                var pattern = Resource("Pattern", "pattern", Named());
+                var ink = fill ? state.Fill : state.Line;
+                if (pattern is PdfStream tile) Colour(fill, ink, Last(Math.Max(1, ink.Parts)), tile);
+                else Colour(fill, pattern is PdfDict dict ? _inks.Of(_file.Get(_file.Part(dict, "Shading"), "ColorSpace"), resources) : PdfInk.Unknown, null);
+            }
+
+            void Paint(bool fill, bool stroke, bool apart = false)
             {
                 path.End();
-                if (fill) Mark("shape", path.Boxes, state, true, depth, resources);
+                var drawn = path; // it is looked at later, if at all
+                var (group, darkens) = (state.Group, state.Darkens);
+                // Where a line is seen through, what its shape is filled with isn't under it.
+                if (fill && stroke && (state.LineCover < 1 || darkens)) (state.Group, state.Darkens) = (new PdfGroup(group, 1, darkens, knocks: true), false);
+                if (fill) Mark("shape", drawn.Boxes, state, true, depth, resources, drawn.Contours, apart);
                 if (stroke)
                 {
-                    // As thick as it is printed: a zero is as thin as the printer can.
-                    var width = state.Width * state.At.Scale;
-                    Mark("line", path.Boxes.Select(box => Grown(box, width / 2)).ToList(), state, false, depth, resources, width);
+                    var width = state.Pen.Width * state.At.Scale;
+                    var pen = state.Pen;
+                    pen.Width = Math.Max(width, Thinnest);
+                    var boxes = width < Thick ? drawn.Boxes.Select(box => Grown(box, width / 2)).ToList() : new List<Box>();
+                    List<Spot[]> strips = width < Thick ? null : drawn.Strips(pen, boxes);
+                    Mark("line", boxes, state, false, depth, resources, () => strips ?? (strips = drawn.Strips(pen)), false, width);
                 }
+                (state.Group, state.Darkens) = (group, darkens);
                 Leave();
             }
 
             void Leave()
             {
                 path.End();
-                if (framed) state.Frame = Cut(path.Whole, state.Frame) ?? new Box();
+                if (framed)
+                {
+                    state.Frame = Cut(path.Whole, state.Frame) ?? Nowhere;
+                    if (!path.IsBox) state.Clip = new PdfClip(state.Clip, path, odd);
+                }
                 framed = false;
-                path = new Path();
+                path = new PdfPath(_looking);
             }
 
             void Say(byte[] said)
             {
+                Step(1 + said.Length / 8);
                 var font = state.Font;
-                if (font == null) return;
+                if (font == null)
+                {
+                    Fault("text without a font");
+                    return;
+                }
                 double along = 0;
                 for (var i = 0; i < said.Length; i++)
                 {
@@ -279,15 +352,22 @@ namespace CorelMcp.Host
                 }
                 along *= state.Wide;
                 var on = text.Then(state.At);
-                // Words of blanks print nothing; mode 3 is text nobody sees, 7 only a frame.
-                if (state.Mode != 3 && state.Mode != 7 && (font.Wide || said.Any(one => one > 32)))
+                // Words of blanks print nothing.
+                if (font.Wide || said.Any(one => one > 32))
                 {
-                    var box = on.On(new Box
+                    var room = new List<Box>
                     {
-                        X0 = Math.Min(0, along), X1 = Math.Max(0, along),
-                        Y0 = state.Rise + font.Down / 1000 * state.Size, Y1 = state.Rise + font.Up / 1000 * state.Size
-                    });
-                    Mark("text", new List<Box> { box }, state, state.Mode % 4 != 1, depth, resources, 0, font);
+                        on.On(new Box
+                        {
+                            X0 = Math.Min(0, along), X1 = Math.Max(0, along),
+                            Y0 = state.Rise + font.Down / 1000 * state.Size, Y1 = state.Rise + font.Up / 1000 * state.Size
+                        })
+                    };
+                    // Filled, drawn round, both, neither; from 4 on it is also a frame for what comes after it.
+                    var mode = state.Mode & 3;
+                    if (mode == 0 || mode == 2) Mark("text", room, state, true, depth, resources, null, false, 0, font);
+                    if (mode == 1 || mode == 2) Mark("text", room, state, false, depth, resources, null, false, 0, font);
+                    if (state.Mode > 3) letters.AddRange(room);
                 }
                 text = new Turn { A = 1, D = 1, E = along }.Then(text);
             }
@@ -297,14 +377,10 @@ namespace CorelMcp.Host
             while (true)
             {
                 var one = reader.Next();
-                if (one == PdfReader.End)
-                {
-                    if (!parts.MoveNext()) return;
-                    reader = new PdfReader(parts.Current);
-                    continue;
-                }
+                if (one == PdfReader.End) break;
                 if (!(one is PdfWord word))
                 {
+                    _looking.GoOn();
                     args.Add(one);
                     if (args.Count > 4096) args.Clear();
                     continue;
@@ -324,10 +400,31 @@ namespace CorelMcp.Host
                         if ((n = Numbers(6)) != null) state.At = Turn.Of(n).Then(state.At);
                         break;
                     case "w":
-                        if ((n = Numbers(1)) != null) state.Width = Math.Abs(n[0]);
+                        if ((n = Numbers(1)) != null) state.Pen.Width = Math.Abs(n[0]);
+                        break;
+                    case "J":
+                        if ((n = Numbers(1)) != null) state.Pen.Cap = (int)n[0];
+                        break;
+                    case "j":
+                        if ((n = Numbers(1)) != null) state.Pen.Join = (int)n[0];
+                        break;
+                    case "M":
+                        if ((n = Numbers(1)) != null) state.Pen.Limit = n[0];
                         break;
                     case "gs":
-                        if (_file.Part(_file.Part(resources, "ExtGState"), Named() ?? "") is PdfDict how) Setting(state, how);
+                        if (Resource("ExtGState", "setting", Named()) is PdfDict how) Setting(state, how);
+                        break;
+
+                    // on which layer
+                    case "BDC":
+                    case "BMC":
+                        var layer = args.Count > 1 && args[0] is PdfName kind && kind.Text == "OC" ? args[1] : null;
+                        if (layer is PdfName called) layer = _file.Get(_file.Part(resources, "Properties"), called.Text);
+                        layers.Push(Layers.Hides(layer));
+                        if (layers.Peek()) _off.Push(layer);
+                        break;
+                    case "EMC":
+                        if (layers.Count > 0 && layers.Pop()) _off.Pop();
                         break;
 
                     // what is drawn
@@ -352,34 +449,34 @@ namespace CorelMcp.Host
                         path.Close();
                         break;
                     case "re":
-                        if ((n = Numbers(4)) == null) break;
-                        path.Begin(state.At.On(n[0], n[1]));
-                        path.To(state.At.On(n[0] + n[2], n[1]));
-                        path.To(state.At.On(n[0] + n[2], n[1] + n[3]));
-                        path.To(state.At.On(n[0], n[1] + n[3]));
-                        path.Close();
+                        if ((n = Numbers(4)) != null) path.Add(state.At.Corners(new Box { X0 = n[0], Y0 = n[1], X1 = n[0] + n[2], Y1 = n[1] + n[3] }));
                         break;
                     case "W":
                     case "W*":
                         framed = true;
+                        odd = word.Text == "W*";
                         break;
                     case "n":
                         Leave();
                         break;
-                    case "S":
                     case "s":
+                        path.Close();
+                        goto case "S";
+                    case "S":
                         Paint(false, true);
                         break;
                     case "f":
                     case "F":
                     case "f*":
-                        Paint(true, false);
+                        Paint(true, false, word.Text == "f*");
                         break;
-                    case "B":
-                    case "B*":
                     case "b":
                     case "b*":
-                        Paint(true, true);
+                        path.Close();
+                        goto case "B";
+                    case "B":
+                    case "B*":
+                        Paint(true, true, word.Text.Length > 1);
                         break;
 
                     // in what colour
@@ -397,44 +494,53 @@ namespace CorelMcp.Host
                         break;
                     case "cs":
                     case "CS":
-                        var ink = Ink(args.LastOrDefault(), resources);
+                        var ink = _inks.Of(args.LastOrDefault(), resources);
                         Colour(word.Text == "cs", ink, ink.First);
                         break;
                     case "sc":
                     case "SC":
                     case "scn":
                     case "SCN":
-                        var fills = word.Text[0] == 's';
-                        if (Named() != null) Pattern(fills);
-                        else if ((n = Numbers(1)) != null) Colour(fills, fills ? state.Fill : state.Line, n);
+                        if (Named() != null) Pattern(word.Text[0] == 's');
+                        else Mixed(word.Text[0] == 's');
                         break;
 
                     // pictures, and drawings in the drawing
                     case "sh":
-                        var shade = _file.Part(_file.Part(resources, "Shading"), Named() ?? "");
-                        if (shade != null)
+                        if (PdfFile.Dict(Resource("Shading", "shade", Named())) is PdfDict shade && !IsHidden())
+                        {
+                            var all = state.Frame;
                             Emit(new PdfMark
                             {
-                                What = "shape", Ink = Ink(shade["ColorSpace"], resources), Over = state.FillOver, Clear = state.Clear
-                            }, new List<Box> { state.Frame }, state);
+                                What = "shape", Ink = _inks.Of(shade["ColorSpace"], resources),
+                                Outline = () => new List<Spot[]> { Turn.None.Corners(all) }
+                            }, new List<Box> { all }, state, true);
+                        }
                         break;
                     case "Do":
-                        if (!(Resource("XObject", Named()) is PdfStream inner)) break;
-                        if (_file.Name(inner.Dict, "Subtype") == "Image") Picture(inner.Dict, state, resources, depth);
+                        if (!(Resource("XObject", "picture", Named()) is PdfStream inner) || IsHidden() || IsOff(inner.Dict["OC"])) break;
+                        if (_file.Name(inner.Dict, "Subtype") == "Image") Picture(inner, state, resources);
                         else Inner(inner, state, resources, depth);
                         break;
                     case "BI":
-                        Picture(Inline(reader), state, resources, depth);
+                        Picture(Inline(reader, resources), state, resources);
                         break;
 
                     // text
                     case "BT":
                         text = line = Turn.None;
                         break;
+                    case "ET":
+                        if (letters.Count == 0) break;
+                        foreach (var room in letters) path.Add(Turn.None.Corners(room));
+                        (framed, odd) = (true, false);
+                        letters.Clear();
+                        Leave();
+                        break;
                     case "Tf":
                         if ((n = Numbers(1)) == null) break;
                         state.Size = n[0];
-                        state.Font = Font(PdfFile.Dict(Resource("Font", args.OfType<PdfName>().LastOrDefault()?.Text)));
+                        state.Font = _fonts.Of(PdfFile.Dict(Resource("Font", "font", args.OfType<PdfName>().LastOrDefault()?.Text)));
                         break;
                     case "Tm":
                         if ((n = Numbers(6)) != null) text = line = Turn.Of(n);
@@ -478,9 +584,11 @@ namespace CorelMcp.Host
                         goto case "Tj";
                     case "Tj":
                         if (args.LastOrDefault() is byte[] said) Say(said);
+                        else Fault(Lacks);
                         break;
                     case "TJ":
-                        foreach (var part in args.LastOrDefault() as List<object> ?? new List<object>())
+                        if (!(args.LastOrDefault() is List<object> pieces)) Fault(Lacks);
+                        else foreach (var part in pieces)
                             if (part is byte[] piece) Say(piece);
                             else if (part is double back)
                                 text = new Turn { A = 1, D = 1, E = -back / 1000 * state.Size * state.Wide }.Then(text);
@@ -491,6 +599,24 @@ namespace CorelMcp.Host
                 }
                 args.Clear();
             }
+            foreach (var _ in layers.Where(hides => hides)) _off.Pop(); // a layer that is never left ends with the drawing
+            if (reader.Odd) Fault("a list or a text that isn't whole");
+        }
+
+        /// <summary>Whether what comes now lies on a layer that is switched off.</summary>
+        private bool IsHidden()
+        {
+            if (_off.Count == 0) return false;
+            Layers.Hid(_off.Peek());
+            return true;
+        }
+
+        /// <summary>The same of a thing that says itself which layer it is on.</summary>
+        private bool IsOff(object layer)
+        {
+            if (!Layers.Hides(layer)) return false;
+            Layers.Hid(layer);
+            return true;
         }
 
         private void Fault(string what)
@@ -501,58 +627,62 @@ namespace CorelMcp.Host
 
         // ------------------------------------------------------------ what is painted
 
-        private void Mark(string what, List<Box> boxes, State state, bool fill, int depth, PdfDict resources, double width = 0,
-            PdfFont font = null)
+        private void Mark(string what, List<Box> boxes, State state, bool fill, int depth, PdfDict resources, Func<List<Spot[]>> outline,
+            bool odd = false, double width = 0, PdfFont font = null)
         {
+            if (IsHidden()) return;
             var tile = fill ? state.FillTile : state.LineTile;
-            if (tile != null && _tiled == null)
+            var mark = new PdfMark
             {
-                // What it is filled with: the tile's own colours, pictures and lines, wherever the shape is.
-                _tiled = boxes.Select(box => Cut(box, state.Frame)).Where(box => box != null).Select(box => box.Value).ToList();
-                var with = new State { Frame = Everywhere, Clear = state.Clear };
-                if (_file.Number(tile.Dict, "PaintType", 1) == 2) // it has no colours of its own: the one it was given
-                {
-                    with.Fill = with.Line = fill ? state.Fill : state.Line;
-                    with.FillParts = with.LineParts = fill ? state.FillParts : state.LineParts;
-                }
-                if (_tiled.Count > 0) Inner(tile, with, resources, depth);
-                _tiled = null;
+                What = tile == null ? what : "pattern", Ink = fill ? state.Fill : state.Line, Parts = fill ? state.FillParts : state.LineParts,
+                Width = width, Font = font, Outline = outline, Odd = odd
+            };
+            if (tile == null || _tiled != null)
+            {
+                Emit(mark, boxes, state, fill);
                 return;
             }
-            Emit(new PdfMark
-            {
-                What = what, Ink = fill ? state.Fill : state.Line, Parts = fill ? state.FillParts : state.LineParts,
-                Over = fill ? state.FillOver : state.LineOver, Clear = state.Clear, Width = width, Font = font
-            }, boxes, state);
+            // What it is filled with: the tile's own colours, pictures and lines, wherever the shape is.
+            var with = new State { Frame = Everywhere, Group = new PdfGroup(state.Group, fill ? state.FillCover : state.LineCover, false, state.Masked) };
+            if (_file.Number(tile.Dict, "PaintType", 1) == 2) // it has no colours of its own: the one it was given
+                (with.Fill, with.Line, with.FillParts, with.LineParts) = (mark.Ink, mark.Ink, mark.Parts, mark.Parts);
+            mark.Parts = null;
+            Emit(mark, boxes, state, fill);
+            _tiled = mark.Boxes;
+            if (_tiled.Count > 0) Inner(tile, with, resources, depth);
+            _tiled = null;
         }
 
-        private void Emit(PdfMark mark, List<Box> boxes, State state)
+        private void Emit(PdfMark mark, List<Box> boxes, State state, bool fill)
         {
-            mark.Boxes = _tiled ?? new List<Box>(boxes.Count);
-            if (_tiled == null)
-                foreach (var box in boxes)
-                    if (Cut(box, state.Frame) is Box seen) mark.Boxes.Add(seen);
-            if (mark.Boxes.Count > 0) _each(mark);
+            mark.IsTile = _tiled != null;
+            mark.Boxes = _tiled ?? boxes.Select(box => Cut(box, state.Frame)).Where(box => box != null).Select(box => box.Value).ToList();
+            if (mark.Boxes.Count == 0) return;
+            (mark.Ink, mark.Parts) = mark.Ink.Plain(mark.Parts);
+            (mark.Frame, mark.Clip) = (state.Frame, state.Clip);
+            (mark.Over, mark.OverMode) = (fill ? state.FillOver : state.LineOver, state.OverMode);
+            (mark.Cover, mark.Group) = (fill ? state.FillCover : state.LineCover, state.Group);
+            (mark.Darkens, mark.Unsure) = (state.Darkens, state.Otherwise || state.Masked);
+            mark.Clear |= mark.Cover < 1 || mark.Darkens || mark.Unsure || mark.Group != null && !mark.Group.IsPlain;
+            _each(mark);
         }
 
-        private void Picture(PdfDict picture, State state, PdfDict resources, int depth)
+        private void Picture(PdfStream picture, State state, PdfDict resources)
         {
-            double Size(string whole, string brief) => _file.Number(picture, whole, _file.Number(picture, brief, 0));
-            double across = Size("Width", "W"), down = Size("Height", "H");
-            if (across < 1 || down < 1) return;
-            double wide = new Spot(0, 0).To(new Spot(state.At.A, state.At.B)) / 72;
-            double high = new Spot(0, 0).To(new Spot(state.At.C, state.At.D)) / 72;
-            var stencil = (_file.Get(picture, "ImageMask") ?? _file.Get(picture, "IM")) is bool only && only;
+            var at = state.At;
+            var all = new Box { X1 = 1, Y1 = 1 };
+            if (_tiled == null && Cut(at.On(all), state.Frame) == null || IsHidden()) return;
+            var photo = _pictures.Of(picture, resources);
+            if (photo.Wide < 1 || photo.High < 1) return;
+            double wide = new Spot(0, 0).To(new Spot(at.A, at.B)) / 72, high = new Spot(0, 0).To(new Spot(at.C, at.D)) / 72;
             Emit(new PdfMark
             {
-                What = "picture",
-                Ink = stencil ? state.Fill : Ink(picture["ColorSpace"] ?? picture["CS"], resources),
-                Parts = stencil ? state.FillParts : null,
+                What = "picture", Ink = photo.Ink ?? state.Fill, Parts = photo.Ink == null && state.FillTile == null ? state.FillParts : null,
                 // One dot of a single colour spread over a field is no coarse picture.
-                Dpi = across * down <= 4 || wide <= 0 || high <= 0 ? 0 : Math.Min(across / wide, down / high),
-                Over = state.FillOver,
-                Clear = state.Clear || _file.Get(picture, "SMask") is PdfStream
-            }, new List<Box> { state.At.On(new Box { X1 = 1, Y1 = 1 }) }, state);
+                Dpi = photo.Wide * photo.High <= 4 || wide <= 0 || high <= 0 ? 0 : Math.Min(photo.Wide / wide, photo.High / high),
+                Clear = _file.Get(picture.Dict, "SMask") is PdfStream,
+                Photo = photo, At = at, Outline = () => new List<Spot[]> { at.Corners(all) }
+            }, new List<Box> { at.On(all) }, state, true);
         }
 
         /// <summary>A drawing in the drawing, in its own frame.</summary>
@@ -564,167 +694,118 @@ namespace CorelMcp.Host
             var frame = _file.Numbers(drawing.Dict["BBox"], 4);
             if (frame != null && _tiled == null)
             {
-                var cut = Cut(inner.At.On(new Box { X0 = frame[0], Y0 = frame[1], X1 = frame[2], Y1 = frame[3] }), state.Frame);
+                var room = new PdfPath(_looking);
+                room.Add(inner.At.Corners(Room(frame)));
+                var cut = Cut(room.Whole, state.Frame);
                 if (cut == null) return;
                 inner.Frame = cut.Value;
+                if (!room.IsBox) inner.Clip = new PdfClip(state.Clip, room, false);
+            }
+            var how = _file.Part(drawing.Dict, "Group");
+            if (_file.Name(how, "S") == "Transparency")
+            {
+                bool Is(string what) => _file.Get(how, what) is bool said && said;
+                var group = new PdfGroup(state.Group, state.FillCover, state.Darkens, state.Masked || state.Otherwise, Is("K"));
+                // One that is laid as it is, and mixes with what lies under it, is no more than its parts.
+                var apart = Is("I") || group.Knocks || group.Cover < 1 || group.Darkens || group.Unsure;
+                if (apart) inner.Group = group;
+                (inner.FillCover, inner.LineCover) = (1, 1);
+                inner.Masked = inner.Darkens = inner.Otherwise = false;
             }
             Step(Another);
-            if (_file.Read(drawing) is byte[] data)
-                Draw(new[] { data }, _file.Part(drawing.Dict, "Resources") ?? resources, inner, depth + 1);
+            if (!_forms.TryGetValue(drawing, out var data))
+            {
+                data = _file.Read(drawing);
+                if (data != null && (_kept += data.Length) <= MostKept) _forms[drawing] = data;
+            }
+            if (data != null) Draw(new PdfReader(data), _file.Part(drawing.Dict, "Resources") ?? resources, inner, depth + 1);
         }
 
         private void Step(int steps)
         {
+            _looking.GoOn();
             if ((_steps += steps) > MostSteps) throw new InvalidDataException("there is more in it than can be looked at");
         }
 
-        /// <summary>A small picture written among the strokes: its head, the reader left after it.</summary>
-        private static PdfDict Inline(PdfReader reader)
+        /// <summary>A small picture written among the strokes, the words for its parts written out; the reader is left after it.</summary>
+        private PdfStream Inline(PdfReader reader, PdfDict resources)
         {
             var items = new List<object>();
             for (var one = reader.Next(); one != PdfReader.End && !PdfReader.Says(one, "ID"); one = reader.Next()) items.Add(one);
+            var said = new PdfDict(items);
+            var dict = new PdfDict(said.Keys.OrderBy(Briefly.ContainsKey) // a part that is said both ways is as its brief word has it
+                .SelectMany(key => new[] { new PdfName(Briefly.TryGetValue(key, out var whole) ? whole : key), said[key] }).ToList());
             var data = reader.Data;
-            for (var at = reader.At + 1; at + 2 < data.Length; at++)
+            var picture = new PdfStream { Dict = dict, Data = data, At = Math.Min(data.Length, reader.At + 1) };
+            // Its dots can spell its end (EI) too. When they are written as they are it is known how many there are, and one
+            // written in letters has an end of its own; after the true end come words.
+            var from = picture.At;
+            var packed = _file.Filters(dict).FirstOrDefault().name;
+            if (packed == "AHx" || packed == "ASCIIHexDecode" || packed == "A85" || packed == "ASCII85Decode")
+                while (from < data.Length && data[from] != '>') from++;
+            else if (packed == null)
             {
-                if (data[at] != 'E' || data[at + 1] != 'I' || !PdfReader.IsSpace(data[at - 1]) || !PdfReader.IsSpace(data[at + 2])) continue;
-                // Dots can spell EI too: after the true one come words.
+                var ink = _inks.Of(dict["ColorSpace"], resources);
+                var bits = _file.Get(dict, "ImageMask") is bool only && only ? 1
+                    : _file.Number(dict, "BitsPerComponent", 8) * (ink.Table != null ? 1 : ink.Parts);
+                from = (int)Math.Min(data.Length, from + _file.Number(dict, "Height", 0) * Math.Ceiling(_file.Number(dict, "Width", 0) * bits / 8));
+            }
+            var end = End(data, from);
+            if (end < 0) end = End(data, picture.At); // it has fewer than it says
+            if (end < 0) Fault("a small picture without an end");
+            picture.Length = (end < 0 ? data.Length : end) - picture.At;
+            reader.At = end < 0 ? data.Length : end + 2;
+            return picture;
+        }
+
+        /// <summary>Where the next word is that says a small picture is over; -1: nowhere.</summary>
+        private static int End(byte[] data, int from)
+        {
+            for (var at = from; at + 1 < data.Length; at++)
+            {
+                if (data[at] != 'E' || data[at + 1] != 'I' || at + 2 < data.Length && !PdfReader.IsSpace(data[at + 2])) continue;
                 var words = true;
                 for (var i = at + 3; i < Math.Min(at + 15, data.Length) && words; i++)
                     words = data[i] <= 126 && (data[i] >= 32 || PdfReader.IsSpace(data[i]));
-                if (!words) continue;
-                reader.At = at + 2;
-                return new PdfDict(items);
+                if (words) return at;
             }
-            reader.At = data.Length;
-            return new PdfDict(items);
+            return -1;
         }
 
         private void Setting(State state, PdfDict how)
         {
-            state.Width = _file.Number(how, "LW", state.Width);
+            state.Pen.Width = _file.Number(how, "LW", state.Pen.Width);
+            state.Pen.Cap = (int)_file.Number(how, "LC", state.Pen.Cap);
+            state.Pen.Join = (int)_file.Number(how, "LJ", state.Pen.Join);
+            state.Pen.Limit = _file.Number(how, "ML", state.Pen.Limit);
             if (_file.Get(how, "OP") is bool line) state.LineOver = state.FillOver = line;
             if (_file.Get(how, "op") is bool fill) state.FillOver = fill;
-            if (how["ca"] == null && how["CA"] == null && how["SMask"] == null && how["BM"] == null) return;
-            var mode = (_file.Get(how, "BM") as List<object>)?.FirstOrDefault() ?? _file.Get(how, "BM");
-            state.Clear = _file.Number(how, "ca", 1) < 1 || _file.Number(how, "CA", 1) < 1 || _file.Part(how, "SMask") != null ||
-                          mode is PdfName name && name.Text != "Normal" && name.Text != "Compatible";
-        }
-
-        // ------------------------------------------------------------ colours and letters
-
-        private PdfInk Ink(object space, PdfDict resources, int depth = 0)
-        {
-            space = _file.Get(space);
-            if (space is PdfName name)
-                switch (name.Text)
-                {
-                    case "DeviceGray":
-                    case "CalGray":
-                    case "G":
-                        return PdfInk.Gray;
-                    case "DeviceRGB":
-                    case "CalRGB":
-                    case "RGB":
-                        return PdfInk.Rgb;
-                    case "DeviceCMYK":
-                    case "CMYK":
-                        return PdfInk.Cmyk;
-                    default:
-                        var named = depth > 8 ? null : _file.Get(_file.Part(resources, "ColorSpace"), name.Text);
-                        if (named != null) return Ink(named, resources, depth + 1);
-                        if (name.Text != "Pattern") Fault("a colour space that isn't in the file");
-                        return PdfInk.Unknown;
-                }
-            if (!(space is List<object> list) || list.Count == 0 || depth > 8) return PdfInk.Unknown;
-            if (!_inks.TryGetValue(list, out var ink)) _inks[list] = ink = Listed(list, resources, depth);
-            return ink;
-        }
-
-        private PdfInk Listed(List<object> list, PdfDict resources, int depth)
-        {
-            var second = list.Count > 1 ? _file.Get(list[1]) : null;
-            switch ((_file.Get(list[0]) as PdfName)?.Text)
+            state.OverMode = (int)_file.Number(how, "OPM", state.OverMode);
+            state.FillCover = _file.Number(how, "ca", state.FillCover);
+            state.LineCover = _file.Number(how, "CA", state.LineCover);
+            if (how["SMask"] != null) state.Masked = _file.Part(how, "SMask") != null;
+            if (_file.Get(how, "Font") is List<object> font && font.Count > 1)
             {
-                case "ICCBased":
-                    var parts = _file.Number(PdfFile.Dict(second), "N", 0);
-                    return parts == 1 ? PdfInk.Gray : parts == 3 ? PdfInk.Rgb : parts == 4 ? PdfInk.Cmyk : PdfInk.Unknown;
-                case "Lab":
-                    return PdfInk.Lab;
-                case "Indexed":
-                case "I":
-                    // A table of colours: what is written is a place in it, so its first one says nothing of white.
-                    var of = Ink(second, resources, depth + 1);
-                    return new PdfInk(of.Kind, 0, of.Named);
-                case "Separation":
-                case "DeviceN":
-                    var names = (second is List<object> several ? several.Select(_file.Get) : new[] { second })
-                        .OfType<PdfName>().Select(one => one.Text).ToArray();
-                    var own = names.Where(one => !Process.Contains(one)).ToArray();
-                    return own.Length > 0 ? new PdfInk("spot", names.Length, own) : new PdfInk("cmyk", names.Length);
-                case "Pattern": // with the colour space of tiles that have no colours of their own
-                    return second == null ? PdfInk.Unknown : Ink(second, resources, depth + 1);
-                default:
-                    return Ink(list[0], resources, depth + 1);
+                state.Font = _fonts.Of(PdfFile.Dict(_file.Get(font[0])));
+                state.Size = _file.Get(font[1]) as double? ?? state.Size;
             }
-        }
-
-        private PdfFont Font(PdfDict dict)
-        {
-            if (dict == null) return null;
-            if (_fonts.TryGetValue(dict, out var font)) return font;
-            _fonts[dict] = font = new PdfFont { Name = Plain(_file.Name(dict, "BaseFont") ?? _file.Name(dict, "Name") ?? "?") };
-            var kind = _file.Name(dict, "Subtype");
-            var inner = (_file.Get(dict, "DescendantFonts") as List<object>)?.Select(_file.Get).OfType<PdfDict>().FirstOrDefault();
-            font.Wide = kind == "Type0";
-            var about = _file.Part(inner ?? dict, "FontDescriptor");
-            font.Inside = kind == "Type3" || new[] { "FontFile", "FontFile2", "FontFile3" }.Any(one => _file.Get(about, one) is PdfStream);
-            font.Up = Math.Max(300, Math.Min(1200, _file.Number(about, "CapHeight", _file.Number(about, "Ascent", font.Up))));
-            font.Down = -Math.Min(400, Math.Abs(_file.Number(about, "Descent", font.Down)));
-            if (font.Wide)
-            {
-                font.Usual = _file.Number(inner, "DW", 1000);
-                Spans(font, (_file.Get(inner, "W") as List<object>)?.Select(_file.Get).ToList() ?? new List<object>());
-                return font;
-            }
-            font.Usual = _file.Number(about, "MissingWidth", font.Usual);
-            var first = (int)_file.Number(dict, "FirstChar", 0);
-            // A letter drawn by hand (Type 3) is measured in a scale of its own.
-            var scale = kind == "Type3" ? 1000 * Math.Abs(_file.Numbers(dict["FontMatrix"], 6)?[0] ?? 0.001) : 1;
-            var widths = _file.Numbers(dict["Widths"], 1) ?? new double[0];
-            for (var i = 0; i < widths.Length; i++) font.Widths[first + i] = widths[i] * scale;
-            return font;
-        }
-
-        /// <summary>Widths as a font of many letters lists them: 5 [500 600], or 7 20 1000 for a run of one width.</summary>
-        private void Spans(PdfFont font, List<object> list)
-        {
-            var most = 300000; // widths said over and over would take for ever
-            for (var i = 0; i + 1 < list.Count && most > 0; i++)
-            {
-                if (!(list[i] is double first)) continue;
-                if (list[i + 1] is List<object> each)
-                {
-                    var widths = each.Select(_file.Get).OfType<double>().ToArray();
-                    for (var at = 0; at < widths.Length; at++, most--) font.Widths[(int)first + at] = widths[at];
-                    i++;
-                }
-                else if (i + 2 < list.Count && list[i + 1] is double last && list[i + 2] is double width)
-                {
-                    for (var code = Math.Max(0, (int)first); code <= Math.Min(last, 65535); code++, most--) font.Widths[code] = width;
-                    i += 2;
-                }
-            }
-        }
-
-        /// <summary>ABCDEF+Arial-BoldMT, a part of a font put in the file, by the font's own name.</summary>
-        private static string Plain(string name)
-        {
-            return name.Length > 7 && name[6] == '+' && name.Take(6).All(char.IsUpper) ? name.Substring(7) : name;
+            var mode = _file.Get(how, "BM");
+            if (mode is List<object> several) mode = several.Select(_file.Get).FirstOrDefault();
+            if (!(mode is PdfName way)) return;
+            state.Darkens = way.Text == "Multiply" || way.Text == "Darken";
+            state.Otherwise = !state.Darkens && way.Text != "Normal" && way.Text != "Compatible";
         }
 
         // ------------------------------------------------------------ where
 
         private static readonly Box Everywhere = new Box { X0 = -1e9, Y0 = -1e9, X1 = 1e9, Y1 = 1e9 };
+        private static readonly Box Nowhere = new Box { X0 = 1, Y0 = 1, X1 = -1, Y1 = -1 };
+
+        /// <summary>A rectangle as a file has it: any two corners that lie across.</summary>
+        private static Box Room(double[] n)
+        {
+            return Turn.None.On(new Box { X0 = n[0], Y0 = n[1], X1 = n[2], Y1 = n[3] });
+        }
 
         private static Box Grown(Box box, double by)
         {
@@ -740,82 +821,6 @@ namespace CorelMcp.Host
                 X1 = Math.Min(box.X1, frame.X1), Y1 = Math.Min(box.Y1, frame.Y1)
             };
             return cut.X0 <= cut.X1 && cut.Y0 <= cut.Y1 ? cut : (Box?)null;
-        }
-
-        /// <summary>The path being drawn: the box round each of its parts, its bends by where they really go.</summary>
-        private sealed class Path
-        {
-            public readonly List<Box> Boxes = new List<Box>();
-            private Box _box;
-            private bool _any;
-            private Spot _first;
-
-            public Spot Here { get; private set; }
-
-            public Box Whole => Boxes.Count == 0 ? new Box { X0 = 1, X1 = -1 } : new Box
-            {
-                X0 = Boxes.Min(box => box.X0), Y0 = Boxes.Min(box => box.Y0),
-                X1 = Boxes.Max(box => box.X1), Y1 = Boxes.Max(box => box.Y1)
-            };
-
-            public void Begin(Spot at)
-            {
-                End();
-                _first = Here = at;
-            }
-
-            public void To(Spot at)
-            {
-                Take(Here);
-                Take(at);
-                Here = at;
-            }
-
-            public void Bend(Spot one, Spot two, Spot at)
-            {
-                var from = Here;
-                To(at);
-                if (_box.Has(one) && _box.Has(two)) return;
-                foreach (var t in Ends(from.X, one.X, two.X, at.X).Concat(Ends(from.Y, one.Y, two.Y, at.Y)))
-                    Take(new Spot(On(from.X, one.X, two.X, at.X, t), On(from.Y, one.Y, two.Y, at.Y, t)));
-            }
-
-            public void Close()
-            {
-                Here = _first;
-            }
-
-            /// <summary>That part is whole; one of a single place is none.</summary>
-            public void End()
-            {
-                if (_any) Boxes.Add(_box);
-                _any = false;
-            }
-
-            private void Take(Spot at)
-            {
-                if (!_any) _box = new Box { X0 = at.X, Y0 = at.Y, X1 = at.X, Y1 = at.Y };
-                _any = true;
-                _box.X0 = Math.Min(_box.X0, at.X);
-                _box.Y0 = Math.Min(_box.Y0, at.Y);
-                _box.X1 = Math.Max(_box.X1, at.X);
-                _box.Y1 = Math.Max(_box.Y1, at.Y);
-            }
-
-            private static double On(double a, double b, double c, double d, double t)
-            {
-                var s = 1 - t;
-                return s * s * s * a + 3 * s * s * t * b + 3 * s * t * t * c + t * t * t * d;
-            }
-
-            /// <summary>Where along a bend it turns back in one direction.</summary>
-            private static IEnumerable<double> Ends(double a, double b, double c, double d)
-            {
-                double p = d - a + 3 * (b - c), q = 2 * (a - 2 * b + c), r = b - a;
-                if (Math.Abs(p) < 1e-12) return new[] { -r / q }.Where(t => t > 0 && t < 1);
-                var root = Math.Sqrt(q * q - 4 * p * r);
-                return new[] { (-q + root) / (2 * p), (-q - root) / (2 * p) }.Where(t => t > 0 && t < 1);
-            }
         }
     }
 }

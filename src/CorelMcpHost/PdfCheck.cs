@@ -29,18 +29,20 @@ namespace CorelMcp.Host
 
         /// <summary>The fewest dots an inch a picture may have, as large as it is printed.</summary>
         public double Dpi;
+
+        /// <summary>Only some of what is on a page went out: how large it is follows from that.</summary>
+        public bool Part;
     }
 
     /// <summary>
     /// Reads a PDF back as a print shop does before it takes a job, and tells what the shop would call about: a size or a
     /// bleed that isn't the one asked for, a picture or a background that ends at the cut line, colours of a screen, letters
-    /// that aren't in the file, coarse pictures, lines too thin to print.
+    /// that aren't in the file, coarse pictures, lines too thin to print, data that breaks off.
     /// </summary>
     internal sealed class PdfCheck
     {
-        /// <summary>How near two places are one, mm; and how far past the cut a thing may end and still end at it.</summary>
+        /// <summary>How near two places are one, mm.</summary>
         private const double Same = 0.1;
-        private const double Short = 0.5;
 
         /// <summary>How far from the size it was planned at, mm, a page may be.</summary>
         private const double Within = 0.2;
@@ -53,6 +55,7 @@ namespace CorelMcp.Host
 
         private const int Shown = 5;
 
+        /// <summary>The print shops' standards: X-1a has room for a press's own colours alone, X-4 for what is transparent.</summary>
         private static readonly (string name, string says)[] Standards =
         {
             ("x1a", "PDF/X-1a"), ("x3", "PDF/X-3"), ("x4", "PDF/X-4")
@@ -60,32 +63,39 @@ namespace CorelMcp.Host
 
         private readonly PdfPlan _plan;
         private readonly PdfFile _file;
+        private readonly Looking _looking;
+        private readonly PdfPaint _paint;
         private readonly List<string> _problems = new List<string>();
         private readonly List<string> _notes = new List<string>();
 
         private readonly Dictionary<string, int> _inks = new Dictionary<string, int>();
-        private readonly List<string> _wrong = new List<string>();
-        private int _wrongs;
         private readonly HashSet<string> _outside = new HashSet<string>(), _inside = new HashSet<string>();
-        private readonly Places _coarse = new Places(), _thin = new Places(), _lost = new Places(), _every = new Places();
-        private readonly List<string> _ends = new List<string>(), _stops = new List<string>(), _empty = new List<string>();
+        private readonly SortedSet<string> _closed = new SortedSet<string>();
+        private readonly Places _wrong = new Places(), _coarse = new Places(), _thin = new Places(), _lost = new Places(),
+            _every = new Places(), _damaged = new Places(), _cut = new Places(), _empty = new Places();
+        private readonly Dictionary<PdfTrouble, Places> _sides = new Dictionary<PdfTrouble, Places>();
         private int _pictures;
         private double _dpi = double.MaxValue, _width = double.MaxValue, _ink;
         private string _dpiAt = "", _inkAt = "";
-        private readonly Dictionary<string, int> _faults = new Dictionary<string, int>();
         private (double far, string what, string at)? _nearest;
         private bool _clear, _marks;
 
-        private PdfCheck(PdfPlan plan, PdfFile file)
+        /// <summary>What nothing in it may be drawn in anything else than: as it was planned, or as its standard has it.</summary>
+        private string _colors;
+
+        private PdfCheck(PdfPlan plan, PdfFile file, Looking looking)
         {
             _plan = plan;
             _file = file;
+            _looking = looking;
+            if (!file.Locked) _paint = new PdfPaint(file, looking);
         }
 
         /// <summary>Look at a file. One that can't be read throws.</summary>
-        public static JsonObject Of(string path, PdfPlan plan)
+        public static JsonObject Of(string path, PdfPlan plan, Looking looking = null)
         {
-            return new PdfCheck(plan, new PdfFile(path)).Look();
+            looking = looking ?? new Looking();
+            return new PdfCheck(plan, new PdfFile(path, looking), looking).Look();
         }
 
         /// <summary>Places of one kind of trouble: the worst of them first, and how many there are.</summary>
@@ -112,23 +122,21 @@ namespace CorelMcp.Host
         private JsonObject Look()
         {
             var said = new JsonObject { ["clean"] = false };
-            var pages = _file.Pages();
-            Measure(pages, said);
-            if (_file.Locked) _problems.Add("a password locks it: what is on its pages can't be read, and a shop can't use it");
-            else
-            {
-                for (var i = 0; i < pages.Count; i++) new Sheet(this, pages[i], pages.Count == 1 ? "" : " on page " + (i + 1)).Look();
-                Tell(said);
-            }
             var standard = Standard();
+            var pages = _file.Pages(standard != null);
+            Measure(pages, said);
+            bool Is(string says) => standard != null && standard.IndexOf(says, StringComparison.OrdinalIgnoreCase) >= 0;
+            var held = Standards.FirstOrDefault(one => _plan.Standard == null ? Is(one.says) : one.name == _plan.Standard);
+            _colors = held.name == "x1a" && _plan.Colors != "gray" ? "cmyk" : _plan.Colors;
+            for (var i = 0; i < pages.Count && !_file.Locked; i++) new Sheet(this, pages[i], pages.Count == 1 ? "" : " on page " + (i + 1)).Look();
+            if (_file.Missing > 0) _problems.Add(Counted(_file.Missing, "page") + " it says it has can't be read: it is damaged. Export it anew");
+            if (_file.Searched) _problems.Add("its table of contents is broken, which some programs put right and others don't. Export it anew");
+            if (_file.Locked) _problems.Add("a password locks it: what is on its pages can't be read, and a shop can't use it");
+            else Tell(said);
             if (standard != null) said["standard"] = standard;
-            if (_plan.Standard != null)
-            {
-                var asked = Standards.First(one => one.name == _plan.Standard).says;
-                if (standard == null || standard.IndexOf(asked, StringComparison.OrdinalIgnoreCase) < 0)
-                    _problems.Add("it isn't " + asked + ": it says " + (standard ?? "nothing of a standard"));
-                if (_clear && _plan.Standard != "x4") _problems.Add("something in it is transparent, which " + asked + " has no room for");
-            }
+            if (held.name != null && !Is(held.says)) _problems.Add("it isn't " + held.says + ": it says " + (standard ?? "nothing of a standard"));
+            if (_clear && held.name != null && held.name != "x4")
+                _problems.Add("something in it is transparent, which " + held.says + " has no room for");
 
             said["clean"] = _problems.Count == 0;
             foreach (var (key, told) in new[] { ("problems", _problems), ("notes", _notes) })
@@ -161,7 +169,7 @@ namespace CorelMcp.Host
                 _problems.Add((pages.Count == 1 ? "it" : "page " + (i + 1)) + " measures " + Of(sizes[i], 2) + " mm, not " + Of((a, b), 2));
                 if (pages.Count > 1 && _plan.Size != null) break;
             }
-            if (_plan.Bleed != null && Math.Abs(least - _plan.Bleed.Value) > Within)
+            if (_plan.Bleed != null && least < _plan.Bleed.Value - Within) // more of it does no harm
                 _problems.Add(least <= 0 ? "it has no bleed: asked for " + Number(_plan.Bleed.Value, 1) + " mm"
                     : "its bleed is " + Number(least, 1) + " mm, not " + Number(_plan.Bleed.Value, 1));
         }
@@ -186,8 +194,7 @@ namespace CorelMcp.Host
 
         private static (double width, double height) Size(PdfPage page)
         {
-            double width = page.Trim.Width * page.Mm, height = page.Trim.Height * page.Mm;
-            return page.Turned ? (height, width) : (width, height);
+            return (page.Trim.Width * page.Mm, page.Trim.Height * page.Mm);
         }
 
         /// <summary>How far a page goes on round what it is cut to, where it goes on least.</summary>
@@ -201,11 +208,13 @@ namespace CorelMcp.Host
         /// <summary>What all the pages have shown.</summary>
         private void Tell(JsonObject said)
         {
-            if (_file.Broken > 0) _faults["a part that breaks off"] = _file.Broken;
-            if (_faults.Count > 0)
+            var faults = _paint.Faults;
+            if (_file.Broken > 0) faults["a part whose data is damaged"] = _file.Broken;
+            if (faults.Count > 0)
                 _problems.Add("it is broken, and what a program shows of it differs from one to the next: " +
-                              string.Join(", ", _faults.OrderByDescending(one => one.Value).Select(one => one.Key + " (" + one.Value + ")")) +
+                              string.Join(", ", faults.OrderByDescending(one => one.Value).Select(one => one.Key + " (" + one.Value + ")")) +
                               ". Export it anew, with other settings if it comes out so again");
+            if (_damaged.Count > 0) _problems.Add("the data of a picture is damaged, and a part of it isn't printed or not as it was: " + _damaged);
             var inks = new JsonObject();
             foreach (var ink in _inks.OrderByDescending(one => one.Value)) inks[ink.Key] = ink.Value;
             said["colors"] = inks;
@@ -217,12 +226,13 @@ namespace CorelMcp.Host
             if (fonts.Count > 0) said["fonts"] = new JsonArray(fonts.Take(20).Select(one => (JsonValue)one).ToArray());
             if (_marks) said["cropMarks"] = true;
 
-            if (_empty.Count > 0) _problems.Add("nothing is drawn" + string.Join(",", _empty.Take(8)));
-            if (_ends.Count > 0)
-                _problems.Add("what reaches the cut line ends there, and a cut a hair off leaves a white edge: draw it on into " +
-                              "the bleed: " + First(_ends));
-            if (_wrongs > 0)
-                _problems.Add("not everything is " + _plan.Colors + ": " + First(_wrong, _wrongs));
+            if (_empty.Count > 0) _problems.Add("nothing is drawn " + _empty);
+            Told(PdfTrouble.Ends, _problems, "what reaches the cut line ends there, and a cut a hair off leaves a white edge: draw it on into the bleed");
+            Told(PdfTrouble.Changes, _problems, "past the cut line lies something else than inside it, and a cut a hair off shows a thin " +
+                                                "line of it: draw what is inside on into the bleed");
+            Told(PdfTrouble.Line, _problems, "something thin lies along the cut line, and a cut a hair off leaves a part of it: take it away or move it");
+            if (_wrong.Count > 0)
+                _problems.Add("not everything is " + _colors + (_colors == _plan.Colors ? "" : ", as PDF/X-1a has it") + ": " + _wrong);
             if (_plan.Curves && fonts.Count > 0) _problems.Add("it still has text, not curves: in " + string.Join(", ", fonts.Take(8)));
             if (_outside.Count > 0)
                 _problems.Add("letters that aren't in the file, so a printer without them puts others: " +
@@ -234,7 +244,11 @@ namespace CorelMcp.Host
                 _problems.Add("drawn in the registration colour, every ink at once, which is for marks beside the page: " + _every);
 
             if (_plan.Dpi <= 0 && _dpi < 150) _notes.Add("the coarsest picture has " + Number(_dpi, 0) + " dots an inch as large as it is printed: " + _dpiAt);
-            if (_stops.Count > 0) _notes.Add("some of it goes past the cut line, but not to the bleed's edge: " + First(_stops));
+            Told(PdfTrouble.Stops, _notes, "some of it goes past the cut line, but not to the bleed's edge");
+            Told(PdfTrouble.MayChange, _notes, "something ends at the cut line, and whether what follows in the bleed looks the same can't be told " +
+                                               "here: look at it");
+            if (_plan.Bleed == null && !_plan.Part) Told(PdfTrouble.Bare, _notes, "it has no bleed, and what is printed reaches the edge");
+            if (_cut.Count > 0) _notes.Add("text that lies on the cut line, or hard by it: " + _cut);
             if (_thin.Count > 0)
                 _notes.Add("lines thinner than 0.09 mm (a quarter point) may not print: " + _thin);
             if (_nearest != null && _plan.Bleed > 0 && _nearest.Value.far < _plan.Bleed)
@@ -242,12 +256,18 @@ namespace CorelMcp.Host
                            _nearest.Value.what);
             if (_ink > MostInk)
                 _notes.Add("as much as " + Number(_ink, 0) + " % ink in one place, more than most papers take (" + Number(MostInk, 0) + "): " + _inkAt);
+            if (_closed.Count > 0)
+                _notes.Add("pictures packed in a way that isn't opened here (" + string.Join(", ", _closed) + "): whether they are whole isn't known");
+            if (_paint.Layers.Hidden.Count > 0)
+                _notes.Add("layers that are switched off, so nothing on them is printed: " + string.Join(", ", _paint.Layers.Hidden.Take(8)));
+            if (_paint.Notes > 0)
+                _notes.Add(Counted(_paint.Notes, "note, stamp or form field in it that prints too", "notes, stamps or form fields in it that print too"));
+            if (_plan.Part) _notes.Add("only some of the page's shapes went out, so what it measures was held to nothing");
         }
 
-        private static string First(List<string> places, int count = -1)
+        private void Told(PdfTrouble trouble, List<string> to, string what)
         {
-            if (count < 0) count = places.Count;
-            return string.Join("; ", places.Take(Shown)) + (count > Shown ? " and " + (count - Shown) + " more" : "");
+            if (_sides.TryGetValue(trouble, out var places)) to.Add(what + ": " + places);
         }
 
         /// <summary>The print shops' standard it says it keeps, in its properties or in what it tells of itself.</summary>
@@ -269,7 +289,7 @@ namespace CorelMcp.Host
             private readonly PdfCheck _check;
             private readonly PdfPage _page;
             private readonly string _called;
-            private readonly Edge[] _edges;
+            private readonly PdfEdge[] _edges;
             private readonly List<Box> _fields = new List<Box>();
             private int _marks;
 
@@ -278,90 +298,84 @@ namespace CorelMcp.Host
                 _check = check;
                 _page = page;
                 _called = called;
-                Box trim = page.Trim, bleed = page.Bleed;
-                _edges = new[]
-                {
-                    new Edge("left", trim.X0 - bleed.X0), new Edge("right", bleed.X1 - trim.X1),
-                    new Edge("bottom", trim.Y0 - bleed.Y0), new Edge("top", bleed.Y1 - trim.Y1)
-                };
+                _edges = PdfEdge.Sides.Select((_, side) => new PdfEdge(side, page, check._looking)).ToArray();
             }
 
             public void Look()
             {
-                var paint = new PdfPaint(_check._file, Take);
-                paint.Page(_page);
-                foreach (var fault in paint.Faults)
-                {
-                    _check._faults.TryGetValue(fault.Key, out var count);
-                    _check._faults[fault.Key] = count + fault.Value;
-                }
-                if (_marks == 0) _check._empty.Add(_called.Length == 0 ? " on it" : _called);
-                foreach (var edge in _edges)
-                {
-                    if (edge.Bleed * _page.Mm <= Same) continue;
-                    foreach (var (from, to, past) in edge.Bare(Same / _page.Mm))
+                _check._paint.Page(_page, Take);
+                if (_marks == 0) _check._empty.Add(_called.Length == 0 ? "on it" : _called.Substring(1));
+                for (var side = 0; side < _edges.Length; side++)
+                    foreach (var place in _edges[side].Places())
                     {
-                        var mm = (to - from) * _page.Mm;
-                        if (mm <= 1) continue;
-                        var told = edge.Side + " from " + Number(Along(edge, from), 0) + " to " + Number(Along(edge, to), 0) + " mm";
-                        if (past * _page.Mm < Short) _check._ends.Add(told + _called);
-                        else _check._stops.Add(Number(past * _page.Mm, 1) + " mm " + told + _called);
+                        if (!_check._sides.TryGetValue(place.Kind, out var places)) _check._sides[place.Kind] = places = new Places();
+                        places.Add((place.Kind == PdfTrouble.Stops ? Past(place) : "") + PdfEdge.Sides[side] + " from " +
+                                   Number(place.From, 0) + " to " + Number(place.To, 0) + " mm" + (place.Kind == PdfTrouble.Ends ? Off(place) : "") + _called);
                     }
-                }
             }
 
-            private double Along(Edge edge, double at)
+            /// <summary>How far past the cut line something goes that ends before the bleed does.</summary>
+            private static string Past(PdfPlace place)
             {
-                return (at - (edge.Side == "left" || edge.Side == "right" ? _page.Trim.Y0 : _page.Trim.X0)) * _page.Mm;
+                return Number(place.Past, 1) + (place.Most - place.Past > Same ? " to " + Number(place.Most, 1) : "") + " mm ";
+            }
+
+            /// <summary>How far off the cut line something ends, when that isn't at it.</summary>
+            private static string Off(PdfPlace place)
+            {
+                var far = Math.Abs(place.Most) >= Math.Abs(place.Past) ? place.Most : place.Past;
+                return Math.Abs(far) <= Same ? "" : ", " + (place.Most - place.Past > Same ? "up to " : "") + Number(Math.Abs(far), 1) + " mm " +
+                                                    (far < 0 ? "before" : "past") + " it";
             }
 
             /// <summary>One thing the page paints.</summary>
             private void Take(PdfMark mark)
             {
+                foreach (var edge in _edges) edge.Take(mark);
+                if (mark.Clear) _check._clear = true;
+                if (mark.Photo != null) Sound(mark);
+                if (mark.What == "pattern" || !mark.IsSeen) return; // what a pattern is made of comes by itself
                 var trim = _page.Trim;
+                var ink = mark.Ink;
+                // What lies wholly beside the page is there for the printer: marks, a strip of colours, a name. What only
+                // touches the cut line there may be a mark too, or else what is meant to be its bleed.
                 var hair = Same / _page.Mm;
-                // What lies wholly beside the page is there for the printer: marks, a strip of colours, a name.
-                var here = mark.Boxes.Where(box => box.X1 > trim.X0 + hair && box.X0 < trim.X1 - hair && box.Y1 > trim.Y0 + hair &&
-                                                   box.Y0 < trim.Y1 - hair).ToList();
+                var by = mark.What == "line" || ink.Named.Contains(PdfInk.Every) ? hair : -hair;
+                var here = mark.Boxes.Where(box => box.X1 > trim.X0 + by && box.X0 < trim.X1 - by && box.Y1 > trim.Y0 + by &&
+                                                   box.Y0 < trim.Y1 - by).ToList();
                 if (here.Count == 0)
                 {
                     if (mark.What == "line") _check._marks = true;
                     return;
                 }
-                _marks++;
-                var ink = mark.Ink;
                 if (mark.Font != null) (mark.Font.Inside ? _check._inside : _check._outside).Add(mark.Font.Name);
-                if (mark.Clear) _check._clear = true;
+                if (mark.IsLost) _check._lost.Add(What(mark, here[0]));
                 if (mark.IsBare)
                 {
-                    if (mark.Over) _check._lost.Add(What(mark, here[0]));
                     // White on a colour is seen, and cut into, as any other; on nothing it is the paper itself.
-                    foreach (var box in here)
-                        if (_fields.Any(field => field.Has(box.Middle))) Edges(mark, box, hair);
+                    var seen = here.Where(box => _fields.Any(field => field.Has(box.Middle))).ToList();
+                    foreach (var box in seen) Near(mark, box, hair);
+                    if (seen.Count > 0) Thin(mark, seen[0], "white ");
                     return;
                 }
 
+                _marks++;
                 if (ink.Named.Contains(PdfInk.Every)) _check._every.Add(What(mark, here[0]));
                 foreach (var name in ink.Kind == "spot" ? ink.Named : new[] { ink.Kind })
                 {
                     _check._inks.TryGetValue(name, out var count);
                     _check._inks[name] = count + 1;
                 }
-                // Black and its greys are one of the four inks; named inks are asked for by their names.
-                if (_check._plan.Colors != null && ink.Kind != "spot" && ink.Kind != "unknown" && ink.Kind != _check._plan.Colors &&
-                    !(ink.Kind == "gray" && _check._plan.Colors == "cmyk"))
-                    if (_check._wrongs++ < Shown) _check._wrong.Add(ink.Kind + " " + What(mark, here[0]));
-                if (ink.Kind == "cmyk" && mark.Parts != null && mark.Parts.Sum() * 100 > _check._ink)
+                // Black and its greys are fine beside any colours; named inks are asked for by their names.
+                if (_check._colors != null && ink.Kind != "spot" && ink.Kind != "gray" && ink.Kind != _check._colors)
+                    _check._wrong.Add((ink.Kind == "unknown" ? "of unknown colours, " : ink.Kind + " ") + What(mark, here[0]));
+                if (ink.IsInks && mark.Parts != null && mark.Parts.Sum() * 100 > _check._ink)
                 {
                     _check._ink = mark.Parts.Sum() * 100;
                     _check._inkAt = What(mark, here[0]);
                 }
-                if (mark.What == "line" && ink.Kind != "spot")
-                {
-                    var width = mark.Width * _page.Mm;
-                    _check._width = Math.Min(_check._width, width);
-                    if (width < Thinnest) _check._thin.Add(Number(width, 3) + " mm " + At(here[0]), width);
-                }
+                if (mark.Photo?.Inks != null && mark.Photo.MostInk > Math.Max(MostInk, _check._ink)) Inky(mark, here[0]);
+                if (ink.Kind != "spot") Thin(mark, here[0]);
                 if (mark.What == "picture")
                 {
                     _check._pictures++;
@@ -379,29 +393,53 @@ namespace CorelMcp.Host
                 }
                 foreach (var box in here)
                 {
-                    Edges(mark, box, hair);
+                    Near(mark, box, hair);
                     if (_fields.Count < 200 && Math.Min(box.Width, box.Height) * _page.Mm > 5) _fields.Add(box);
                 }
             }
 
-            private void Edges(PdfMark mark, Box box, double hair)
+            private void Thin(PdfMark mark, Box box, string colour = "")
             {
-                var trim = _page.Trim;
-                Side(mark, box, _edges[0], trim.X0 - box.X0, Math.Max(box.Y0, trim.Y0), Math.Min(box.Y1, trim.Y1), hair);
-                Side(mark, box, _edges[1], box.X1 - trim.X1, Math.Max(box.Y0, trim.Y0), Math.Min(box.Y1, trim.Y1), hair);
-                Side(mark, box, _edges[2], trim.Y0 - box.Y0, Math.Max(box.X0, trim.X0), Math.Min(box.X1, trim.X1), hair);
-                Side(mark, box, _edges[3], box.Y1 - trim.Y1, Math.Max(box.X0, trim.X0), Math.Min(box.X1, trim.X1), hair);
+                if (mark.What != "line") return;
+                var width = mark.Width * _page.Mm;
+                _check._width = Math.Min(_check._width, width);
+                if (width < Thinnest) _check._thin.Add(colour + Number(width, 3) + " mm " + At(box), width);
             }
 
-            /// <summary>How far past a side of the page a thing goes: into the bleed, only to the line, or not that far.</summary>
-            private void Side(PdfMark mark, Box box, Edge edge, double past, double from, double to, double hair)
+            /// <summary>Whether a picture's data is whole, its mask's too.</summary>
+            private void Sound(PdfMark mark)
             {
-                if (past >= -hair)
+                foreach (var one in new[] { mark.Photo, mark.Photo.Mask }.Where(one => one != null))
                 {
-                    if (!mark.IsBare) edge.Reach(from, to, Math.Max(0, past), hair);
+                    if (one.Closed != null) _check._closed.Add(one.Closed);
+                    if (one.Fault != null) _check._damaged.Add(What(mark, mark.Boxes[0]) + ", which " + one.Fault);
                 }
-                else if (_check._nearest == null || -past * _page.Mm < _check._nearest.Value.far)
-                    _check._nearest = (-past * _page.Mm, What(mark, box), edge.Side + " edge");
+            }
+
+            /// <summary>Where of what is seen of a picture there is the most ink.</summary>
+            private void Inky(PdfMark mark, Box seen)
+            {
+                var inks = mark.Photo.Inks;
+                for (var i = 0; i < inks.Means.Length; i++)
+                {
+                    if (inks.Means[i] * 2 <= _check._ink) continue;
+                    var place = inks.Middle(i);
+                    var at = mark.At.On(place.X, place.Y);
+                    if (!seen.Has(at)) continue;
+                    _check._ink = inks.Means[i] * 2;
+                    _check._inkAt = "picture " + At(new Box { X0 = at.X, Y0 = at.Y, X1 = at.X, Y1 = at.Y });
+                }
+            }
+
+            /// <summary>How near it comes to the cut line from inside; what goes on past that is meant to.</summary>
+            private void Near(PdfMark mark, Box box, double hair)
+            {
+                var trim = _page.Trim;
+                var inside = new[] { box.X0 - trim.X0, trim.X1 - box.X1, box.Y0 - trim.Y0, trim.Y1 - box.Y1 };
+                if (mark.What == "text" && inside.Min() <= hair) _check._cut.Add(What(mark, box));
+                for (var side = 0; side < inside.Length; side++)
+                    if (inside[side] > hair && (_check._nearest == null || inside[side] * _page.Mm < _check._nearest.Value.far))
+                        _check._nearest = (inside[side] * _page.Mm, What(mark, box), PdfEdge.Sides[side] + " edge");
             }
 
             private string What(PdfMark mark, Box box)
@@ -415,71 +453,13 @@ namespace CorelMcp.Host
                 return mark.What + size + " " + At(box);
             }
 
-            /// <summary>Where the middle of it is, from the page's bottom left corner, as the drawing has it.</summary>
+            /// <summary>Where the middle of it is, from the bottom left corner of the page as it is shown.</summary>
             private string At(Box box)
             {
                 var trim = _page.Trim;
                 double x = (Math.Max(box.X0, trim.X0) + Math.Min(box.X1, trim.X1)) / 2 - trim.X0;
                 double y = (Math.Max(box.Y0, trim.Y0) + Math.Min(box.Y1, trim.Y1)) / 2 - trim.Y0;
                 return "at " + Number(x * _page.Mm, 0) + "," + Number(y * _page.Mm, 0) + _called;
-            }
-        }
-
-        /// <summary>A side of a page: along which of it what is printed goes how far past it.</summary>
-        private sealed class Edge
-        {
-            public readonly string Side;
-            public readonly double Bleed;
-            private readonly List<(double from, double to)> _filled = new List<(double, double)>();
-            private readonly List<(double from, double to, double past)> _short = new List<(double, double, double)>();
-
-            public Edge(string side, double bleed)
-            {
-                Side = side;
-                Bleed = bleed;
-            }
-
-            public void Reach(double from, double to, double past, double hair)
-            {
-                if (to <= from) return;
-                if (past >= Bleed - hair * 2) _filled.Add((from, to));
-                else _short.Add((from, to, past));
-            }
-
-            /// <summary>
-            /// The stretches where something reaches it and nothing fills the bleed, and how far it goes there. Two with less
-            /// than a hair between them are one: numbers in a file are rounded.
-            /// </summary>
-            public List<(double from, double to, double past)> Bare(double hair)
-            {
-                var bare = new List<(double from, double to, double past)>();
-                if (_short.Count == 0) return bare;
-                // What goes farthest is laid first, and each stretch between two ends is taken once, by the first over it.
-                var laid = _filled.Select(one => (one.from, one.to, past: double.MaxValue))
-                    .Concat(_short.OrderByDescending(one => one.past)).ToList();
-                var ends = laid.SelectMany(one => new[] { one.from, one.to }).Distinct().OrderBy(one => one).ToArray();
-                var past = Enumerable.Repeat(-1.0, ends.Length).ToArray();
-                var next = Enumerable.Range(0, ends.Length).ToArray();
-                int Free(int at)
-                {
-                    while (next[at] != at) at = next[at] = next[next[at]];
-                    return at;
-                }
-                foreach (var one in laid)
-                    for (var at = Free(Array.BinarySearch(ends, one.from)); ends[at] < one.to; at = Free(at))
-                    {
-                        past[at] = one.past;
-                        next[at] = at + 1;
-                    }
-                for (var at = 0; at + 1 < ends.Length; at++)
-                {
-                    if (past[at] < 0 || past[at] == double.MaxValue) continue;
-                    var last = bare.Count - 1;
-                    if (last >= 0 && ends[at] - bare[last].to < hair && Math.Abs(bare[last].past - past[at]) < hair / 10)
-                        bare[last] = (bare[last].from, ends[at + 1], past[at]);
-                    else bare.Add((ends[at], ends[at + 1], past[at]));
-                }
-                return bare;
             }
         }
 
@@ -496,9 +476,9 @@ namespace CorelMcp.Host
             return said == "-0" ? "0" : said;
         }
 
-        private static string Counted(int count, string what)
+        private static string Counted(int count, string what, string several = null)
         {
-            return count + " " + what + (count == 1 ? "" : "s");
+            return count + " " + (count == 1 ? what : several ?? what + "s");
         }
     }
 }

@@ -28,7 +28,8 @@ a failure that says so.
 
 `export_pdf`, `export_png`, `export_svg`, `export_dxf` take the same and are shortcuts for
 `export` with a fixed format. `export_pdf` takes no size arguments; `colors`, `bleed`, `cropMarks`,
-`textAsCurves`, `dpi` and `standard` are for a print shop (`references/formats.md`).
+`textAsCurves`, `dpi` and `standard` are for a print shop (`references/formats.md`). Where the answer has a
+`check`, it is the written file read back: mend what its `problems` name and export again, and read its `notes`.
 
 **To look at the drawing, use `preview`, not `export_png`.** `preview` renders at screen size and
 returns the image inline in the tool result, so an agent sees it in one call instead of exporting a

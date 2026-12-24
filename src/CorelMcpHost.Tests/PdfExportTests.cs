@@ -100,6 +100,8 @@ namespace CorelMcpHost.Tests
             // What a selection's page measures is CorelDRAW's to say.
             _fake.Selected.Add(_fake.Rectangle(0, 0, 10, 10));
             Assert.Equal("", Told("export_pdf", "{'range':'selection'}"));
+            Assert.Contains("only some of the page's shapes went out, so what it measures was held to nothing",
+                Call("export_pdf", "{'range':'selection'}")["check"]["notes"].ToString());
         }
 
         [Fact]
@@ -127,14 +129,15 @@ namespace CorelMcpHost.Tests
             var said = Call("export_pdf", "{}");
             Assert.True(said["exported"].Value<bool>());
             Assert.False(said["check"]["clean"].Value<bool>());
-            Assert.StartsWith("it could not be read back: it ", said["check"]["problems"][0].AsString());
+            Assert.Equal("it could not be read back: no pages can be found in it", said["check"]["problems"][0].AsString());
         }
 
         [Theory]
         [InlineData("{'size':'90x50','bleed':3,'colors':'CMYK','textAsCurves':true,'dpi':300}", null)]
         [InlineData("{'size':'50 x 90 mm'}", null)]
         [InlineData("{'size':'100x50'}", "it measures 90 x 50 mm, not 100 x 50")]
-        [InlineData("{'bleed':0}", "its bleed is 3 mm, not 0")]
+        [InlineData("{'bleed':5}", "its bleed is 3 mm, not 5")]
+        [InlineData("{'bleed':0}", null)] // more of it does no harm
         public void Any_pdf_can_be_looked_at(string args, string problem)
         {
             File.WriteAllBytes(_path, Card());

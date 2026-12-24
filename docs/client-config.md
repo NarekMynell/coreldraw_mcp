@@ -188,7 +188,8 @@ Invoke-RestMethod $url -Method Post -ContentType 'application/json' -Body '{"jso
   `transparent`, `antiAliasing`, `dithered`, `colorProfile`, `maintainLayers`, `compression`.
   `export_pdf` takes what a print shop asks for: `colors`, `bleed`, `cropMarks`, `textAsCurves`,
   `dpi`, `standard` (PDF/X); what a call doesn't name is as in the document's own PDF settings,
-  which stay as they are.
+  which stay as they are. The server outside CorelDRAW reads every PDF and DXF back and says in `check`
+  what a shop would call about ([`server.md`](server.md)).
 - **server** — `server_status`, `server_log` (recent tool calls, arguments and timings)
 
 ### Tool behaviour worth knowing
