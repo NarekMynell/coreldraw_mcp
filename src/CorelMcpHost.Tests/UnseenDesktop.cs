@@ -211,7 +211,7 @@ namespace CorelMcpHost.Tests
                 {
                     var main = FindWindow(null, Main);
                     if (main != IntPtr.Zero && IsWindowVisible(main) &&
-                        (besides == null || FindWindow(null, besides) != IntPtr.Zero)) return main;
+                        (besides == null || IsWindowVisible(FindWindow(null, besides)))) return main;
                     Thread.Sleep(50);
                 }
                 throw new InvalidOperationException("no main window");

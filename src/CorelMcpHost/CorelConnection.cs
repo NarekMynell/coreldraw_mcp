@@ -448,7 +448,12 @@ namespace CorelMcp.Host
                 Log.Warn("Ending CorelDRAW " + pid + ", which " + why);
                 try
                 {
-                    using (var process = Process.GetProcessById(pid)) process.Kill();
+                    using (var process = Process.GetProcessById(pid))
+                    {
+                        process.Kill();
+                        // Until it is gone, whoever asks for a CorelDRAW may be handed this one.
+                        process.WaitForExit((int)EndPatience.TotalMilliseconds);
+                    }
                 }
                 catch (Exception ex)
                 {
