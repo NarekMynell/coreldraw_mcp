@@ -139,6 +139,40 @@ namespace CorelMcpAddon.Tests
                 Assert.Equal(refused, JsonObject.Parse(response.Result["content"][0]["text"].Value<string>())["error"].Value<string>());
         }
 
+        [Theory]
+        [InlineData("{'index':0}", "'index' must be 1 or more, not 0.")]
+        [InlineData("{'index':'-3'}", "'index' must be 1 or more, not -3.")]
+        [InlineData("{'index':0.4}", "'index' must be 1 or more, not 0.4.")]
+        [InlineData("{'name':''}", "'name' is empty: say which, or leave it out.")]
+        [InlineData("{'name':' '}", "'name' is empty: say which, or leave it out.")]
+        [InlineData("{'steps':[{'at':1},{'on':1,'at':2}]}", "'many' has no argument 'on' in 'steps' 2; it takes at, name.")]
+        [InlineData("{'steps':[{'at':1,'name':''}]}", "'name' in 'steps' 1 is empty: say which, or leave it out.")]
+        [InlineData("{'points':[[1,2],{'x':1,'y':2,'cx':3}]}", "'many' has no argument 'cx' in 'points' 2; it takes x, y, c1x, c1y, c2x, c2y.")]
+        [InlineData("{'index':1,'name':'a','steps':[{'at':0},{'name':null}],'points':[[1,2],{'x':1,'y':2}],'free':{'any':0}}", null)]
+        [InlineData("{'index':'first','name':3,'steps':'all','points':[7]}", null)] // of another kind: the tool says what it takes
+        public void What_a_tool_would_pass_over_is_refused(string arguments, string refused)
+        {
+            var tool = new ToolDescriptor
+            {
+                Name = "many",
+                InputSchema = Schema.Object(new JsonObject
+                {
+                    ["index"] = Schema.Index("Which."),
+                    ["name"] = Schema.Name("Which."),
+                    ["free"] = new JsonObject { ["type"] = "object" },
+                    ["points"] = Schema.PointArray("Where."),
+                    ["steps"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["items"] = Schema.Object(new JsonObject { ["at"] = Schema.Integer("When."), ["name"] = Schema.Name("Which.") })
+                    }
+                })
+            };
+            var given = JsonObject.Parse(arguments.Replace('\'', '"'));
+            if (refused == null) tool.Check(given);
+            else Assert.Equal(refused + " Nothing was done.", Assert.Throws<ToolArgumentException>(() => tool.Check(given)).Message);
+        }
+
         [Fact]
         public void ToolsCall_ToolThrows_ReturnsErrorContent()
         {

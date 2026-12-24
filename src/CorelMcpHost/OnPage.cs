@@ -27,7 +27,7 @@ namespace CorelMcp.Host
                 ToolDescriptor tool;
                 if (!registry.TryGet(name, out tool)) continue;
                 tool.InputSchema.WithOptional(
-                    ("page", Schema.Str("Which page, by number or name. Default: the active one, which stays it.")));
+                    ("page", Schema.Name("Which page, by number or name. Default: the active one, which stays it.")));
                 var inner = tool.Handler;
                 tool.Handler = args => Run(inner, args);
             }

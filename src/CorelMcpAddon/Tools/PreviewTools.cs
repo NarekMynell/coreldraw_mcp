@@ -177,6 +177,7 @@ namespace CorelMcp.Tools
                     RenderMs = 0,
                     Cached = true,
                     Entry = cached,
+                    LeftOut = cached.LeftOut,
                     ChangedSinceLastPreview = notice.ChangedSinceLastPreview,
                     ManualEditSinceLastPreview = notice.ManualEditSinceLastPreview
                 };
@@ -194,13 +195,14 @@ namespace CorelMcp.Tools
                 : corel.cdrCompressionType.cdrCompressionNone;
             var restoreSelection = options.Range == "selection" && options.HasSelector;
             List<corel.Shape> previous = null;
+            string left = null;
 
             try
             {
                 if (options.Range == "selection")
                 {
                     if (restoreSelection) previous = ShapeTarget.CaptureSelection(doc);
-                    ShapeTarget.Select(doc, shapes);
+                    left = ShapeTarget.Select(doc, shapes);
                 }
 
                 ExportTools.WriteRaster(
@@ -231,6 +233,7 @@ namespace CorelMcp.Tools
                 Revision = revision,
                 RenderMs = stopwatch.ElapsedMilliseconds,
                 Cached = false,
+                LeftOut = left,
                 ChangedSinceLastPreview = notice.ChangedSinceLastPreview,
                 ManualEditSinceLastPreview = notice.ManualEditSinceLastPreview
             };
@@ -265,6 +268,7 @@ namespace CorelMcp.Tools
                 ["manualEditSinceLastPreview"] = rendered.ManualEditSinceLastPreview,
                 ["renderMs"] = rendered.RenderMs
             };
+            if (rendered.LeftOut != null) payload["leftOut"] = rendered.LeftOut;
 
             if (options.Inline && bytes.Length <= PreviewCache.MaxInlineBytes)
             {
@@ -292,6 +296,7 @@ namespace CorelMcp.Tools
                     Path = rendered.Path,
                     Mime = rendered.Mime,
                     Bytes = bytes,
+                    LeftOut = rendered.LeftOut,
                     Width = rendered.Width,
                     Height = rendered.Height
                 });
@@ -491,6 +496,7 @@ namespace CorelMcp.Tools
             public bool Cached;
             public bool ChangedSinceLastPreview;
             public bool ManualEditSinceLastPreview;
+            public string LeftOut;
             public PreviewCacheEntry Entry;
         }
     }

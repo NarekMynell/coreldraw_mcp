@@ -13,7 +13,7 @@ namespace CorelMcp.Tools
             registry.Define(
                 "create_layer",
                 "Add a new layer to the active page, above the existing ones.",
-                Schema.Required(("name", Schema.Str("Layer name as shown in the Object manager."))),
+                Schema.Required(("name", Schema.Name("Layer name as shown in the Object manager."))),
                 args =>
                 {
                     var name = ToolArgs.String(args, "name");
@@ -49,12 +49,12 @@ namespace CorelMcp.Tools
             registry.Define(
                 "set_layer",
                 "Change layer properties: visibility, editability (lock), printability or name.",
-                Schema.Required(("name", Schema.Str("Name of the layer to update.")))
+                Schema.Required(("name", Schema.Name("Name of the layer to update.")))
                     .WithOptional(
                         ("visible", Schema.Bool("True shows the layer, false hides it.")),
                         ("editable", Schema.Bool("False locks the layer against editing, true unlocks it.")),
                         ("printable", Schema.Bool("Include the layer when printing.")),
-                        ("rename", Schema.Str("A new name for the layer."))),
+                        ("rename", Schema.Name("A new name for the layer."))),
                 args =>
                 {
                     var name = ToolArgs.String(args, "name");
@@ -75,7 +75,7 @@ namespace CorelMcp.Tools
             registry.Define(
                 "set_active_layer",
                 "Make a layer the active one, so new shapes are created on it.",
-                Schema.Required(("name", Schema.Str("Layer name as shown in the Object manager."))),
+                Schema.Required(("name", Schema.Name("Layer name as shown in the Object manager."))),
                 args =>
                 {
                     var name = ToolArgs.String(args, "name");
@@ -91,8 +91,8 @@ namespace CorelMcp.Tools
                 "move_shapes_to_layer",
                 "Move the selected (or matched) shapes onto another layer.",
                 Schema.Object(null, "layer").WithTarget(
-                    ("layer", Schema.Str("Layer the shapes are moved to.")),
-                    ("from", Schema.Str("Layer the shapes are looked for on. Default: the active layer."))),
+                    ("layer", Schema.Name("Layer the shapes are moved to.")),
+                    ("from", Schema.Name("Layer the shapes are looked for on. Default: the active layer."))),
                 args =>
                 {
                     var layerName = ToolArgs.String(args, "layer");
@@ -113,7 +113,7 @@ namespace CorelMcp.Tools
             registry.Define(
                 "delete_layer",
                 "Delete a layer of the active page together with every shape on it. CorelDRAW refuses to delete the last remaining layer.",
-                Schema.Required(("name", Schema.Str("Layer name as shown in the Object manager."))),
+                Schema.Required(("name", Schema.Name("Layer name as shown in the Object manager."))),
                 args =>
                 {
                     var name = ToolArgs.String(args, "name");
@@ -236,8 +236,8 @@ namespace CorelMcp.Tools
                 "'index' (1-based) or 'name'.",
                 Schema.Object(new JsonObject
                 {
-                    ["index"] = Schema.Integer("1-based page index, in document order."),
-                    ["name"] = Schema.Str("Page name (used when index is omitted).")
+                    ["index"] = Schema.Index("1-based page index, in document order."),
+                    ["name"] = Schema.Name("Page name (used when index is omitted).")
                 }),
                 args =>
                 {

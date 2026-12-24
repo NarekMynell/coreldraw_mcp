@@ -386,8 +386,10 @@ namespace CorelMcp.Tools
             var before = ShapeTarget.IsNamed(args) ? ShapeTarget.CaptureSelection(doc) : null;
             try
             {
-                ShapeTarget.Select(doc, shapes);
-                return export(corel.cdrExportRange.cdrSelection, shapes);
+                var left = ShapeTarget.Select(doc, shapes);
+                var said = export(corel.cdrExportRange.cdrSelection, shapes);
+                if (left != null && said is JsonObject answer) answer["leftOut"] = left;
+                return said;
             }
             finally
             {

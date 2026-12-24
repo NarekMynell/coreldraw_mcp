@@ -74,7 +74,7 @@ namespace CorelMcp.Tools
                 Schema.WithTarget(
                     ("patternType", Schema.Str("twoColor (default), fullColor or bitmap.")),
                     ("pattern", Schema.Str("Pattern name, or the path of a bitmap pattern.")),
-                    ("patternIndex", Schema.Integer("Index of the pattern in the pattern list. Default 1.")),
+                    ("patternIndex", Schema.Index("Index of the pattern in the pattern list. Default 1.")),
                     ("foreground", Schema.Str("Foreground colour: hex (\"#FFCC00\") or C,M,Y,K (\"0,25,90,20\").")),
                     ("background", Schema.Str("Background colour, written the same two ways.")),
                     ("fillWidth", Schema.Bool("Stretch the pattern to fill the shape. Default false."))),
@@ -119,7 +119,7 @@ namespace CorelMcp.Tools
                 "Apply a PostScript fill by name or by index.",
                 Schema.WithTarget(
                     ("fill", Schema.Str("Name of a PostScript fill, as listed by CorelDRAW.")),
-                    ("fillIndex", Schema.Integer("Index of the fill in the PostScript fill list."))),
+                    ("fillIndex", Schema.Index("Index of the fill in the PostScript fill list."))),
                 args =>
                 {
                     var name = ToolArgs.String(args, "fill", null);

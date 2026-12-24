@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using CorelMcp.Json;
 
@@ -20,17 +21,56 @@ namespace CorelMcp.Tools
         public string NotInBatch;
 
         /// <summary>
-        /// Refuse an argument the tool doesn't have. Passed over, 'layers' for 'layer' would export the whole page, and
-        /// the answer would say that all went well.
+        /// Refuse what the tool would pass over: an argument it doesn't have, an index below the first, a name without a
+        /// letter. 'layers' for 'layer' would export the whole page and 'index': 0 colour whatever is selected, and the
+        /// answer would say that all went well.
         /// </summary>
         public void Check(JsonObject args)
         {
-            var known = InputSchema["properties"] as JsonObject ?? new JsonObject();
-            var strange = args.Keys.Where(one => !known.ContainsKey(one) && args[one].Type != JsonType.Null).ToArray();
+            var fault = Fault(InputSchema, args, "");
+            if (fault != null) throw new ToolArgumentException(fault + " Nothing was done.");
+        }
+
+        /// <param name="where">Which of the arguments these lie in, for the words; "" for the arguments themselves.</param>
+        private string Fault(JsonObject schema, JsonObject given, string where)
+        {
+            // An object whose fields the schema doesn't name (a batch's 'arguments') is looked at by whoever takes it.
+            if (where.Length > 0 && !schema.ContainsKey("properties")) return null;
+            var known = schema["properties"] as JsonObject ?? new JsonObject();
+            var said = given.Keys.Where(one => given[one].Type != JsonType.Null).ToArray();
+            var strange = said.Where(one => !known.ContainsKey(one)).ToArray();
             if (strange.Length > 0)
-                throw new ToolArgumentException(
-                    "'" + Name + "' has no argument '" + string.Join("', '", strange) + "'; it takes " +
-                    (known.Count == 0 ? "none" : string.Join(", ", known.Keys)) + ". Nothing was done.");
+                return "'" + Name + "' has no argument '" + string.Join("', '", strange) + "'" + where + "; it takes " +
+                       (known.Count == 0 ? "none" : string.Join(", ", known.Keys)) + ".";
+            return said.Select(one => Fault((JsonObject)known[one], given[one], "'" + one + "'" + where))
+                       .FirstOrDefault(one => one != null);
+        }
+
+        private string Fault(JsonObject schema, JsonValue value, string what)
+        {
+            if (schema["anyOf"] is JsonArray choices)
+            {
+                var kind = value is JsonArray ? "array" : "object";
+                schema = choices.OfType<JsonObject>().FirstOrDefault(one => one["type"].AsString() == kind) ?? new JsonObject();
+            }
+            if (value is JsonObject fields) return Fault(schema, fields, " in " + what);
+            if (value is JsonArray list)
+                return schema["items"] is JsonObject item
+                    ? list.Select((one, i) => Fault(item, one, what + " " + (i + 1))).FirstOrDefault(one => one != null)
+                    : null;
+            if (schema.ContainsKey("minimum") && Said(value) < Said(schema["minimum"]))
+                return what + " must be " + schema["minimum"].AsString() + " or more, not " + value.AsString() + ".";
+            if (schema.ContainsKey("minLength") && string.IsNullOrWhiteSpace(value.AsString()))
+                return what + " is empty: say which, or leave it out.";
+            return null;
+        }
+
+        /// <summary>The number a value is, also one written as text; one that is none is for the tool to refuse.</summary>
+        private static double Said(JsonValue value)
+        {
+            double number;
+            return double.TryParse(value.AsString(), NumberStyles.Any, CultureInfo.InvariantCulture, out number)
+                ? number : double.NaN;
         }
 
         public JsonObject ToJson()
@@ -219,9 +259,21 @@ namespace CorelMcp.Tools
             return new JsonObject { ["type"] = "integer", ["description"] = description };
         }
 
+        /// <summary>Which one, counted from 1. 0 is refused: the tool would take it for none given.</summary>
+        public static JsonObject Index(string description)
+        {
+            return new JsonObject { ["type"] = "integer", ["minimum"] = 1, ["description"] = description };
+        }
+
         public static JsonObject Str(string description)
         {
             return new JsonObject { ["type"] = "string", ["description"] = description };
+        }
+
+        /// <summary>The name of what the call is about. An empty one is refused: the tool would take it for none given.</summary>
+        public static JsonObject Name(string description)
+        {
+            return new JsonObject { ["type"] = "string", ["minLength"] = 1, ["description"] = description };
         }
 
         public static JsonObject Bool(string description)
@@ -321,15 +373,15 @@ namespace CorelMcp.Tools
         {
             return new JsonObject
             {
-                ["index"] = Integer("1-based index in the target container (the layer, or the group given in 'group')."),
+                ["index"] = Index("1-based index in the target container (the layer, or the group given in 'group')."),
                 ["indices"] = NumberArray(
                     "1-based shape indices to act on together, e.g. [1,3,5]. Wins over 'index', 'name', " +
                     "'type' and 'all'; 'layer' and 'group' still say where the indices are counted."),
-                ["name"] = Str("Shape name."),
-                ["type"] = Str("Shape type: rectangle, ellipse, curve, polygon, text, group, bitmap."),
+                ["name"] = Name("Shape name."),
+                ["type"] = Name("Shape type: rectangle, ellipse, curve, polygon, text, group, bitmap."),
                 ["all"] = Bool("Apply to every object in the target container."),
-                ["layer"] = Str("Layer to look in. Default: the active layer."),
-                ["group"] = Str("Path of a group to look inside, e.g. \"Group\" or \"Group / Nested\".")
+                ["layer"] = Name("Layer to look in. Default: the active layer."),
+                ["group"] = Name("Path of a group to look inside, e.g. \"Group\" or \"Group / Nested\".")
             };
         }
 

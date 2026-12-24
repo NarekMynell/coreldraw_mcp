@@ -195,17 +195,30 @@ namespace CorelMcp.Tools
         /// Make these the selection. CorelDRAW leaves out what is locked or hidden and says nothing of it: "the
         /// selection" would then be written without them.
         /// </summary>
-        internal static void Select(corel.Document doc, List<corel.Shape> shapes)
+        /// <returns>What it left out though nothing of these is locked or hidden, in words; null when it took them all.</returns>
+        internal static string Select(corel.Document doc, List<corel.Shape> shapes)
         {
             ToRange(shapes).CreateSelection();
             var held = CorelJson.SafeInt(() => doc.SelectionRange.Count);
-            if (held == null || held >= shapes.Count) return;
+            if (held == null || held >= shapes.Count) return null;
             var closed = shapes.Count(IsClosed);
-            if (held > 0 && closed == 0) return; // an effect goes with the shape it is on
-            throw new InvalidOperationException(
-                "CorelDRAW selects " + held + " of the " + shapes.Count + " shapes, and nothing else would go out" +
-                (closed == 0 ? "." : ": " + closed + " of them " + (closed == 1 ? "is" : "are") + " locked or hidden, or " +
-                 "on a layer that is (list_layers). Unlock them first: set_locked, set_layer."));
+            if (held == 0 || closed > 0)
+                throw new InvalidOperationException(
+                    "CorelDRAW selects " + held + " of the " + shapes.Count + " shapes, and nothing else would go out" +
+                    (closed == 0 ? "." : ": " + closed + " of them " + (closed == 1 ? "is" : "are") + " locked or hidden, or " +
+                     "on a layer that is (list_layers). Unlock them first: set_locked, set_layer."));
+            var taken = new HashSet<int?>(CaptureSelection(doc).Select(one => CorelJson.SafeInt(() => one.StaticID)));
+            var left = shapes.Where(one => !taken.Contains(CorelJson.SafeInt(() => one.StaticID))).Select(Called).ToList();
+            return "CorelDRAW takes " + held + " of the " + shapes.Count + " shapes" +
+                   (left.Count == 0 ? "" : " and leaves out " + string.Join(", ", left.Take(10)) + (left.Count > 10 ? ", ..." : "")) +
+                   ". An effect goes out with the shape it is on; anything else of them is missing.";
+        }
+
+        private static string Called(corel.Shape shape)
+        {
+            var name = CorelJson.Safe(() => shape.Name);
+            return string.IsNullOrEmpty(name) ? "a " + CorelJson.Safe(() => CorelJson.ShapeTypeName(shape.Type)) + " without a name"
+                : "'" + name + "'";
         }
 
         private static bool IsClosed(corel.Shape shape)

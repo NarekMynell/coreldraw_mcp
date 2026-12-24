@@ -101,7 +101,7 @@ namespace CorelMcp.Tools
                 "list_shapes",
                 "List the shapes on a layer in stacking order, 1-based from the top, with name, type, " +
                 "size and bottom-left corner.",
-                Schema.Object(new JsonObject { ["layer"] = Schema.Str("Which layer. Default: the active one.") }),
+                Schema.Object(new JsonObject { ["layer"] = Schema.Name("Which layer. Default: the active one.") }),
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
                     var layer = ShapeTarget.ResolveLayer(args);

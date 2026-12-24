@@ -135,10 +135,12 @@ versions merge:
 - What a tool sets has a name of its own (`patternIndex`, `fill`, `symbol`, `from`), for the selector's names chose the
   shapes with it. `layer` or `group` alone is refused, where it took whatever was selected; to look or export, a layer
   alone is all that is on it.
-- An argument a tool doesn't have is refused by its name before anything is done, in a batch before its first step: it was
-  passed over, and `layers` for `layer` exported the whole page.
+- An argument a tool doesn't have is refused by its name before anything is done, in a batch before its first step, and so
+  are an index of 0 and an empty name: they were passed over, and `layers` for `layer` exported the whole page, `index: 0`
+  coloured whatever was selected.
 - Shapes a call names are what is shown or exported, without `range` too (the page was), and what was selected is so again
-  afterwards. What CorelDRAW leaves out of a selection, locked or hidden, is a failure and no smaller file.
+  afterwards. What CorelDRAW leaves out of a selection, locked or hidden, is a failure and no smaller file; anything else
+  it leaves out is told by name (`leftOut`), for only an effect goes out with the shape it is on.
 - `list_shapes`, `get_shape_info`, `set_shape_position` and `delete_shape` know every layer, and `delete_shape` more than
   one shape; it never takes the selection for them. `set_object_name` takes an index too.
 - What belongs to the whole document is the master page's as well: its texts are found, replaced and made curves.

@@ -13,6 +13,9 @@ namespace CorelMcp.Tools
         public string Path;
         public string Mime;
         public byte[] Bytes;
+
+        /// <summary>What CorelDRAW left out of the shapes it is of, in words; null when it took them all.</summary>
+        public string LeftOut;
         public int Width;
         public int Height;
         public long LastUsed;

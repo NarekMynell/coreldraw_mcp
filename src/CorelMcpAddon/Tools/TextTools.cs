@@ -111,8 +111,8 @@ namespace CorelMcp.Tools
                 "fit_text_to_path",
                 "Fit the selected text object to a path (text on a curve).",
                 Schema.WithTarget(
-                    ("pathIndex", Schema.Integer("1-based index of the path shape on the active layer.")),
-                    ("pathName", Schema.Str("Name of the path shape the text follows."))),
+                    ("pathIndex", Schema.Index("1-based index of the path shape on the active layer.")),
+                    ("pathName", Schema.Name("Name of the path shape the text follows."))),
                 args =>
                 {
                     var pathIndex = ToolArgs.Int(args, "pathIndex", 0);
@@ -142,8 +142,8 @@ namespace CorelMcp.Tools
                 "Place a text object inside a closed shape (text in a shape). Only paragraph " +
                 "text can be placed inside a shape.",
                 Schema.WithTarget(
-                    ("containerIndex", Schema.Integer("1-based index of the container shape on the active layer.")),
-                    ("containerName", Schema.Str("Name of the container shape."))),
+                    ("containerIndex", Schema.Index("1-based index of the container shape on the active layer.")),
+                    ("containerName", Schema.Name("Name of the container shape."))),
                 args =>
                 {
                     var containerIndex = ToolArgs.Int(args, "containerIndex", 0);

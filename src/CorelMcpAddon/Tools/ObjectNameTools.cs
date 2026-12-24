@@ -30,8 +30,8 @@ namespace CorelMcp.Tools
                 "the 'group' argument of the other tools.",
                 Schema.Object(new JsonObject
                 {
-                    ["layer"] = Schema.Str("Layer to list. Default: the active layer."),
-                    ["group"] = Schema.Str("Path of a group to list instead of the whole layer.")
+                    ["layer"] = Schema.Name("Layer to list. Default: the active layer."),
+                    ["group"] = Schema.Name("Path of a group to list instead of the whole layer.")
                 }),
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
@@ -64,9 +64,9 @@ namespace CorelMcp.Tools
                 Schema.Required(
                     ("name", Schema.Str("New name to give the object.")))
                     .WithOptional(
-                        ("path", Schema.Str("Object path, e.g. \"Layer / Group / Object\".")),
-                        ("index", Schema.Integer("1-based index on the layer; the top one is 1.")),
-                        ("layer", Schema.Str("Layer the path or the index is counted from. Default: the active layer."))),
+                        ("path", Schema.Name("Object path, e.g. \"Layer / Group / Object\".")),
+                        ("index", Schema.Index("1-based index on the layer; the top one is 1.")),
+                        ("layer", Schema.Name("Layer the path or the index is counted from. Default: the active layer."))),
                 args =>
                 {
                     var index = ToolArgs.Int(args, "index", 0);

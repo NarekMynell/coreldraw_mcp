@@ -82,7 +82,7 @@ namespace CorelMcpHost.Tests
         {
             corel.Layer layer = null;
             var made = shapes.Select(shape => _fake.Rectangle(0, 0, 10, 10, ("get_Name", _ => shape), ("get_Visible", _ => true),
-                ("get_Layer", _ => layer))).ToList();
+                ("get_StaticID", _ => shape.GetHashCode()), ("get_Layer", _ => layer))).ToList();
             foreach (var one in made)
             {
                 var shape = one;
@@ -196,15 +196,54 @@ namespace CorelMcpHost.Tests
             Assert.Empty(_written);
             Assert.Equal("logo", Selected());
 
-            // An effect goes with its shape though it is no part of the selection.
+            // An effect goes with its shape though it is no part of the selection; whether it is one, only the asker knows.
             Shape("slot").Locked = false;
-            Call("export_svg", "{\"layer\":\"Cut\"}");
+            Assert.Equal("CorelDRAW takes 1 of the 2 shapes and leaves out 'slot'. An effect goes out with the shape it is on; " +
+                         "anything else of them is missing.", Call("export_svg", "{\"layer\":\"Cut\"}")["leftOut"].AsString());
             Assert.Equal("Front: hole", _written.Single());
+            Assert.Null(Call("export_svg", "{\"name\":\"logo\"}")["leftOut"]);
 
             // With none of them there is nothing to write at all.
             _locked.Add(Shape("hole"));
             Assert.Contains("CorelDRAW selects 0 of the 2 shapes, and nothing else would go out.",
                 Assert.Throws<InvalidOperationException>(() => Call("export_svg", "{\"layer\":\"Cut\"}")).Message);
+        }
+
+        [Fact]
+        public void No_tool_takes_an_empty_name_or_an_index_of_0_for_none()
+        {
+            var taken = new List<string>();
+            var looked = 0;
+            foreach (var tool in _registry.List())
+                foreach (var key in ((JsonObject)tool.InputSchema["properties"]).Keys)
+                {
+                    var counted = key == "index" || key.EndsWith("Index");
+                    if (!counted && !key.EndsWith("Name") &&
+                        !new[] { "name", "type", "layer", "group", "page" }.Contains(key)) continue;
+                    looked++;
+                    try
+                    {
+                        tool.Check(new JsonObject { [key] = counted ? (JsonValue)0 : "" });
+                        taken.Add(tool.Name + "." + key);
+                    }
+                    catch (ToolArgumentException) { }
+                }
+            Assert.True(looked > 250, looked + " looked at");
+            // What these mean by it is no choice of a shape, a layer or a page.
+            Assert.Equal(new[] { "add_guide.type", "create_connector.type", "create_dimension.type", "delete_guides.type",
+                                 "list_guides.type", "set_object_name.name" }, taken);
+        }
+
+        [Theory]
+        [InlineData("args")]
+        [InlineData("parameters")]
+        public void An_operation_of_a_batch_says_nothing_that_would_be_passed_over(string wrong)
+        {
+            var args = JsonObject.Parse("{\"operations\":[{\"tool\":\"set_fill_color\",\"" + wrong + "\":{\"name\":\"logo\"}," +
+                                        "\"arguments\":{\"color\":\"#FF0000\"}}]}");
+            Assert.True(_registry.TryGet("batch", out var batch));
+            Assert.Equal("'batch' has no argument '" + wrong + "' in 'operations' 1; it takes tool, arguments, groupAs. Nothing was done.",
+                Assert.Throws<ToolArgumentException>(() => batch.Check(args)).Message);
         }
 
         // ------------------------------------------------------------ which page
@@ -216,7 +255,6 @@ namespace CorelMcpHost.Tests
         [InlineData("2, \"name\":\"address\"", "Back: address")]
         [InlineData("2, \"layer\":\"Layer 1\"", "Back: address")]
         [InlineData("\"Front\"", "Front: page")]
-        [InlineData("\"\"", "Front: page")]
         public void Another_page_goes_out_and_the_active_one_stays_it(string page, string what)
         {
             _fake.Selected.Add(Shape("logo"));

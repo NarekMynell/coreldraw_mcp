@@ -55,8 +55,8 @@ namespace CorelMcp.Tools
                 "place_in_powerclip",
                 "Place the shapes that match the selector inside a PowerClip container.",
                 Schema.WithTarget(
-                    ("containerIndex", Schema.Integer("1-based index of the container shape on the active layer.")),
-                    ("containerName", Schema.Str("Name of the container shape.")),
+                    ("containerIndex", Schema.Index("1-based index of the container shape on the active layer.")),
+                    ("containerName", Schema.Name("Name of the container shape.")),
                     ("center", Schema.Bool("Centre the contents in the container. Default true.")),
                     ("lock", Schema.Bool("Lock the contents so they cannot be moved by accident. Default false."))),
                 args =>
@@ -135,8 +135,8 @@ namespace CorelMcp.Tools
                 "Attributes eyedropper: copy fill, outline and/or text attributes from a source " +
                 "shape onto the shapes that match the selector.",
                 Schema.WithTarget(
-                    ("sourceIndex", Schema.Integer("1-based index of the source shape on the active layer.")),
-                    ("sourceName", Schema.Str("Name of the source shape.")),
+                    ("sourceIndex", Schema.Index("1-based index of the source shape on the active layer.")),
+                    ("sourceName", Schema.Name("Name of the source shape.")),
                     ("fill", Schema.Bool("Copy the fill. Default true.")),
                     ("outlineColor", Schema.Bool("Copy the outline colour. Default true.")),
                     ("outlinePen", Schema.Bool("Copy the outline pen (width, style). Default true.")),

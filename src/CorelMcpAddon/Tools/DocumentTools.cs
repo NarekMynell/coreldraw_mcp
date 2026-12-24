@@ -165,7 +165,7 @@ namespace CorelMcp.Tools
             registry.Define(
                 "add_page",
                 "Append one or more pages to the active document.",
-                Schema.Object(new JsonObject { ["count"] = Schema.Integer("Number of pages to add. Default 1.") }),
+                Schema.Object(new JsonObject { ["count"] = Schema.Index("Number of pages to add. Default 1.") }),
                 args =>
                 {
                     var count = ToolArgs.Int(args, "count", 1);
