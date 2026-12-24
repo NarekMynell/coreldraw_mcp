@@ -168,7 +168,9 @@ namespace CorelMcpHost.Tests
         {
             _unit = corel.cdrUnit.cdrInch;
             _pages[0] = _fake.Page("Page 1", 90 / 25.4, 50 / 25.4);
-            Assert.Equal("", Told("export_pdf", "{'bleed':" + (3 / 25.4).ToString(System.Globalization.CultureInfo.InvariantCulture) + "}"));
+            string Inches(double mm) => (mm / 25.4).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal("", Told("export_pdf", "{'bleed':" + Inches(3) + "}"));
+            Assert.Equal("its bleed is 3 mm, not 5", Told("export_pdf", "{'bleed':" + Inches(5) + "}"));
         }
 
         [Fact]

@@ -14,6 +14,10 @@ It adds what the add-on can't do from inside:
   constants, and the options of the export filters.
 - **`list_fonts`**: the installed fonts that have every letter of a text. CorelDRAW says nothing when a font lacks
   Armenian or Cyrillic letters and sets others in their place; `create_text` and `create_paragraph_text` tell of it here.
+- **`create_barcode`**: a QR code, an EAN-13, an EAN-8 or a Code 128. CorelDRAW has them in its menus and in no script. It
+  is one black curve, its outlines closed and none inside the dark, so a press, a plotter and a laser take it alike. The
+  answer says how wide its smallest part is and how much light it needs round it, and tells of one that phones or scanners
+  begin to fail at. In `run_code` it is `Barcode(text, x, y, width)`.
 - **`undo`**: the last step, or several, taken back. One `run_code` or one `batch` is one step.
 - **`export_dxf` for a cutting table**: in millimetres (or `unit`), for AutoCAD 2000 (or `version`), text as curves (or
   not); `export` with the format `dxf` is the same. When CorelDRAW does not take these options the file is written all the
@@ -185,6 +189,7 @@ names) as a client does, takes a minute or two, and leaves its numbers, and what
 |---|---|
 | `tests.py` | The unit tests, the server's and those of the tools it shares with the add-on |
 | `fonts.py` | What `list_fonts` says of the fonts on this PC, to the letter tables in the font files |
+| `codes.py` | The squares and bars of `create_barcode`, to python-qrcode and python-barcode, and that zxing reads each |
 | `contours.py` | What `check_dxf` finds too thin in random plates, or touching, and their sizes and metres of cut, to shapely |
 | `edges.py` | What `check_pdf` says of the cut line of random pages, to how MuPDF and PDFium draw them |
 | `pictures.py` | What it says of the data of random pictures in every packing: whole, cut off, a few bytes changed |

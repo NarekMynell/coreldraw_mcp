@@ -1,0 +1,18 @@
+{
+ "commit": "a5c9a26 and changes",
+ "at": "2026-12-25 02:43",
+ "seconds": 15.3,
+ "passed": true,
+ "held_to": {
+  "zxing-cpp": "3.2.2",
+  "qrcode": "8.3.1",
+  "python-barcode": "0.16.1"
+ },
+ "codes": {
+  "qr": 1137,
+  "ean13": 1000,
+  "ean8": 1000,
+  "code128": 989
+ },
+ "wrong": []
+}

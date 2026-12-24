@@ -87,6 +87,9 @@ namespace CorelMcpHost.Tests
         public readonly List<corel.Palette> Palettes = new List<corel.Palette>();
         public string Setup = @"Z:\nowhere";
 
+        /// <summary>The paths of the last curve that was drawn, point by point.</summary>
+        public readonly List<List<(double x, double y)>> Drawn = new List<List<(double x, double y)>>();
+
         /// <summary>What importing a file into that layer does, and what a new range of shapes is.</summary>
         public Action<string> Imports = _ => { };
         public Func<List<corel.Shape>, corel.ShapeRange> Ranges;
@@ -101,7 +104,9 @@ namespace CorelMcpHost.Tests
                 ("Import", given => { Imports((string)given[0]); return null; }),
                 ("CreateRectangle2", given => Shape(corel.cdrShapeType.cdrRectangleShape,
                     (double)given[0], (double)given[1], (double)given[2], (double)given[3])),
-                ("CreateArtisticText", given => Text((double)given[0], (double)given[1], (string)given[5])));
+                ("CreateArtisticText", given => Text((double)given[0], (double)given[1], (string)given[5])),
+                ("CreateCurve", _ => Shape(corel.cdrShapeType.cdrCurveShape, 0, 0, 1, 1, null,
+                    ("get_Fill", none => Make<corel.Fill>("fill")), ("get_Outline", none => Make<corel.Outline>("outline")))));
             Layers = new[] { layer };
             var layers = Make<corel.Layers>("layers",
                 ("get_Count", _ => Layers.Length), ("get_Item", given => Layers[Convert.ToInt32(given[0]) - 1]),
@@ -130,7 +135,7 @@ namespace CorelMcpHost.Tests
                 ("CreateDocument", _ => First(Creates())),
                 ("CreateStructExportOptions", _ => Make<corel.StructExportOptions>("options")),
                 ("CreateStructSaveAsOptions", _ => Make<corel.StructSaveAsOptions>("copy")),
-                ("CreateShapeRange", _ => Ranges(new List<corel.Shape>())),
+                ("CreateShapeRange", _ => Ranges(new List<corel.Shape>())), ("CreateCurve", _ => Curve()),
                 ("CreateGrayColor", _ => Make<corel.Color>("color")), ("CreateRGBColor", _ => Make<corel.Color>("color")),
                 ("CreateCMYKColor", _ => Make<corel.Color>("color")), ("get_VersionMajor", _ => 25));
             Ranges = shapesOf => Range(shapesOf);
@@ -327,6 +332,17 @@ namespace CorelMcpHost.Tests
             params (string member, Func<object[], object> answer)[] answers)
         {
             return Shape(corel.cdrShapeType.cdrRectangleShape, x, y, width, height, null, answers);
+        }
+
+        private corel.Curve Curve()
+        {
+            Drawn.Clear();
+            return Make<corel.Curve>("curve", ("CreateSubPath", from =>
+            {
+                var path = new List<(double x, double y)> { ((double)from[0], (double)from[1]) };
+                Drawn.Add(path);
+                return Make<corel.SubPath>("path", ("AppendLineSegment", to => { path.Add(((double)to[0], (double)to[1])); return null; }));
+            }));
         }
 
         private corel.Shape Text(double x, double y, string font)

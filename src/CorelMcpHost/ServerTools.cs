@@ -28,7 +28,8 @@ namespace CorelMcp.Tools
                     "run_code",
                     "Run C# in CorelDRAW's object model: whatever CorelDRAW can do, in one call and one undo step. In " +
                     "scope: app, doc, page, layer (the active ones), print(value), Spot(\"CutContour\") for a spot colour by " +
-                    "its name (and how one looks that no palette has: Spot(\"Dieline\", \"0,100,0,0\")), every type and every " +
+                    "its name (and how one looks that no palette has: Spot(\"Dieline\", \"0,100,0,0\")), Barcode(text, x, y, " +
+                    "width) for a QR code (create_barcode tells the rest), every type and every " +
                     "constant by its bare name (cdrPDF). Give statements, with 'return' for what you want back (an anonymous " +
                     "object, a list, shapes), or one expression. Collections count from 1 and need a type: " +
                     "foreach (Shape s in layer.Shapes), .Cast<Shape>().",
@@ -54,6 +55,7 @@ namespace CorelMcp.Tools
                 args => ApiIndex.Installed.Value.Search(ToolArgs.String(args, "query")));
 
             Fonts.Register(registry);
+            Barcode.Register(registry);
 
             registry.Define(
                 "undo",

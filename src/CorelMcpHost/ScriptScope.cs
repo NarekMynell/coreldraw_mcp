@@ -65,6 +65,12 @@ namespace CorelMcp.Host
                 look == null ? new JsonObject() : ShapeTarget.WithColor(new JsonObject { ["look"] = look }, "look"));
         }
 
+        /// <summary>A QR code or a barcode on the active layer, as the tool create_barcode draws it.</summary>
+        public corel.Shape Barcode(string text, double x, double y, double width, string kind, double height, string correction)
+        {
+            return Host.Barcode.Of(text ?? "", kind, correction).Draw(x, y, width, height);
+        }
+
         public void Print(object value)
         {
             var text = value as string ?? ScriptValue.ToJson(value).ToString();

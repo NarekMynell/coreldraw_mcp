@@ -85,6 +85,11 @@ namespace CorelMcpHost.Tests
         {
             _fake.Palettes.Add(_fake.Palette("Default", "=White", "=CutContour"));
             _fake.Palettes.Add(_fake.Make<corel.Palette>("broken", ("FindColor", _ => throw new InvalidOperationException("no answer"))));
+            // One finds something else, or a mixture that is called so.
+            corel.Palette Answering(string name, bool isSpot) => _fake.Make<corel.Palette>("odd", ("FindColor", _ => 1), ("get_Color", _ =>
+                _fake.Make<corel.Color>(name, ("get_IsSpot", __ => isSpot), ("get_SpotColorName", __ => name), ("get_Palette", __ => null))));
+            _fake.Palettes.Add(Answering("CutContour 2", true));
+            _fake.Palettes.Add(Answering("CutContour", false));
             _fake.Palettes.Add(_fake.Palette("Shop", "Varnish", "CutContour"));
             Assert.Equal("CutContour of Shop", Filled(("spot", "CutContour")));
             _fake.Own = _fake.Palette("Document", "=Red", "CutContour");
@@ -116,7 +121,7 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void A_name_no_palette_has_is_refused_with_the_nearest_and_made_when_its_look_is_said()
         {
-            File(@"Color\Palettes\Spot\solid.xml", "Pantone", "PANTONE 2860 C", "PANTONE 286 C", "PANTONE 286 U", "PANTONE 287 C", "Cut");
+            File(@"Color\Palettes\Spot\solid.xml", "Pantone", "PANTONE 2860 C", "PANTONE 286 C", "PANTONE 286 U", "PANTONE 287 C", "Cut", "Dark Red");
             Assert.Equal("No palette here has a spot colour named 'PANTONE 286'; nearest: PANTONE 286 C, PANTONE 286 U, PANTONE 2860 C, " +
                          "PANTONE 287 C. To make it, say how it looks as well, by 'cmyk' or 'color'.", Refused(("spot", "PANTONE 286")));
             Assert.Equal("No palette here has a spot colour named 'Dieline'. To make it, say how it looks as well, by 'cmyk' or 'color'.",

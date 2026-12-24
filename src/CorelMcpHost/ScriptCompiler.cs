@@ -216,6 +216,8 @@ namespace CorelMcp.Host
                 "static Layer layer => scope.Layer;\n" +
                 "static void print(object value) => scope.Print(value);\n" +
                 "static Color Spot(string name, string look = null) => scope.Spot(name, look);\n" +
+                "static Shape Barcode(string text, double x, double y, double width, string kind = \"qr\", double height = double.NaN, " +
+                "string correction = null) => scope.Barcode(text, x, y, width, kind, height, correction);\n" +
                 "static void " + ScriptMarks.Mark + "(int line) => scope.At(line);\n" +
                 "public static object Run(CorelMcp.Host.ScriptScope given) { scope = given;\n").ToString();
         }
