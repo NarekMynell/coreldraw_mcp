@@ -224,6 +224,78 @@ namespace CorelMcpHost.Tests
             Assert.True(Checked(drawing, thickness: 5)["clean"].Value<bool>());
         }
 
+        [Theory]
+        [InlineData(0)]
+        [InlineData(17)]
+        public void What_has_teeth_or_rays_is_as_wide_as_the_largest_circle_in_it(double degrees)
+        {
+            // Long around for its area, as a thin strip is, and 60 mm thick.
+            var sun = Turned(Toothed(60, 30, 45), degrees).ToList();
+            Assert.True(Checked(Outline(sun), thickness: 10)["clean"].Value<bool>());
+            var said = Checked(Rectangle(-100, -100, 200, 200) + Outline(sun), thickness: 10);
+            Assert.True(said["clean"].Value<bool>());
+            Assert.Equal(60, Number(said["narrowestHoleMm"]), 1);
+            // One in which no circle as wide as the plate is thick finds room, though none of its places is narrow by itself.
+            var cross = new[]
+            {
+                (4.0, 0.0, 0.0), (13, 0, 0), (13, 4, 0), (17, 4, 0), (17, 13, 0), (13, 13, 0),
+                (13, 17, 0), (4, 17, 0), (4, 13, 0), (0, 13, 0), (0, 4, 0), (4, 4, 0)
+            };
+            said = Checked(Outline(Turned(cross, degrees)), thickness: 14);
+            Assert.StartsWith("steel thinner than the 14 mm plate in 1 place, from 12.7 mm: at ", Only(said, "tooThin"));
+            Assert.True(Checked(Outline(Turned(cross, degrees)), thickness: 12.7)["clean"].Value<bool>());
+            // A gear: its teeth are no longer than they are wide, and slope off from root to tip.
+            var way = new[] { -0.25, -0.125, 0.125, 0.25 };
+            var gear = Enumerable.Range(0, 160).Select(i => (r: i % 4 == 1 || i % 4 == 2 ? 42.0 : 38, a: Math.PI / 20 * (i / 4 + way[i % 4])))
+                .Select(one => (one.r * Math.Cos(one.a), one.r * Math.Sin(one.a), 0.0)).ToList();
+            foreach (var thickness in new[] { 5, 10 })
+                Assert.True(Checked(Outline(Turned(gear, degrees)), thickness: thickness)["clean"].Value<bool>());
+        }
+
+        [Fact]
+        public void A_neck_is_found_in_what_is_long_around()
+        {
+            // Two blocks 40 mm wide on a neck of 9.5, both with fine teeth: four times its area is 8.1 times as much as around it.
+            var foot = Enumerable.Range(0, 81).Select(i => (i * 0.5, i % 2 == 0 ? 0.0 : -10.0, 0.0));
+            var top = Enumerable.Range(0, 81).Select(i => (40 - i * 0.5, i % 2 == 0 ? 92.0 : 102.0, 0.0));
+            var corners = foot.Concat(new[] { (40.0, 40.0, 0.0), (24.75, 40, 0), (24.75, 52, 0), (40, 52, 0) }).Concat(top)
+                .Concat(new[] { (0.0, 52.0, 0.0), (15.25, 52, 0), (15.25, 40, 0), (0, 40, 0) }).ToList();
+            Assert.StartsWith("steel thinner than the 10 mm plate in 1 place, from 9.5 mm: at (20, ",
+                Only(Checked(Outline(corners), thickness: 10), "tooThin"));
+            Assert.True(Checked(Outline(corners), thickness: 9.5)["clean"].Value<bool>());
+        }
+
+        [Fact]
+        public void The_largest_circle_is_found_wherever_it_lies()
+        {
+            void Is(double width, double x, double y, params double[] places)
+            {
+                var corners = Enumerable.Range(0, places.Length / 2).Select(i => new Spot(places[2 * i], places[2 * i + 1])).ToList();
+                corners.Add(corners[0]);
+                var (found, middle) = ThinPlaces.Circle(corners, double.PositiveInfinity);
+                Assert.InRange(found, width - 0.021, width + 1e-9);
+                Assert.InRange(middle.To(new Spot(x, y)), 0, 0.3);
+                // No farther than to one wide enough.
+                Assert.InRange(ThinPlaces.Circle(corners, 5).width, 5, width);
+            }
+            Is(40, 20, 20, 0, 0, 60, 0, 0, 80);
+            // A room of 30 and one of 31 at the ends of a passage of 6, bent so that the middle of it all lies outside.
+            Is(31, 115.5, 100, 0, 0, 30, 0, 30, 12, 118.5, 12, 118.5, 84.5, 131, 84.5, 131, 115.5, 100, 115.5, 100, 84.5, 112.5, 84.5, 112.5, 18, 30, 18, 30, 30, 0, 30);
+            // Where many are as wide, it is no long look.
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var strip = new[] { (0.0, 0.0), (20000, 700), (19999.9, 710.1), (9000, 325.1), (8999.9, 324), (-0.4, 10) }.Select(one => new Spot(one.Item1, one.Item2)).ToList();
+            strip.Add(strip[0]);
+            Assert.InRange(ThinPlaces.Circle(strip, 12).width, 5, 10.2);
+            Assert.InRange(watch.ElapsedMilliseconds, 0, 5000);
+        }
+
+        /// <summary>A wheel with pointed teeth, or a star: so many corners on one circle, and as many between them on the other.</summary>
+        private static IEnumerable<(double x, double y, double bulge)> Toothed(int teeth, double root, double tip)
+        {
+            return Enumerable.Range(0, 2 * teeth).Select(i => (r: i % 2 == 0 ? root : tip, a: Math.PI * i / teeth))
+                .Select(one => (one.r * Math.Cos(one.a), one.r * Math.Sin(one.a), 0.0));
+        }
+
         public static IEnumerable<object[]> Slender()
         {
             const string steel = "steel thinner than the 10 mm plate in 1 place, from ";
@@ -232,6 +304,7 @@ namespace CorelMcpHost.Tests
             yield return new object[] { "a neck", new double[] { 0, 0, 48, 0, 50, 14, 52, 0, 100, 0, 100, 30, 52, 30, 50, 16, 48, 30, 0, 30 }, steel + "2 mm: at (50, 15)" };
             yield return new object[] { "a cut that nearly parts it", new double[] { 0, 0, 100, 0, 100, 30, 60, 30, 50, 4, 40, 30, 0, 30 }, steel + "4 mm: at (50, 2)" };
             yield return new object[] { "a tab", new double[] { 0, 0, 100, 0, 100, 50, 52, 50, 52, 55, 49, 55, 49, 50, 0, 50 }, steel + "3 mm" };
+            yield return new object[] { "a tongue cut askew at its end", new double[] { 105, 10, 105, 15, 65, 40, 50, 55, 15, 60 }, steel + "4.7 mm: at (98.3, 16.4)" };
             yield return new object[] { "a needle", new double[] { 0, 0, 60, 0, 60, 60, 35, 60, 30, 117, 25, 60, 0, 60 }, steel };
             yield return new object[] { "a notch", new double[] { 0, 0, 49, 0, 49, 20, 51, 20, 51, 0, 100, 0, 100, 50, 0, 50 }, "1 gap narrower than the 10 mm plate, from 2 mm" };
         }
