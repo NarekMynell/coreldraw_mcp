@@ -22,8 +22,8 @@ namespace CorelMcp.Tools
 
         /// <summary>
         /// Refuse what the tool would pass over: an argument it doesn't have, an index below the first, a name without a
-        /// letter. 'layers' for 'layer' would export the whole page and 'index': 0 colour whatever is selected, and the
-        /// answer would say that all went well.
+        /// letter, a list where one thing is asked for. 'layers' for 'layer' would export the whole page and 'index': 0 colour
+        /// whatever is selected, and the answer would say that all went well.
         /// </summary>
         public void Check(JsonObject args)
         {
@@ -53,6 +53,10 @@ namespace CorelMcp.Tools
                 var kind = value is JsonArray ? "array" : "object";
                 schema = choices.OfType<JsonObject>().FirstOrDefault(one => one["type"].AsString() == kind) ?? new JsonObject();
             }
+            var asked = schema["type"]?.AsString();
+            var many = value is JsonArray ? "array" : value is JsonObject ? "object" : null;
+            if (many != null && asked != null && asked != many)
+                return what + " must be " + Called(asked) + ", not " + Called(many) + ".";
             if (value is JsonObject fields) return Fault(schema, fields, " in " + what);
             if (value is JsonArray list)
                 return schema["items"] is JsonObject item
@@ -63,6 +67,19 @@ namespace CorelMcp.Tools
             if (schema.ContainsKey("minLength") && string.IsNullOrWhiteSpace(value.AsString()))
                 return what + " is empty: say which, or leave it out.";
             return null;
+        }
+
+        /// <summary>A kind of value, as the refusal calls it.</summary>
+        private static string Called(string type)
+        {
+            switch (type)
+            {
+                case "array": return "a list";
+                case "object": return "an object";
+                case "string": return "a text";
+                case "boolean": return "true or false";
+                default: return "a number";
+            }
         }
 
         /// <summary>The number a value is, also one written as text; one that is none is for the tool to refuse.</summary>

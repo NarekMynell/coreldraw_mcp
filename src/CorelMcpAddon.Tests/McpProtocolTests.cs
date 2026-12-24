@@ -147,6 +147,12 @@ namespace CorelMcpAddon.Tests
         [InlineData("{'name':' '}", "'name' is empty: say which, or leave it out.")]
         [InlineData("{'steps':[{'at':1},{'on':1,'at':2}]}", "'many' has no argument 'on' in 'steps' 2; it takes at, name.")]
         [InlineData("{'steps':[{'at':1,'name':''}]}", "'name' in 'steps' 1 is empty: say which, or leave it out.")]
+        [InlineData("{'name':['a','b']}", "'name' must be a text, not a list.")]
+        [InlineData("{'index':{'at':1}}", "'index' must be a number, not an object.")]
+        [InlineData("{'steps':{'at':1}}", "'steps' must be a list, not an object.")]
+        [InlineData("{'free':[1]}", "'free' must be an object, not a list.")]
+        [InlineData("{'loud':[true]}", "'loud' must be true or false, not a list.")]
+        [InlineData("{'points':[[1,[2]]]}", "'points' 1 2 must be a number, not a list.")]
         [InlineData("{'points':[[1,2],{'x':1,'y':2,'cx':3}]}", "'many' has no argument 'cx' in 'points' 2; it takes x, y, c1x, c1y, c2x, c2y.")]
         [InlineData("{'index':1,'name':'a','steps':[{'at':0},{'name':null}],'points':[[1,2],{'x':1,'y':2}],'free':{'any':0}}", null)]
         [InlineData("{'index':'first','name':3,'steps':'all','points':[7]}", null)] // of another kind: the tool says what it takes
@@ -160,6 +166,7 @@ namespace CorelMcpAddon.Tests
                     ["index"] = Schema.Index("Which."),
                     ["name"] = Schema.Name("Which."),
                     ["free"] = new JsonObject { ["type"] = "object" },
+                    ["loud"] = Schema.Bool("How."),
                     ["points"] = Schema.PointArray("Where."),
                     ["steps"] = new JsonObject
                     {
