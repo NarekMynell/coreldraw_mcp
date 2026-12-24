@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using CorelMcp.Config;
 using CorelMcp.Host;
+using CorelMcp.Tools;
 using Xunit;
 using corel = Corel.Interop.VGCore;
 
@@ -23,11 +24,13 @@ namespace CorelMcpHost.Tests
         {
             thread.Use(_fake);
             CorelConnection.WindowPatience = TimeSpan.FromMilliseconds(300);
+            CorelConnection.EndPatience = TimeSpan.FromMilliseconds(200);
+            Notes.Take();
         }
 
         public void Dispose()
         {
-            CorelConnection.WindowPatience = TimeSpan.FromSeconds(5);
+            CorelConnection.WindowPatience = CorelConnection.EndPatience = TimeSpan.FromSeconds(5);
             _desktop.Dispose();
         }
 
@@ -100,41 +103,168 @@ namespace CorelMcpHost.Tests
 
         private static readonly int Disconnected = unchecked((int)0x80010108);
 
-        /// <summary>An application none of whose calls gets through any more, as after its link broke.</summary>
-        private corel.Application Failing(int code)
+        /// <summary>An application none of whose calls gets through once it is told to, as after its link broke.</summary>
+        private corel.Application Failing(int code, Func<bool> now, int window = 0)
         {
-            return _fake.Make<corel.Application>("broken",
-                ("get_ActiveDocument", _ => { throw new COMException("no", code); }));
+            var frame = _fake.Make<corel.AppWindow>("frame", ("get_Handle", _ => window));
+            return _fake.Make<corel.Application>("broken", ("get_AppWindow", _ => frame),
+                ("get_ActiveDocument", _ => now() ? throw new COMException("no", code) : (object)null));
+        }
+
+        /// <summary>A connection to this program, which the server started, whose link breaks when it is told to.</summary>
+        private CorelConnection Linked(bool background, StandIn program, Func<bool> broken)
+        {
+            var process = program.Start(_desktop);
+            var window = StandIn.MainOn(_desktop).ToInt32();
+            var connection = Connection(background);
+            _desktop.From(() =>
+            {
+                connection.Hold(Failing(Disconnected, broken, window), process, true);
+                return true;
+            });
+            var pid = connection.Pid;
+            connection.Attach = () => connection.Hold(_fake.App, Process.GetProcessById(pid), false);
+            return connection;
+        }
+
+        [Fact]
+        public void What_was_closed_as_it_started_is_told()
+        {
+            using (var program = StandIn.WithMain(""))
+            {
+                var (before, connection) = (HostContext.Connection, Linked(true, program, () => false));
+                HostContext.Connection = connection;
+                try
+                {
+                    Assert.Null(ServerTools.Status(new ToolRegistry())["notices"]);
+                    connection.Notices = new[] { "Trial: 11 days left" };
+                    Assert.Equal("Trial: 11 days left", ServerTools.Status(new ToolRegistry())["notices"][0].AsString());
+                }
+                finally { HostContext.Connection = before; }
+            }
+        }
+
+        private object Call(CorelConnection connection, Func<object> work = null)
+        {
+            return _desktop.From(() => connection.Call(work ?? (() => 5)));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void One_whose_link_broke_is_attached_to_anew(bool background)
+        {
+            using (var program = StandIn.WithMain(""))
+            {
+                var connection = Linked(background, program, () => true);
+                Assert.Equal(5, Call(connection));
+                Assert.Contains("had broken and was made anew", Assert.Single(Notes.Take()));
+                Assert.True(program.Runs); // with all that is open in it
+                Assert.True(connection.Started); // and still the server's own
+                Assert.Equal(5, Call(connection));
+                Assert.Empty(Notes.Take());
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_link_that_breaks_during_a_call_is_no_end_of_CorelDRAW(bool background)
+        {
+            using (var program = StandIn.WithMain(""))
+            {
+                var broken = false;
+                var connection = Linked(background, program, () => broken);
+                var told = Assert.Throws<InvalidOperationException>(() => Call(connection, () =>
+                {
+                    broken = true;
+                    throw new COMException("The object invoked has disconnected", Disconnected);
+                })).Message;
+                Assert.Contains("CorelDRAW itself stands", told);
+                Assert.DoesNotContain("lost", told);
+
+                Assert.Equal(5, Call(connection));
+                Assert.Contains("had broken and was made anew", Assert.Single(Notes.Take()));
+                Assert.True(program.Runs);
+            }
         }
 
         [Theory]
         [InlineData(true, "what was not saved is lost")]
-        [InlineData(false, "The link to CorelDRAW had broken")]
-        public void One_whose_link_broke_is_attached_to_anew(bool background, string told)
+        [InlineData(false, "can't be reached from here any more")]
+        public void One_that_hangs_is_ended_where_nobody_sees_it_and_left_to_its_person(bool background, string told)
         {
-            Notes.Take();
-            CorelConnection.EndPatience = TimeSpan.FromMilliseconds(200);
-            using (var program = StandIn.Open())
+            using (var program = StandIn.WithMain("System.Threading.Thread.Sleep(60000);"))
             {
-                var connection = Connection(background);
-                connection.Hold(Failing(Disconnected), program.Start(_desktop), true);
-                connection.Attach = () => connection.Hold(_fake.App, null, false);
-
-                Assert.Equal(5, _desktop.From(() => connection.Call(() => 5)));
-
+                var connection = Linked(background, program, () => true);
+                program.Go();
+                Thread.Sleep(300);
+                connection.Attach = () => connection.Hold(_fake.App, null, true);
+                Assert.Equal(5, Call(connection));
                 Assert.Contains(told, Assert.Single(Notes.Take()));
-                Assert.Equal(!background, program.Runs); // nobody can reach what is in it; a person can in their own
-                Assert.Equal(6, connection.Call(() => 6)); // and it holds
-                Assert.Empty(Notes.Take());
+                Assert.Equal(!background, program.Runs);
             }
-            CorelConnection.EndPatience = TimeSpan.FromSeconds(5);
+        }
+
+        [Fact]
+        public void One_that_lets_nobody_in_any_more_is_ended_where_nobody_sees_it()
+        {
+            using (var program = StandIn.WithMain(""))
+            {
+                var connection = Linked(true, program, () => true);
+                var asked = 0;
+                connection.Attach = () =>
+                {
+                    if (++asked == 1) throw new InvalidOperationException("CorelDRAW did not start");
+                    connection.Hold(_fake.App, null, true);
+                };
+                Assert.Equal(5, Call(connection));
+                Assert.Contains("let nobody in any more", Assert.Single(Notes.Take()));
+                Assert.Equal(2, asked);
+                Assert.False(program.Runs);
+            }
+        }
+
+        [Fact]
+        public void A_persons_own_that_lets_nobody_in_stays_and_is_asked_again()
+        {
+            using (var program = StandIn.WithMain(""))
+            {
+                var connection = Linked(false, program, () => true);
+                var anew = connection.Attach;
+                connection.Attach = () => throw new InvalidOperationException("CorelDRAW does not answer");
+                Assert.Contains("does not answer",
+                    Assert.Throws<InvalidOperationException>(() => Call(connection)).Message);
+                Assert.True(program.Runs);
+                connection.Attach = anew;
+                Assert.Equal(5, Call(connection));
+                Assert.Contains("made anew", Assert.Single(Notes.Take()));
+            }
+        }
+
+        [Fact]
+        public void One_whose_link_broke_ends_with_its_server_all_the_same()
+        {
+            using (var program = StandIn.WithMain(""))
+            {
+                var broken = false;
+                var connection = Linked(true, program, () => broken);
+                Assert.Throws<InvalidOperationException>(() => Call(connection, () =>
+                {
+                    broken = true;
+                    throw new COMException("The object invoked has disconnected", Disconnected);
+                }));
+                connection.Leave();
+                Assert.False(program.Runs);
+                Assert.Equal(0, connection.Pid);
+            }
         }
 
         [Fact]
         public void One_that_is_busy_before_a_call_is_told_as_busy()
         {
             var connection = Connection(true);
-            connection.Hold(Failing(unchecked((int)0x8001010A)), null, true);
+            connection.Hold(Failing(unchecked((int)0x8001010A), () => true), null, true);
             Assert.Contains("is busy and refused the call", Assert.Throws<InvalidOperationException>(
                 () => _desktop.From(() => connection.Call(() => 5))).Message);
         }
@@ -173,14 +303,17 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void One_left_in_the_midst_of_code_is_set_right()
         {
-            CorelConnection.Mend(_fake.App);
+            const int pid = -1; // no program's
+            CorelConnection.Mend(_fake.App, pid);
             Assert.Empty(_fake.Calls); // nothing is wrong with it
 
             _fake.Open.Add(_fake.Document("doc", "", "Untitled-1",
                 ("EndCommandGroup", _ => throw new COMException("none is open", unchecked((int)0x80004005)))));
             _fake.App.Optimization = true;
             _fake.Calls.Clear();
-            CorelConnection.Mend(_fake.App);
+            using (AtWork.In(pid)) CorelConnection.Mend(_fake.App, pid);
+            Assert.Empty(_fake.Calls); // another session's code runs, which means it so
+            CorelConnection.Mend(_fake.App, pid);
             Assert.Equal(new[] { "doc.EndCommandGroup()", "app.set_Optimization(False)", "app.Refresh()" }, _fake.Calls);
         }
 

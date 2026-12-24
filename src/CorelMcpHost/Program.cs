@@ -87,6 +87,7 @@ namespace CorelMcp.Host
             DxfExport.Follow(registry);
             WholeExport.Follow(registry);
             Fonts.Watch(registry);
+            AtWork.Follow(registry);
             ToolListing.Shape(registry);
             var protocol = new McpProtocol(registry)
             {

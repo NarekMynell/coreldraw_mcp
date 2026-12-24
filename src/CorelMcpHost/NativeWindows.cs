@@ -40,6 +40,7 @@ namespace CorelMcp.Host
         private const uint WmKeyDown = 0x0100;
         private const uint WmKeyUp = 0x0101;
         private const int Escape = 0x1B;
+        private const uint WmNull = 0x0000;
         private const uint AbortIfHung = 0x0002;
         private const int Style = -16;
         private const int Caption = 0x00C00000;
@@ -113,7 +114,7 @@ namespace CorelMcp.Host
                 {
                     Handle = window, Pid = pid, Title = TitleOf(window), Kind = kind,
                     Text = text.Length > 0 ? text : "a window without words (" + kind + ")",
-                    Asks = kind == WindowsDialog && Questions.Any(button => GetDlgItem(window, button) != IntPtr.Zero)
+                    Asks = kind == WindowsDialog && Questions.Any(button => Offers(window, button))
                 };
                 return false;
             });
@@ -159,6 +160,23 @@ namespace CorelMcp.Host
             return KindOf(window) == WindowsDialog;
         }
 
+        /// <summary>Whether a dialog has this button to press now: one at work may hide it, or grey it out.</summary>
+        private static bool Offers(IntPtr dialog, int button)
+        {
+            var there = GetDlgItem(dialog, button);
+            return there != IntPtr.Zero && IsWindowVisible(there) && IsWindowEnabled(there);
+        }
+
+        /// <summary>
+        /// Whether a program takes what is sent to this window of its own: one that hangs, or that a fault has stopped,
+        /// does not.
+        /// </summary>
+        public static bool Listens(IntPtr window)
+        {
+            IntPtr said;
+            return SendMessageTimeout(window, WmNull, IntPtr.Zero, null, AbortIfHung, 2000, out said) != IntPtr.Zero;
+        }
+
         private static string KindOf(IntPtr window)
         {
             var name = new StringBuilder(256);
@@ -179,7 +197,7 @@ namespace CorelMcp.Host
             }
             foreach (var answer in Answers)
             {
-                if (GetDlgItem(dialog.Handle, answer) == IntPtr.Zero) continue;
+                if (!Offers(dialog.Handle, answer)) continue;
                 PostMessage(dialog.Handle, WmCommand, new IntPtr(answer), IntPtr.Zero);
                 return;
             }

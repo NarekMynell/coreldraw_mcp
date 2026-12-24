@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -124,6 +125,42 @@ namespace CorelMcpHost.Tests
             }, _fake.Calls.Where(call => !call.Contains("Unit")).Take(2));
             Assert.Equal(new[] { "doc.EndCommandGroup()", "app.set_Optimization(False)", "app.Refresh()" },
                 _fake.Calls.Skip(_fake.Calls.Count - 3));
+        }
+
+        [Fact]
+        public void Other_sessions_can_tell_that_code_or_a_batch_is_under_way()
+        {
+            var before = HostContext.Connection;
+            HostContext.Connection = new CorelConnection(new HostSettings());
+            HostContext.Connection.Hold(_fake.App, Process.GetCurrentProcess(), false); // a process like no other test's
+            try
+            {
+                var pid = HostContext.Connection.Pid;
+                var seen = new List<bool>();
+                _fake.Open.Clear();
+                _fake.Open.Add(_fake.Document("doc", "", "Untitled-1",
+                    ("get_Title", _ => { seen.Add(AtWork.Anyone(pid)); return "plate"; })));
+                Assert.Equal("plate", Run("doc.Title")["result"].AsString());
+
+                var registry = new ToolRegistry();
+                BatchTools.Register(registry);
+                registry.Define("look", "Looks who is at work.", null, args =>
+                {
+                    seen.Add(AtWork.Anyone(pid));
+                    return JsonValue.Null;
+                });
+                AtWork.Follow(registry);
+                Assert.True(registry.TryGet("batch", out var batch));
+                batch.Handler(new JsonObject
+                    { ["operations"] = new JsonArray { new JsonObject { ["tool"] = "look" } } });
+
+                Assert.Equal(new[] { true, true }, seen);
+                Assert.False(AtWork.Anyone(pid));
+            }
+            finally
+            {
+                HostContext.Connection = before;
+            }
         }
 
         [Fact]

@@ -39,7 +39,10 @@ namespace CorelMcpHost.Tests
             var settings = Settings(("CORELDRAW_MCP_BACKGROUND", "1"), ("CORELDRAW_MCP_CODE", "off"),
                 ("CORELDRAW_MCP_ALLOWED_ROOTS", @"C:\a, b;c | C:\d"), ("CORELDRAW_MCP_TIMEOUT", "30"),
                 ("CORELDRAW_MCP_UNSAVED", @"C:\work"), ("CORELDRAW_MCP_READ_ONLY", @"C:\d\sent"),
-                ("CORELDRAW_MCP_FOLDER", @" C:\d\sign, 2 "));
+                ("CORELDRAW_MCP_FOLDER", @" C:\d\sign, 2 "), ("CORELDRAW_MCP_NOTICES", "Trial 12 days left \n\n3 news"));
+            Assert.Equal(new[] { "TRIAL 0 DAYS LEFT", "0 NEWS" }, settings.Notices);
+            Assert.Equal("TRIAL 0 DAYS LEFT", HostSettings.Plain("Trial:  9\r\ndays left".Replace(":", "")));
+            Assert.Empty(Settings(("CORELDRAW_MCP_NOTICES", " ")).Notices);
             Assert.True(settings.Background);
             Assert.False(settings.Owner);
             Assert.False(settings.Code);

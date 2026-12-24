@@ -162,7 +162,7 @@ namespace CorelMcpHost.Tests
             catch (Exception) { return false; } // it is ending, or another person's
         }
 
-        public void Dispose()
+        public void End()
         {
             foreach (var process in Process.GetProcessesByName(CorelConnection.Program).Where(Is))
                 using (process)
@@ -170,6 +170,11 @@ namespace CorelMcpHost.Tests
                     process.Kill();
                     process.WaitForExit(5000);
                 }
+        }
+
+        public void Dispose()
+        {
+            End();
             for (var attempt = 0; attempt < 20; attempt++)
             {
                 try

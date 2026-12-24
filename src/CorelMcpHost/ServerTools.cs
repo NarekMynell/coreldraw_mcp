@@ -152,7 +152,7 @@ namespace CorelMcp.Tools
             return array;
         }
 
-        private static JsonObject Status(ToolRegistry registry)
+        internal static JsonObject Status(ToolRegistry registry)
         {
             var settings = HostContext.Settings;
             var pid = HostContext.Connection.Pid;
@@ -175,6 +175,7 @@ namespace CorelMcp.Tools
             if (pid == 0) return json;
             json["pid"] = pid;
             json["startedHere"] = HostContext.Connection.Started;
+            if (HostContext.Connection.Notices.Length > 0) json["notices"] = Strings(HostContext.Connection.Notices);
             var dialog = HostContext.Connection.Question();
             if (dialog != null) json["dialog"] = dialog.Text;
             return json;

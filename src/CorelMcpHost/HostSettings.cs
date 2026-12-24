@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using CorelMcp.Config;
 
 namespace CorelMcp.Host
@@ -41,6 +42,12 @@ namespace CorelMcp.Host
         /// <summary>Where what is not saved goes when the CorelDRAW ends with this server.</summary>
         public string Unsaved = LocalFolder("unsaved");
 
+        /// <summary>
+        /// What windows said that CorelDRAW showed as it started and that a person has seen since: one that comes all the
+        /// same tells of something and asks nothing (how many days are left of a trial).
+        /// </summary>
+        public HashSet<string> Notices = new HashSet<string>();
+
         /// <summary>The longest one call may take.</summary>
         public TimeSpan Timeout = TimeSpan.FromMinutes(15);
 
@@ -63,6 +70,8 @@ namespace CorelMcp.Host
             settings.Owner = settings.Background && Switch(read(OwnerVariable), false);
             settings.Code = Switch(read("CORELDRAW_MCP_CODE"), true);
             settings.Keeper = Switch(read("CORELDRAW_MCP_KEEPER"), false);
+            foreach (var notice in (read("CORELDRAW_MCP_NOTICES") ?? "").Split('\n'))
+                if (!string.IsNullOrWhiteSpace(notice)) settings.Notices.Add(Plain(notice));
             var unsaved = read("CORELDRAW_MCP_UNSAVED");
             if (!string.IsNullOrWhiteSpace(unsaved)) settings.Unsaved = unsaved;
             int seconds;
@@ -107,6 +116,13 @@ namespace CorelMcp.Host
                 var of = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(folder)), 0, 12).Replace("-", "");
                 return Path.Combine(LocalFolder("written"), of + ".txt");
             }
+        }
+
+        /// <summary>A window's words without what changes from day to day: a number is one, whatever it is.</summary>
+        internal static string Plain(string text)
+        {
+            var plain = Regex.Replace(Regex.Replace(text, "[0-9]+", "0"), @"\s+", " ").Trim().ToUpperInvariant();
+            return plain.Length > 400 ? plain.Substring(0, 400) : plain; // a long one is cut, and not always at one place
         }
 
         private static string LocalFolder(string name)

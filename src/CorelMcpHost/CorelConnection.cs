@@ -63,13 +63,18 @@ namespace CorelMcp.Host
         /// <summary>What attaches to a CorelDRAW, or starts one, and holds it; a test may put its own.</summary>
         internal Action Attach;
 
+        /// <summary>
+        /// What the windows said that were closed as this CorelDRAW started (<see cref="HostSettings.Notices"/>).
+        /// </summary>
+        public volatile string[] Notices = new string[0];
+
         public CorelConnection(HostSettings settings)
         {
             _settings = settings;
             Attach = Connect;
         }
 
-        /// <summary>The CorelDRAW's process; 0 while there is none.</summary>
+        /// <summary>The CorelDRAW's process; 0 while there is none. One whose link broke is it for as long as it stands.</summary>
         public int Pid { get { return _pid; } }
 
         /// <summary>Whether this server started it: then nobody else works in it.</summary>
@@ -78,12 +83,39 @@ namespace CorelMcp.Host
         /// <summary>Before each call: attached to a CorelDRAW that answers, with its document in millimetres.</summary>
         private void Ensure()
         {
-            var cut = _app != null && !Answers() && Lose();
+            if (_app != null && !Answers() && !Stands())
+                Notes.Add("CorelDRAW was closed or ended since the last call; what was not saved is lost.");
             if (_app != null) return;
-            Attach();
+            if (_pid == 0) Attach();
+            else AttachAnew();
             WorkingUnit.Apply(_app);
-            if (cut)
-                Notes.Add("The link to CorelDRAW had broken and was made anew: see what is open in it before you go on.");
+        }
+
+        /// <summary>
+        /// Ask a CorelDRAW that stands for a new link. When it gives none, one that nobody sees is ended, and the next
+        /// takes its place.
+        /// </summary>
+        private void AttachAnew()
+        {
+            var pid = _pid;
+            var started = _started;
+            try
+            {
+                Attach();
+            }
+            catch (Exception ex) when (_settings.Background)
+            {
+                EndHere("lets nobody in any more: " + ex.Message);
+                Drop();
+                Notes.Add("CorelDRAW let nobody in any more, so it was ended; nobody sees it, and what was not saved is lost.");
+                Attach();
+                return;
+            }
+            if (_pid == pid) _started = started;
+            Notes.Add(_pid == pid
+                ? "The link to CorelDRAW had broken and was made anew: see what is open in it before you go on."
+                : "The link to CorelDRAW had broken, and this is another one: what was open in the first can't be reached " +
+                  "from here any more.");
         }
 
         /// <summary>Whether it is there; its active document is in the working unit from here on.</summary>
@@ -108,35 +140,43 @@ namespace CorelMcp.Host
         }
 
         /// <summary>
-        /// Let go of a CorelDRAW that answers no more; whether it stands all the same, in sight of its person. One that is
-        /// being closed takes a moment to be gone, and one nobody sees is ended: nobody can reach what is in it.
+        /// The link broke: whether the CorelDRAW stands all the same, and can be asked for a new one. One that is being
+        /// closed takes a moment to be gone. One nobody sees that hangs is ended: nobody can reach what is in it.
         /// </summary>
-        private bool Lose()
+        private bool Stands()
         {
-            var process = _process;
-            _process = null; // kept until it is known what becomes of it
-            Drop();
+            Unlink();
             var stands = false;
-            if (process != null)
-                using (process)
-                    Try("What became of CorelDRAW is not known", () => stands = !process.WaitForExit((int)EndPatience.TotalMilliseconds));
-            if (stands && !_settings.Background) return true;
-            if (stands) EndHere("answers no more");
-            Notes.Add("CorelDRAW was closed or ended since the last call; what was not saved is lost.");
-            return false;
+            if (_process != null)
+                Try("What became of CorelDRAW is not known",
+                    () => stands = !_process.WaitForExit((int)EndPatience.TotalMilliseconds));
+            if (stands && _settings.Background && !NativeWindows.Listens(_main))
+            {
+                EndHere("answers no more");
+                stands = false;
+            }
+            if (!stands) Drop();
+            return stands;
         }
 
-        private void Drop()
+        /// <summary>No call goes to it any more.</summary>
+        private void Unlink()
         {
             var app = _app;
             _app = null;
+            CorelBridge.Attach(null);
+            if (app != null) LetGo(app);
+        }
+
+        /// <summary>There is none any more, as far as this server knows.</summary>
+        private void Drop()
+        {
+            Unlink();
             _pid = 0;
             _main = IntPtr.Zero;
             _started = false;
-            CorelBridge.Attach(null);
             if (_process != null) _process.Dispose();
             _process = null;
-            if (app != null) LetGo(app);
         }
 
         private static void LetGo(corel.Application app)
@@ -155,13 +195,14 @@ namespace CorelMcp.Host
 
             var asked = DateTime.Now;
             _abandoned = null;
+            Notices = new string[0];
             var app = InTurn(() => Create(type), StartPatience);
             var process = OnThisDesktop(app, ProcessOf(app));
             var started = process != null && process.StartTime >= asked.AddSeconds(-1);
             Hold(app, process, started);
 
             if (started && !_settings.Background) app.Visible = true;
-            if (!started) Mend(app);
+            if (!started) Mend(app, _pid);
             Adopt();
             Log.Info((started ? "Started" : "Attached to") + " CorelDRAW " + app.Version + " (process " + _pid + ").");
             if (started)
@@ -172,6 +213,7 @@ namespace CorelMcp.Host
         /// <summary>The calls go to this CorelDRAW from now on.</summary>
         internal void Hold(corel.Application app, Process process, bool started)
         {
+            if (_process != null && _process != process) _process.Dispose(); // one whose link broke
             _app = app;
             _process = process;
             _started = started;
@@ -201,13 +243,14 @@ namespace CorelMcp.Host
 
         /// <summary>
         /// A session that was ended in the midst of its code leaves the CorelDRAW a person works in with a screen that no
-        /// longer changes and an undo step still open: whoever comes next sets it right.
+        /// longer changes and an undo step still open: whoever comes next sets it right, unless another session is at work
+        /// there now.
         /// </summary>
-        internal static void Mend(corel.Application app)
+        internal static void Mend(corel.Application app, int pid)
         {
             Try("A screen that stands still may stay so", () =>
             {
-                if (!app.Optimization) return;
+                if (!app.Optimization || AtWork.Anyone(pid)) return;
                 Log.Warn("CorelDRAW was left with its screen still: set right.");
                 var doc = app.ActiveDocument;
                 if (doc != null) Try("An undo step may stay open", doc.EndCommandGroup);
@@ -456,10 +499,11 @@ namespace CorelMcp.Host
                     return new InvalidOperationException(
                         "What this call held on to is no longer there (a document that was closed, a shape that was " +
                         "deleted): " + failure.Message, failure);
-                Drop();
-                return new InvalidOperationException(
-                    "CorelDRAW ended during this call: what was not saved is lost. The next call starts it again with " +
-                    "nothing open; open the file, see what is there, and don't repeat the same call unchanged.", failure);
+                return new InvalidOperationException(Stands()
+                    ? "The link to CorelDRAW broke during this call, and CorelDRAW itself stands. The next call makes the " +
+                      "link anew: see then what this one has done, before you do any of it again."
+                    : "CorelDRAW ended during this call: what was not saved is lost. The next call starts it again with " +
+                      "nothing open; open the file, see what is there, and don't repeat the same call unchanged.", failure);
             }
             if (Busy.Contains(failure.ErrorCode))
                 return new InvalidOperationException(
@@ -477,18 +521,19 @@ namespace CorelMcp.Host
         {
             var lost = new List<string>();
             var app = _app;
-            if (app == null) return lost;
-            Try("Its documents stay open as CorelDRAW ends", () =>
-            {
-                for (var i = app.Documents.Count; i >= 1; i--)
+            if (_pid == 0 && app == null) return lost;
+            if (app != null)
+                Try("Its documents stay open as CorelDRAW ends", () =>
                 {
-                    var at = i;
-                    Try("A document stays open as CorelDRAW ends", () => LetGo(app.Documents[at], lost));
-                }
-            });
+                    for (var i = app.Documents.Count; i >= 1; i--)
+                    {
+                        var at = i;
+                        Try("A document stays open as CorelDRAW ends", () => LetGo(app.Documents[at], lost));
+                    }
+                });
             var process = _process;
             _process = null; // kept until it has ended
-            if (process == null) Try("CorelDRAW may stay open", app.Quit);
+            if (process == null && app != null) Try("CorelDRAW may stay open", app.Quit);
             Drop();
             if (process == null) return lost;
             using (process)
@@ -522,7 +567,7 @@ namespace CorelMcp.Host
         /// <summary>The server ends, and the CorelDRAW that is its own with it: what is not saved goes into a folder.</summary>
         public void Leave()
         {
-            try
+            if (_app != null) try
             {
                 var kept = Unsaved.Save(_app, _settings.Unsaved);
                 if (kept["saved"].Count + kept["failed"].Count > 0) Log.Info("As the server ends: " + kept);

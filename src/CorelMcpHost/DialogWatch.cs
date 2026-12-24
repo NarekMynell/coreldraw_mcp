@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using CorelMcp.Json;
 using CorelMcp.Mcp;
@@ -26,9 +28,10 @@ namespace CorelMcp.Host
     /// Looks, while a call is under way, whether CorelDRAW waits at a dialog. In a CorelDRAW nobody sees it is closed as
     /// Cancel would, and the call's answer says so; one that won't close ends it. One that comes before that CorelDRAW
     /// answers at all (its sign-in, what became of a drawing after a crash) is a person's to answer and never closed: that
-    /// CorelDRAW ends, and the caller is told. In one a person works in a dialog is theirs too, and after a while the call
-    /// says what it waits for. A window that only shows how far a work is waits for nobody (<see cref="Effort"/>), and a
-    /// CorelDRAW nobody sees that holds a call past its time is ended whatever it does.
+    /// CorelDRAW ends, and the caller is told. Only one that a person has seen, and that comes all the same at the next
+    /// start, is closed then (<see cref="HostSettings.Notices"/>). In a CorelDRAW a person works in a dialog is theirs too,
+    /// and after a while the call says what it waits for. A window that only shows how far a work is waits for nobody
+    /// (<see cref="Effort"/>), and a CorelDRAW nobody sees that holds a call past its time is ended whatever it does.
     /// </summary>
     internal sealed class DialogWatch
     {
@@ -50,6 +53,9 @@ namespace CorelMcp.Host
         private Effort _effort;
         private Stopwatch _refuses;
 
+        /// <summary>What was closed of the notices since the call began.</summary>
+        private readonly HashSet<string> _passed = new HashSet<string>();
+
         public DialogWatch(CorelConnection connection, HostSettings settings)
         {
             _connection = connection;
@@ -60,6 +66,7 @@ namespace CorelMcp.Host
         public JsonRpcResponse Answer(McpProtocol protocol, JsonRpcRequest request)
         {
             Rest();
+            _passed.Clear();
             var takes = Stopwatch.StartNew();
             var ended = false;
             var work = Task.Factory.StartNew(() => protocol.Handle(request), TaskCreationOptions.LongRunning);
@@ -128,9 +135,14 @@ namespace CorelMcp.Host
                 Watch(dialog);
                 return null;
             }
-            if (_stands.Elapsed < (!_settings.Background ? Seen : starting ? AtStart : Unseen)) return null;
-            if (!dialog.Asks && !(starting && CorelConnection.IsSignIn(dialog)) && _effort != null && _effort.Goes())
+            var signIn = starting && CorelConnection.IsSignIn(dialog);
+            var said = HostSettings.Plain(dialog.Text);
+            // One that comes again in the same start is a question after all.
+            var notice = starting && !signIn && _settings.Notices.Contains(said) && !_passed.Contains(said);
+            if (_stands.Elapsed < (!_settings.Background ? Seen : starting && !notice ? AtStart : Unseen)) return null;
+            if (!dialog.Asks && !signIn && _effort != null && _effort.Goes())
             {
+                _refuses = null; // it was at work since: whatever it refused was no question
                 Watch(dialog);
                 return null;
             }
@@ -143,6 +155,16 @@ namespace CorelMcp.Host
                            "on once it is answered; tell the person, and look what was done before you try again.",
                     Why = "dialog", Asks = dialog.Text
                 };
+            }
+            if (notice)
+            {
+                _passed.Add(said);
+                _connection.Notices = _connection.Notices.Concat(new[] { dialog.Text }).ToArray();
+                Notes.Add("CorelDRAW showed \"" + dialog.Text + "\" as it started; a person has seen that before, so it " +
+                          "was closed as Cancel would.");
+                NativeWindows.Dismiss(dialog);
+                Watch(dialog);
+                return null;
             }
             if (starting)
             {

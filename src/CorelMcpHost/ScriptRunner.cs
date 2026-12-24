@@ -52,6 +52,11 @@ namespace CorelMcp.Host
 
         private static JsonValue Execute(Func<ScriptScope, object> method, Running running)
         {
+            using (AtWork.In(HostContext.Connection.Pid)) return InOneStep(method, running);
+        }
+
+        private static JsonValue InOneStep(Func<ScriptScope, object> method, Running running)
+        {
             var app = CorelBridge.Application;
             var doc = app.ActiveDocument;
             var scope = new ScriptScope(app, running.Step);

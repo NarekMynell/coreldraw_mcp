@@ -61,6 +61,34 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void Only_a_button_that_can_be_pressed_asks_and_is_pressed()
+        {
+            var answer = 0;
+            var box = _desktop.On(() => answer = MessageBox(IntPtr.Zero, "Converting 3 of 40", "CorelDRAW 2024", YesNo));
+            var pid = Process.GetCurrentProcess().Id;
+            Assert.True(_desktop.From(() =>
+            {
+                var watch = Stopwatch.StartNew();
+                Dialog dialog;
+                while ((dialog = NativeWindows.DialogOf(pid)) == null && watch.Elapsed.TotalSeconds < 5) Thread.Sleep(20);
+                Assert.True(dialog.Asks);
+                IntPtr yes = GetDlgItem(dialog.Handle, 6), no = GetDlgItem(dialog.Handle, 7);
+                ShowWindow(yes, 0);
+                Assert.True(NativeWindows.DialogOf(pid).Asks);
+                EnableWindow(no, false);
+                Assert.False(NativeWindows.DialogOf(pid).Asks);
+                NativeWindows.Dismiss(dialog);
+                Thread.Sleep(200);
+                Assert.NotNull(NativeWindows.DialogOf(pid)); // it stands: there was nothing to press
+                EnableWindow(no, true);
+                NativeWindows.Dismiss(dialog);
+                return true;
+            }));
+            Assert.True(box.Join(3000), "the box still stands");
+            Assert.Equal(7, answer);
+        }
+
+        [Fact]
         public void No_dialog_is_none()
         {
             Dialog dialog = null;
@@ -97,6 +125,81 @@ namespace CorelMcpHost.Tests
                 Assert.False(program.Runs);
                 Assert.False(File.Exists(program.File + ".answered"));
             }
+        }
+
+        private const string Shown = "System.IO.File.Exists(Application.ExecutablePath + \".shown\") ? 11 : 12";
+        private const string Trial = "var days = " + Shown + "; System.IO.File.WriteAllText(Application.ExecutablePath + " +
+                                     "\".shown\", \"\"); MessageBox.Show(days + \" days left\", \"Trial\"); ";
+
+        [Theory]
+        [InlineData(Trial, null)] // it tells of something at every start, and another number each day
+        [InlineData(Trial + "MessageBox.Show(\"10 days left\", \"Trial\"); ", "question")] // closed, it comes again
+        [InlineData("MessageBox.Show(\"Sign in or buy\", \"CorelDRAW Graphics Suite\"); ", "sign_in")] // never closed
+        public void One_a_person_has_seen_that_comes_again_at_the_next_start_is_closed_once(string does, string why)
+        {
+            using (var program = new StandIn(does + "System.IO.File.WriteAllText(Application.ExecutablePath + " +
+                                             "\".open\", \"\"); Application.Run(new Form());"))
+            {
+                Notes.Take();
+                var asked = Started(program, null, out _)["_meta"]["asks"].AsString();
+
+                var again = Started(program, asked, out var connection);
+
+                Assert.Equal(why, again["_meta"] == null ? null : again["_meta"]["why"].AsString());
+                Assert.Equal(why == null, program.Runs);
+                Assert.Equal(why == "sign_in" ? new string[0] : new[] { asked.Replace("12", "11") }, connection.Notices);
+                if (why == null) Assert.Contains("a person has seen that before", again["content"][1]["text"].AsString());
+            }
+        }
+
+        [Fact]
+        public void Each_that_a_person_has_seen_is_closed_and_told_at_every_start()
+        {
+            using (var program = new StandIn(Trial + "MessageBox.Show(\"3 letters\", \"News\"); System.IO.File.WriteAllText(" +
+                                             "Application.ExecutablePath + \".open\", \"\"); Application.Run(new Form());"))
+            {
+                Notes.Take();
+                var first = Started(program, null, out _)["_meta"]["asks"].AsString();
+                var second = Started(program, first, out _)["_meta"]["asks"].AsString();
+                Assert.Contains("3 letters", second);
+
+                Assert.Null(Started(program, first + "\n" + second, out var connection, 2)["_meta"]);
+
+                Assert.True(program.Runs);
+                first = first.Replace("12", "11");
+                Assert.Equal(new[] { first, second, first, second }, connection.Notices);
+            }
+        }
+
+        /// <summary>
+        /// The answer to a call that starts this program where nobody sees it, with what a person has seen before; to the
+        /// last of so many, each after the one before has ended.
+        /// </summary>
+        private JsonValue Started(StandIn program, string notices, out CorelConnection connection, int starts = 1)
+        {
+            var registry = new ToolRegistry();
+            registry.Define("start", "As a call that starts CorelDRAW: held until it is there, or COM gives up.", null, args =>
+            {
+                var clock = Stopwatch.StartNew();
+                while (!File.Exists(program.File + ".open") && clock.Elapsed.TotalSeconds < 10) Thread.Sleep(50);
+                return JsonValue.Null;
+            });
+            var settings = HostSettings.From(name =>
+                name == "CORELDRAW_MCP_BACKGROUND" ? "1" : name == "CORELDRAW_MCP_NOTICES" ? notices : null);
+            var made = connection = new CorelConnection(settings);
+            var watch = new DialogWatch(connection, settings)
+                { AtStart = TimeSpan.FromMilliseconds(300), Unseen = TimeSpan.FromMilliseconds(100) };
+            JsonValue answer = null;
+            for (var n = 0; n < starts; n++)
+            {
+                program.End();
+                File.Delete(program.File + ".open");
+                BackgroundDesk.Start(_desktop.Name, "\"" + program.File + "\"");
+                answer = _desktop.From(() => watch.Answer(new McpProtocol(registry), Calls("start")).ToJson())["result"];
+            }
+            var gone = Stopwatch.StartNew();
+            while (answer["_meta"] != null && program.Runs && gone.Elapsed.TotalSeconds < 5) Thread.Sleep(50);
+            return answer;
         }
 
         private static JsonRpcRequest Calls(string tool)
@@ -211,6 +314,27 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void One_that_pauses_and_goes_on_refuses_nothing()
+        {
+            using (var program = StandIn.WithMain(
+                "main.Enabled = false; var shows = new Form { Text = \"Exporting\", Owner = main }; " +
+                "shows.FormClosing += (a, b) => b.Cancel = true; shows.Show(); " +
+                "new System.Threading.Thread(() => { for (var i = 0; i < 4; i++) { System.Threading.Thread.Sleep(900); " +
+                "var clock = System.Diagnostics.Stopwatch.StartNew(); while (clock.ElapsedMilliseconds < 900) { } } " +
+                "shows.Invoke((System.Action)(() => { main.Enabled = true; shows.Dispose(); })); }) " +
+                "{ IsBackground = true }.Start();"))
+            using (var process = program.Start(_desktop))
+            {
+                var watch = Over(process, true);
+                program.Go();
+                Look(watch, () => DialogWatch.Closed != null); // it was taken for a question as it paused
+                Assert.Contains("Exporting", DialogWatch.Closed);
+                Look(watch, () => !program.Runs || !NativeWindows.TitlesOf(process.Id).Contains("Exporting"), 15);
+                Assert.True(program.Runs); // its work is done
+            }
+        }
+
+        [Fact]
         public void One_without_a_button_gets_Escape()
         {
             using (var program = StandIn.WithMain(
@@ -316,5 +440,14 @@ namespace CorelMcpHost.Tests
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int MessageBox(IntPtr owner, string text, string title, uint kind);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDlgItem(IntPtr dialog, int id);
+
+        [DllImport("user32.dll")]
+        private static extern bool EnableWindow(IntPtr window, bool enable);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr window, int how);
     }
 }

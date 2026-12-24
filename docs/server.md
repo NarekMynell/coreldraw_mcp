@@ -28,10 +28,14 @@ It adds what the add-on can't do from inside:
 - **Dialogs never hold a call for good.** In a CorelDRAW nobody sees they are closed as Cancel would and the answer says
   so: Windows' own and the ones CorelDRAW draws itself, with its main window shown or not. One that only shows how far a
   work is stays while CorelDRAW works. In a person's own, the answer says what the dialog asks. A CorelDRAW nobody sees
-  that won't let a dialog go, or answers nothing at all until the time limit, is ended.
-- **A broken link is made anew.** When CorelDRAW was closed, or no longer answers its caller, the next call finds or
-  starts one and says so. One it attaches to is set right first: a step an earlier session left open is closed, and the
-  screen it had switched off is drawn again.
+  that won't let a dialog go, or answers nothing at all until the time limit, is ended. What CorelDRAW asks as it starts is
+  a person's to answer, and it is ended there unanswered; a window they have seen, and that comes at the next start all
+  the same (the days left of a trial), is closed then (`CORELDRAW_MCP_NOTICES`), but never Corel's sign-in.
+- **A broken link is made anew.** When CorelDRAW was closed, the next call starts one and says so. When only the link to
+  it broke, the answer says that CorelDRAW stands, and the next call links to the same one, with all that is open in it;
+  only one that nobody sees and that hangs, or lets nobody in, is ended. One it attaches to is set right first, unless
+  another session's code or batch runs in it: a step an earlier session left open is closed, and the screen it had
+  switched off is drawn again.
 - **What an answer says was done was done.** That a save was refused or broke off (a full disk) CorelDRAW says only in a
   window; here it is a failure, for the file itself is asked whether it ends as a whole one does. A document with changes
   is closed only when the call says whether to keep them. To look at a drawing, or export it, is no change to save.
@@ -79,6 +83,7 @@ Environment variables; a switch is off at `0`, `false`, `no` or `off`.
 | `CORELDRAW_MCP_BACKGROUND` | off | Says that this desktop is one no screen shows (`--background` sets it) |
 | `CORELDRAW_MCP_OWNER` | off | On such a desktop, ends its CorelDRAW with the server (`--background` sets it) |
 | `CORELDRAW_MCP_UNSAVED` | `%LOCALAPPDATA%\CorelMcp\unsaved` | Where what is not saved goes then, as `save_documents` puts it (below) |
+| `CORELDRAW_MCP_NOTICES` | none | The words of windows that stopped CorelDRAW as it started in the background (`asks`, below) and that a person has seen since, a line each. One that comes all the same, whatever numbers are in it, is closed as Cancel would, once a start |
 | `CORELDRAW_MCP_KEEPER` | off | Adds the tools of a program that keeps a CorelDRAW for its sessions (below) |
 
 `coreldraw-mcp call TOOL [JSON]` runs one tool from a command line, `--version` names the build.
@@ -89,7 +94,7 @@ With `CORELDRAW_MCP_KEEPER` on, four more tools, not meant for a model:
 
 | Tool | What it does |
 |---|---|
-| `start_coreldraw` | Attaches to the CorelDRAW on this desktop, or starts one; answers with its process |
+| `start_coreldraw` | Attaches to the CorelDRAW on this desktop, or starts one; answers with its process, and with the `notices` it closed as that started, if any |
 | `save_documents` `{folder}` | Saves every changed document into the folder: into its own `.cdr` when that is there, any other as a new one. So a file from elsewhere or from a read-only folder stays as it was, and the changes of one that can't be written aren't lost. `{saved, new: [{of, file}], failed}`: `new` names each new file and the one it came from, if any |
 | `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi, fewer on a page so large that a phone couldn't hold them (a 6 x 3 m banner: 23). The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
 | `end_coreldraw` | Closes its documents and ends it; what isn't saved by then is lost (`{lost}`). Ended and not quit, it never writes its settings over those of the CorelDRAW a person works in |
