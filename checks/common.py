@@ -16,8 +16,8 @@ WORK = ROOT / "checks/work"  # what a check writes for the server to read; git d
 class Server:
     """The server as a client starts it, asked for one thing after the other."""
 
-    def __init__(self):
-        env = {key: value for key, value in os.environ.items() if not key.startswith("CORELDRAW_MCP_")}
+    def __init__(self, **settings):
+        env = {key: value for key, value in os.environ.items() if not key.startswith("CORELDRAW_MCP_")} | settings
         self._process = subprocess.Popen(
             [str(EXE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env
         )
@@ -32,11 +32,21 @@ class Server:
         self._process.stdin.close()
         self._process.wait(30)
 
-    def _ask(self, method, params):
-        self._asked += 1
-        asked = {"jsonrpc": "2.0", "id": self._asked, "method": method, "params": params}
-        self._process.stdin.write((json.dumps(asked) + "\n").encode())
+    def _write(self, **said):
+        self._process.stdin.write((json.dumps({"jsonrpc": "2.0", **said}) + "\n").encode())
         self._process.stdin.flush()
+
+    def send(self, method, params):
+        """Asks, and doesn't wait for the answer."""
+        self._asked += 1
+        self._write(id=self._asked, method=method, params=params)
+
+    def take_back(self):
+        """What was asked last is wanted no longer."""
+        self._write(method="notifications/cancelled", params={"requestId": self._asked})
+
+    def _ask(self, method, params):
+        self.send(method, params)
         for line in self._process.stdout:
             said = json.loads(line)
             if said.get("id") == self._asked:

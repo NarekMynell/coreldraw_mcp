@@ -57,7 +57,7 @@ namespace CorelMcpHost.Tests
         [InlineData("[0 R] [/A 0 R]", "[0] [/A 0]", true)]
         public void Each_value_is_read_as_it_is_written(string written, string read, bool odd)
         {
-            var reader = new PdfReader(PdfMade.Latin(written));
+            var reader = new PdfReader(PdfMade.Latin(written), new Looking());
             var all = new List<string>();
             for (var one = reader.Next(); one != PdfReader.End; one = reader.Next()) all.Add(Said(one));
             Assert.Equal((read, odd), (string.Join(" ", all), reader.Odd));
@@ -67,7 +67,7 @@ namespace CorelMcpHost.Tests
         public void A_list_goes_on_from_one_part_into_the_next()
         {
             var parts = new Queue<string>(new[] { "1 [2 (a)", "", " 3] 4", "5" });
-            var reader = new PdfReader(() => parts.Count == 0 ? null : PdfMade.Latin(parts.Dequeue()));
+            var reader = new PdfReader(() => parts.Count == 0 ? null : PdfMade.Latin(parts.Dequeue()), new Looking());
             Assert.Equal("1 [2 'a' 3] 4 5", string.Join(" ", Enumerable.Range(0, 4).Select(_ => Said(reader.Next()))));
             Assert.Equal((PdfReader.End, false), (reader.Next(), reader.Odd));
         }
@@ -75,11 +75,22 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void Lists_without_an_end_are_no_way_to_fill_the_memory()
         {
-            Assert.Equal("it is nested too deep", Assert.Throws<InvalidDataException>(() => new PdfReader(PdfMade.Latin(new string('[', 65))).Next()).Message);
-            var deep = new PdfReader(PdfMade.Latin(new string('[', 64) + new string(']', 64)));
-            Assert.Equal(64, Said(deep.Next()).Count(one => one == '['));
+            object Read(string written) => new PdfReader(PdfMade.Latin(written), new Looking()).Next();
+            Assert.Equal("it is nested too deep", Assert.Throws<InvalidDataException>(() => Read(new string('[', 65))).Message);
+            Assert.Equal(64, Said(Read(new string('[', 64) + new string(']', 64))).Count(one => one == '['));
             Assert.Equal("there is more in it than can be looked at",
-                Assert.Throws<InvalidDataException>(() => new PdfReader(PdfMade.Latin("[" + string.Concat(Enumerable.Repeat("1 ", 2000001)) + "]")).Next()).Message);
+                Assert.Throws<InvalidDataException>(() => Read("[" + string.Concat(Enumerable.Repeat("1 ", 2000001)) + "]")).Message);
+        }
+
+        [Theory]
+        [InlineData("[", "1 ", "]")]
+        [InlineData("<<", "/A 1 ", ">>")]
+        [InlineData("(", "a", ")")]
+        public void However_long_one_is_it_is_read_no_longer_than_a_look_may_take(string begins, string item, string ends)
+        {
+            var written = PdfMade.Latin(begins + string.Concat(Enumerable.Repeat(item, 1000)) + ends);
+            new PdfReader(written, new Looking()).Next();
+            Assert.Throws<InvalidDataException>(() => new PdfReader(written, new Looking(TimeSpan.Zero)).Next());
         }
 
         // ------------------------------------------------------------ in a page

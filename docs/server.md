@@ -42,8 +42,9 @@ It adds what the add-on can't do from inside:
   squares of 8 dots: where its ground ends at the cut is told from 10 mm on, and in a very coarse one it may go untold.
   Nothing is said of a bit that changed in a JPEG (the format has no sum of its own to tell by), nor of a gradient that
   fades to white at the cut: one that goes on is taken as one colour. How near text comes is told by the box round it.
-- **A look through a file holds nothing up.** It ends with the call it is for, after 120 s, and once it takes 1 GB of
-  memory, whatever is in the file.
+- **A look through a file holds nothing up**, whatever is in the file. It ends with the call it is for, after 120 s (or
+  sooner, when a call may take less) and once it needs more than 1 GB of memory; one that doesn't end by itself is ended
+  from outside. With what the last clearing left over, the server held 1.5 GB at most, and a second later 0.3 GB.
 - **`page`** on `preview`, every export, `list_layers`, `list_objects` and `list_shapes`: a page by its number or name,
   looked at or written in one call; the active one stays it.
 - **A CorelDRAW of its own** (`--background`): on a Windows desktop no screen shows. It never takes the focus, and it is
@@ -193,8 +194,8 @@ names) as a client does, takes a minute or two, and leaves its numbers, and what
 | `contours.py` | What `check_dxf` finds too thin in random plates, or touching, and their sizes and metres of cut, to shapely |
 | `edges.py` | What `check_pdf` says of the cut line of random pages, to how MuPDF and PDFium draw them |
 | `pictures.py` | What it says of the data of random pictures in every packing: whole, cut off, a few bytes changed |
-| `pdfs.py` | What it makes of other people's PDFs, to MuPDF: 13 that CorelDRAW 12 to 2020 had made, 1,134 of Mozilla's pdf.js |
-| `harm.py` | Small PDFs that say very much: each is looked through or given up in its time and its room |
+| `pdfs.py` | What it makes of other people's PDFs, to MuPDF: 7 that CorelDRAW 12 to 2026 had made, 6 of Word's, a scanner's and ReportLab's, 1,134 of Mozilla's pdf.js |
+| `harm.py` | Small PDFs and DXFs that say very much: each is looked through or given up in the time a call may take and in its room, and at once when the call is taken back |
 
 On CorelDRAW 2024 (25.2.1) alone: the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW
 started with `--background` has all its windows on the hidden desktop, and that one which stops at its sign-in is ended

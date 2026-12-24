@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -10,15 +11,20 @@ namespace CorelMcp.Host
         private const int Deepest = 16;
 
         private readonly PdfFile _file;
+        private readonly Looking _looking;
         private readonly HashSet<PdfDict> _off = new HashSet<PdfDict>();
+
+        /// <summary>What was found of each layer and condition: one can be a part of many others.</summary>
+        private readonly Dictionary<object, bool> _on = new Dictionary<object, bool>();
 
         /// <summary>The names of those that hid something.</summary>
         public readonly SortedSet<string> Hidden = new SortedSet<string>();
         private readonly HashSet<PdfDict> _hid = new HashSet<PdfDict>();
 
-        public PdfLayers(PdfFile file)
+        public PdfLayers(PdfFile file, Looking looking)
         {
             _file = file;
+            _looking = looking;
             var about = _file.Part(_file.Part(_file.Trailer, "Root"), "OCProperties");
             var usual = _file.Part(about, "D");
             if (usual == null) return;
@@ -39,7 +45,11 @@ namespace CorelMcp.Host
         private IEnumerable<PdfDict> Layers(PdfDict dict, string key)
         {
             var value = _file.Get(dict, key);
-            return (value is List<object> list ? list.Select(_file.Get) : new[] { value }).OfType<PdfDict>();
+            foreach (var one in value is List<object> list ? list : new List<object> { value })
+            {
+                _looking.GoOn();
+                if (_file.Get(one) is PdfDict layer) yield return layer;
+            }
         }
 
         /// <summary>Whether what is on that layer, or under that condition of several, isn't printed.</summary>
@@ -58,6 +68,16 @@ namespace CorelMcp.Host
 
         private bool IsOn(PdfDict layer, int depth)
         {
+            return Once(layer, () => States(layer, depth));
+        }
+
+        private bool Once(object said, Func<bool> look)
+        {
+            return _on.TryGetValue(said, out var on) ? on : _on[said] = look();
+        }
+
+        private bool States(PdfDict layer, int depth)
+        {
             if (_file.Name(layer, "Type") != "OCMD") return !_off.Contains(layer);
             if (_file.Get(layer, "VE") is List<object> said) return Holds(said, depth);
             var states = Layers(layer, "OCGs").Select(one => !_off.Contains(one)).ToList();
@@ -74,7 +94,12 @@ namespace CorelMcp.Host
         /// <summary>And, Or, Not of layers and of more of these.</summary>
         private bool Holds(List<object> said, int depth)
         {
-            if (depth > Deepest || said.Count < 2) return true;
+            return depth > Deepest || said.Count < 2 || Once(said, () => Comes(said, depth));
+        }
+
+        private bool Comes(List<object> said, int depth)
+        {
+            _looking.GoOn(said.Count);
             var parts = said.Skip(1).Select(_file.Get)
                 .Select(one => one is List<object> more ? Holds(more, depth + 1) : !(one is PdfDict layer) || IsOn(layer, depth + 1));
             switch ((_file.Get(said[0]) as PdfName)?.Text)

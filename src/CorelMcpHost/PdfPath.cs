@@ -193,7 +193,7 @@ namespace CorelMcp.Host
 
         private void Put(Spot at, byte kind)
         {
-            _spots.Add(at);
+            _looking.Put(_spots, at, 16);
             _kinds.Add(kind);
         }
 
@@ -214,21 +214,25 @@ namespace CorelMcp.Host
             for (var i = 0; i < _spots.Count; i++)
             {
                 _looking.GoOn();
-                if (_kinds[i] == Begins && contour.Count > 0)
-                {
-                    contours.Add(contour.ToArray());
-                    contour.Clear();
-                }
+                if (_kinds[i] == Begins) End();
                 if (_kinds[i] != Handle)
                 {
-                    contour.Add(_spots[i]);
+                    _looking.Put(contour, _spots[i], 16);
                     continue;
                 }
-                contour.AddRange(Pieces(i));
+                foreach (var spot in Pieces(i)) _looking.Put(contour, spot, 16);
                 i++; // past the other handle: its end comes next
             }
-            if (contour.Count > 0) contours.Add(contour.ToArray());
+            End();
             return _contours = contours;
+
+            void End()
+            {
+                if (contour.Count == 0) return;
+                _looking.Room(16L * contour.Count);
+                contours.Add(contour.ToArray());
+                contour.Clear();
+            }
         }
 
         /// <summary>Where the straight pieces of a bend meet, by the place of its first handle.</summary>
@@ -261,9 +265,10 @@ namespace CorelMcp.Host
                 void Go(Spot to, bool isCorner)
                 {
                     if (to.Equals(here)) return;
-                    legs.Add(new Leg { At = here, Way = Way(here, to), IsCorner = isCorner });
+                    Put(new Leg { At = here, Way = Way(here, to), IsCorner = isCorner });
                     here = to;
                 }
+                void Put(Leg leg) => _looking.Put(legs, leg, 40);
                 for (; i < _spots.Count && _kinds[i] != Begins; i++)
                 {
                     _looking.GoOn();
@@ -278,10 +283,10 @@ namespace CorelMcp.Host
                         i += 2;
                         continue;
                     }
-                    legs.Add(new Leg { At = here, Way = Way(here, bend.First(spot => !spot.Equals(bend[0]))), IsCorner = true });
+                    Put(new Leg { At = here, Way = Way(here, bend.First(spot => !spot.Equals(bend[0]))), IsCorner = true });
                     foreach (var spot in Pieces(i)) Go(spot, false);
                     Go(bend[3], false);
-                    legs.Add(new Leg { At = here, Way = Way(bend.Last(spot => !spot.Equals(bend[3])), bend[3]) });
+                    Put(new Leg { At = here, Way = Way(bend.Last(spot => !spot.Equals(bend[3])), bend[3]) });
                     i += 2;
                 }
                 yield return (legs, here);
@@ -301,7 +306,7 @@ namespace CorelMcp.Host
             void Lay(params Spot[] strip)
             {
                 _looking.GoOn(strip.Length);
-                strips.Add(strip);
+                _looking.Put(strips, strip, 8);
             }
             var which = 0;
             foreach (var (legs, end) in Lines())

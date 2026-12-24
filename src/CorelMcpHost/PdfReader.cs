@@ -82,6 +82,7 @@ namespace CorelMcp.Host
         private const int MostItems = 2000000;
 
         private readonly Func<byte[]> _more;
+        private readonly Looking _looking;
         private int _end;
         private readonly Dictionary<int, PdfWord> _short = new Dictionary<int, PdfWord>();
 
@@ -94,9 +95,10 @@ namespace CorelMcp.Host
         /// <summary>Something wasn't written as it should be: a word in a list, a value without its name, a text without its end.</summary>
         public bool Odd { get; private set; }
 
-        public PdfReader(byte[] data, int at = 0, int end = -1)
+        public PdfReader(byte[] data, Looking looking, int at = 0, int end = -1)
         {
             Data = data;
+            _looking = looking;
             At = Math.Max(0, at);
             _end = end < 0 ? data.Length : Math.Min(end, data.Length);
         }
@@ -105,9 +107,10 @@ namespace CorelMcp.Host
         /// What is written in several parts, each asked for as the one before it ends (null: there is none any more). A list
         /// may go on from one into the next.
         /// </summary>
-        public PdfReader(Func<byte[]> more)
+        public PdfReader(Func<byte[]> more, Looking looking)
         {
             Data = new byte[0];
+            _looking = looking;
             _more = more;
         }
 
@@ -238,10 +241,11 @@ namespace CorelMcp.Host
 
         private byte[] Text()
         {
-            var text = new List<byte>();
+            var text = new PdfBytes(_looking);
             var open = 1;
             while (At < _end)
             {
+                _looking.GoOn();
                 var one = Data[At++];
                 if (one == '(') open++;
                 else if (one == ')' && --open == 0) break;
@@ -265,12 +269,13 @@ namespace CorelMcp.Host
                 text.Add(one);
             }
             Odd |= open > 0;
-            return text.ToArray();
+            return text.All();
         }
 
-        private byte[] Hex()
+        /// <summary>Letters written in digits, up to the sign that they are over, which has to come where they are a text.</summary>
+        public byte[] Hex(bool isText = true)
         {
-            var text = new List<byte>();
+            var text = new PdfBytes(_looking);
             var high = -1;
             while (At < _end && Data[At] != '>')
             {
@@ -283,10 +288,10 @@ namespace CorelMcp.Host
                 if (high >= 0) text.Add((byte)(high << 4 | digit));
                 high = high >= 0 ? -1 : digit;
             }
-            Odd |= At >= _end;
+            Odd |= isText && At >= _end;
             At++;
             if (high >= 0) text.Add((byte)(high << 4));
-            return text.ToArray();
+            return text.All();
         }
 
         private static int Digit(byte one)
@@ -301,6 +306,7 @@ namespace CorelMcp.Host
             var items = new List<object>();
             while (true)
             {
+                _looking.GoOn();
                 var start = At;
                 var item = Next(depth + 1);
                 if (Says(item, closing)) return items;

@@ -212,6 +212,7 @@ namespace CorelMcp.Host
             foreach (var plane in planes)
             {
                 (plane.Wide, plane.High) = (across * plane.Across, down * plane.Down);
+                _looking.Room((_steps ? 10L : 2) * plane.Wide * plane.High);
                 plane.Light = new short[plane.Wide * plane.High];
                 if (_steps) plane.Known = new ulong[plane.Wide * plane.High];
             }

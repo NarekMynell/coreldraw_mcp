@@ -32,6 +32,7 @@ namespace CorelMcp.Host
         /// <summary>More than this is not looked at: nobody waits minutes, or gives a server all of a PC's memory.</summary>
         private const long MostBytes = 400L << 20;
         private const long MostItems = 10000000;
+        private const int MostPlaces = 1 << 23; // the standard's own limit
         private const int MostPages = 10000;
         private const int Deepest = 60;
 
@@ -40,7 +41,7 @@ namespace CorelMcp.Host
         private readonly PdfPacking _packing;
 
         /// <summary>Where each object begins (-1: it was taken out), or which object it is packed in.</summary>
-        private readonly Dictionary<int, (int at, int within)> _places = new Dictionary<int, (int, int)>();
+        private Dictionary<int, (int at, int within)> _places = new Dictionary<int, (int, int)>();
         private readonly Dictionary<int, object> _loaded = new Dictionary<int, object>();
         private readonly Dictionary<int, (byte[] data, Dictionary<int, int> places)> _packed =
             new Dictionary<int, (byte[], Dictionary<int, int>)>();
@@ -58,14 +59,22 @@ namespace CorelMcp.Host
             using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 if (file.Length > MostBytes) throw new InvalidDataException("it is too large to be looked at");
-                _data = new byte[file.Length];
-                for (int read, at = 0; at < _data.Length; at += read)
-                    if ((read = file.Read(_data, at, _data.Length - at)) == 0) throw new InvalidDataException("it ends too soon");
+                byte[] From(int from, long length)
+                {
+                    looking.Room(length);
+                    file.Position = from;
+                    var data = new byte[length];
+                    for (int read, at = 0; at < data.Length; at += read)
+                        if ((read = file.Read(data, at, data.Length - at)) == 0) throw new InvalidDataException("it ends too soon");
+                    return data;
+                }
+                const string first = "%PDF-";
+                _data = From(0, Math.Min(file.Length, 1024 + first.Length));
+                var begins = Find(first, 0);
+                if (begins < 0) throw new InvalidDataException("it doesn't begin as one");
+                // Places in it are counted from there, whatever a mailbox or a printer has put before it.
+                _data = From(begins, file.Length - begins);
             }
-            var begins = Find("%PDF-", 0);
-            if (begins < 0 || begins > 1024) throw new InvalidDataException("it doesn't begin as one");
-            // Places in it are counted from there, whatever a mailbox or a printer has put before it.
-            if (begins > 0) _data = _data.Skip(begins).ToArray();
             try
             {
                 Follow();
@@ -230,7 +239,7 @@ namespace CorelMcp.Host
             if (last < 0) throw new InvalidDataException("it has no table of contents");
             var ahead = new Stack<int>();
             var seen = new HashSet<int>();
-            ahead.Push(Whole(new PdfReader(_data, last + 9).Next()));
+            ahead.Push(Whole(new PdfReader(_data, _looking, last + 9).Next()));
             while (ahead.Count > 0)
             {
                 var at = ahead.Pop();
@@ -252,7 +261,7 @@ namespace CorelMcp.Host
         /// <summary>One table, written out or packed in a stream; returns what stands under it.</summary>
         private PdfDict Table(int at)
         {
-            var reader = new PdfReader(_data, at);
+            var reader = new PdfReader(_data, _looking, at);
             if (!PdfReader.Says(reader.Next(), "xref")) return Packed(at);
             while (true)
             {
@@ -298,7 +307,10 @@ namespace CorelMcp.Host
 
         private void Put(int number, int at, int within)
         {
-            if (!_places.ContainsKey(number)) _places[number] = (at, within);
+            _looking.GoOn();
+            if (_places.ContainsKey(number)) return;
+            if (_places.Count == MostPlaces) throw new InvalidDataException("there is more in it than can be looked at");
+            _places[number] = (at, within);
         }
 
         /// <summary>Every object found by looking for its beginning, a later one of the same number in place of an earlier.</summary>
@@ -306,12 +318,13 @@ namespace CorelMcp.Host
         {
             if (_searched) return;
             _searched = true;
-            _places.Clear();
+            _places = new Dictionary<int, (int, int)>();
             _loaded.Clear();
             _packed.Clear();
             _odd = 0;
             for (var at = Find("obj", 0); at >= 0; at = Find("obj", at + 3))
             {
+                _looking.GoOn();
                 var back = at - 1;
                 double Digits()
                 {
@@ -328,7 +341,7 @@ namespace CorelMcp.Host
             }
             PdfDict trailer = null;
             for (var at = Find("trailer", 0); at >= 0; at = Find("trailer", at + 7))
-                if (new PdfReader(_data, at + 7).Next() is PdfDict one && one["Root"] != null) trailer = one;
+                if (new PdfReader(_data, _looking, at + 7).Next() is PdfDict one && one["Root"] != null) trailer = one;
             foreach (var number in _places.Keys.ToList())
             {
                 var value = Load(number);
@@ -380,7 +393,7 @@ namespace CorelMcp.Host
                 else
                 {
                     var (data, places) = Packing(place.within);
-                    if (data != null && places.TryGetValue(number, out var at)) value = Value(new PdfReader(data, at));
+                    if (data != null && places.TryGetValue(number, out var at)) value = Value(new PdfReader(data, _looking, at));
                 }
             }
             catch (InvalidDataException) when (!_searched)
@@ -407,7 +420,7 @@ namespace CorelMcp.Host
         /// <summary>The object that begins there; another one than was looked for is no answer.</summary>
         private object Object(int at, int expected)
         {
-            var reader = new PdfReader(_data, at);
+            var reader = new PdfReader(_data, _looking, at);
             var number = reader.Next();
             if (!(number is double said) || !(reader.Next() is double) || !PdfReader.Says(reader.Next(), "obj") ||
                 expected >= 0 && said != expected)
@@ -422,7 +435,7 @@ namespace CorelMcp.Host
             if (start < _data.Length && _data[start] == '\n') start++;
             var length = Number(dict, "Length", -1);
             var end = start + length;
-            if (length >= 0 && end <= _data.Length && PdfReader.Says(new PdfReader(_data, (int)end).Next(), "endstream"))
+            if (length >= 0 && end <= _data.Length && PdfReader.Says(new PdfReader(_data, _looking, (int)end).Next(), "endstream"))
                 return new PdfStream { Dict = dict, Data = _data, At = start, Length = (int)length };
             var found = Find("endstream", start); // it is another length than it says
             return new PdfStream { Dict = dict, Data = _data, At = start, Length = (found < 0 ? _data.Length : found) - start, Cut = found < 0 };
@@ -435,9 +448,12 @@ namespace CorelMcp.Host
             _packed[number] = packing = (null, new Dictionary<int, int>());
             if (!(Load(number) is PdfStream stream) || !((packing.data = Read(stream)) is byte[] data)) return packing;
             var first = (int)Number(stream.Dict, "First", 0);
-            var reader = new PdfReader(data, 0, Math.Max(0, first));
+            var reader = new PdfReader(data, _looking, 0, Math.Max(0, first));
             for (var i = Number(stream.Dict, "N", 0); i > 0 && reader.Next() is double one && reader.Next() is double at; i--)
+            {
+                _looking.GoOn();
                 packing.places[(int)one] = first + (int)at;
+            }
             return _packed[number] = packing;
         }
 
@@ -477,8 +493,9 @@ namespace CorelMcp.Host
             return data;
         }
 
-        private static byte[] Bytes(PdfStream stream)
+        private byte[] Bytes(PdfStream stream)
         {
+            _looking.Room(stream.Length);
             var data = new byte[stream.Length];
             Buffer.BlockCopy(stream.Data, stream.At, data, 0, data.Length);
             return data;
@@ -520,6 +537,7 @@ namespace CorelMcp.Host
             {
                 // By rows when each is told from the one above it: a byte before each says how.
                 var head = kind > 2 ? 1 : 0;
+                _looking.Room(3L * row);
                 byte[] part = new byte[kind == 0 || row == 0 ? 1 << 16 : row + head], above = new byte[row], here = new byte[row];
                 while (true)
                 {

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using CorelMcp.Host;
 using CorelMcp.Json;
 using Xunit;
@@ -357,6 +358,10 @@ namespace CorelMcpHost.Tests
             Assert.Equal("it isn't PDF/X-4: it says PDF/X-1a:2001", All(Look(made, new PdfPlan { Standard = "x4" })));
             Assert.Equal("it isn't PDF/X-3: it says nothing of a standard", All(Look(Card(Blue), new PdfPlan { Standard = "x3" })));
 
+            // In letters of two bytes each, as a text for people may be.
+            made.Trailer = "/Info << /GTS_PDFXVersion (\u00fe\u00ff" + string.Concat("PDF/X-4".Select(one => "\0" + one)) + ") >>";
+            Assert.Equal(("PDF/X-4", ""), (Look(made)["standard"].AsString(), All(Look(made, new PdfPlan { Standard = "x4" }))));
+
             made = new PdfMade();
             made.Add("<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>");
             made.Add("<< /Kids [3 0 R] >>");
@@ -604,6 +609,24 @@ namespace CorelMcpHost.Tests
             var frame = "9 9 m " + string.Concat(Enumerable.Range(0, 1000).Select(i => i % 90 + " " + (i % 2 == 0 ? -2 : 52) + " l ")) + "W n ";
             Look(Card(Deep(frame, 1000) + Deep("-3 -3 96 56 re f ", 3000)));
             Assert.InRange(watch.Elapsed.TotalSeconds, 0, 60);
+        }
+
+        [Fact]
+        public void Whoever_has_the_drawing_is_asked_where_the_call_runs()
+        {
+            // Not where the file is looked through: that may be ended from outside at any moment.
+            int here = Thread.CurrentThread.ManagedThreadId, asked = 0;
+            var said = Look(Card(Blue), new PdfPlan
+            {
+                Spots = new List<string> { "Gold" },
+                DrawnWith = lost =>
+                {
+                    asked = Thread.CurrentThread.ManagedThreadId;
+                    return lost;
+                }
+            });
+            Assert.Equal(here, asked);
+            Assert.StartsWith("spot colours the drawing has and the file hasn't", All(said));
         }
 
         [Fact]

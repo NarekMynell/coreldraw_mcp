@@ -179,6 +179,13 @@ namespace CorelMcpHost.Tests
             return made;
         }
 
+        /// <summary>Where it is written, for what reads files itself.</summary>
+        private protected string Written(PdfMade made)
+        {
+            File.WriteAllBytes(_path, made.Bytes());
+            return _path;
+        }
+
         private protected JsonObject Look(byte[] bytes, PdfPlan plan = null, Looking looking = null)
         {
             File.WriteAllBytes(_path, bytes);

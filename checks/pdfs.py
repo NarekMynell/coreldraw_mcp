@@ -9,7 +9,7 @@ how large, and which files it calls broken though MuPDF shows them without a wor
     uv run checks/pdfs.py FOLDER NAME       the receipt is docs/proofs/pdfs-NAME.json
 
 Two folders were looked through: the tests of Mozilla's pdf.js (github.com/mozilla/pdf.js, test/pdfs, at 1086b4080466), files
-of all kinds of programs, many of them broken; and files that CorelDRAW 12 to 2020 had made, found on the web.
+of all kinds of programs, many of them broken; and 13 found on the web, 7 of which CorelDRAW 12 to 2026 had made.
 """
 
 import collections

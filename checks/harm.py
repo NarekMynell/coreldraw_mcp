@@ -3,8 +3,10 @@
 # dependencies = ["psutil"]
 # ///
 """
-Small PDFs that say very much, up to 60 MB of drawing in some 100 KB: each has to be looked through or given up by itself, in
-its time and its room, and the server has to answer as ever afterwards, with what it took given back.
+Small files that say very much: PDFs of up to 60 MB of drawing in some 100 KB, lists that name one another over and over,
+tables of contents of a quarter of a billion entries, DXFs whose blocks lie in each other a million times. The server is told
+that no call may take longer than SECONDS: each file has to be looked through or given up by then, in its room, or at once when
+the call is taken back; the next call has to be answered as ever, and what a look took given back.
 
     uv run checks/harm.py                   all of them, four at once
     uv run checks/harm.py joins             one
@@ -20,10 +22,12 @@ import psutil
 from common import WORK, Server, pdf, receipt, side_by_side
 
 M = 1000000
-MOST_SECONDS = 130  # a look ends after 120 s
-MOST_MB = 2600  # and once it has taken 1 GB that is still in use, looked at only from time to time
+SECONDS = 20
+OVER = 3  # so long after its time, or after it was taken back, a look may still take to end, s
+MOST_MB = 1500  # a look may hold 1 GB and is stopped from outside at a quarter more; the server itself takes some 100 MB
 LEFT_MB = 300
 
+# What one page draws, unpacked.
 DRAWINGS = {
     "rectangles": lambda: b"0 0 0 1 k " + b"0 0 300 9 re " * (4 * M) + b"f",
     "bends": lambda: b"0 0 0 1 k 0 0 m " + b"-900 -900 1900 1900 0 9 c " * (2 * M) + b"f",
@@ -34,53 +38,183 @@ DRAWINGS = {
     "stripes": lambda: b"".join(b"%.3f g 0 %.3f 300 .03 re f " % (i % 9 / 9, i * 0.03) for i in range(M)),
     "lines": lambda: b"0 0 0 1 K 9 w " + b"0 0 m 300 200 l S " * (M // 5),
     "contours": lambda: b"0 0 0 1 K 9 w " + b"0 0 m 300 200 l " * M + b"S",
+    "one text": lambda: b"BT (" + b"\\(" * (30 * M) + b") Tj ET",
+    "one list": lambda: b"[" + b"1 " * (30 * M) + b"] 0 d",
 }
+PLAIN = b"0 0 0 1 k 0 0 300 200 re f"
 
 
-def file(drawing, high):
-    packed = zlib.compress(drawing, 9)
+def stream(data, more=b"", filters=b"/FlateDecode", packed=True):
+    data = zlib.compress(data, 9) if packed else data
+    return b"<< /Filter %s /Length %d %s >>\nstream\n%s\nendstream" % (filters, len(data), more, data)
+
+
+def page(drawing, high=200, catalog=b"", resources=b"<< >>", more=()):
+    """A page and whatever else is in the file, from object 5 on."""
     boxes = b"/MediaBox [0 0 300 %d] /TrimBox [9 9 291 %d] /BleedBox [0 0 300 %d]" % (high, high - 9, high)
+    contents = drawing if drawing.startswith(b"<<") else stream(drawing)
     return pdf(
         [
-            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Catalog /Pages 2 0 R %s >>" % catalog,
             b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-            b"<< /Type /Page /Parent 2 0 R %s /Contents 4 0 R >>" % boxes,
-            b"<< /Filter /FlateDecode /Length %d >>\nstream\n%s\nendstream" % (len(packed), packed),
+            b"<< /Type /Page /Parent 2 0 R %s /Contents 4 0 R /Resources %s >>" % (boxes, resources),
+            contents,
+            *more,
         ]
     )
 
 
+def layers():
+    """What a layer's being seen hangs on: twelve lists, each of which has the next one eight times."""
+    lists = [b"[/And %s]" % (b"%d 0 R " % (8 + i) * 8) for i in range(11)] + [b"[/And 6 0 R 6 0 R]"]
+    catalog = b"/OCProperties << /OCGs [6 0 R] /D << /OFF [] >> >>"
+    more = [b"<< /Type /OCMD /VE 7 0 R >>", b"<< /Type /OCG /Name (on) >>", *lists]
+    return page(PLAIN + b" /OC /L BDC 0 0 9 9 re f EMC", 200, catalog, b"<< /Properties << /L 5 0 R >> >>", more)
+
+
+def switches():
+    """30,000 times the same list of what is switched for print, which names 30,000 layers."""
+    catalog = b"/OCProperties << /OCGs [5 0 R] /D << /AS [%s] >> >>" % (b"6 0 R " * 30000)
+    usage = b"<< /Event /Print /Category [/Print] /OCGs [%s] >>" % (b"5 0 R " * 30000)
+    return page(PLAIN, 200, catalog, more=[b"<< /Type /OCG /Name (a) >>", usage])
+
+
+def fonts():
+    """3,000 fonts with one list of 200,000 widths."""
+    font = b"<< /Type /Font /Subtype /TrueType /BaseFont /A%d /FirstChar 0 /LastChar 199999 /Widths 5 0 R >>"
+    named = b" ".join(b"/F%d %d 0 R" % (i, 6 + i) for i in range(3000))
+    text = b"BT " + b"".join(b"/F%d 9 Tf (a) Tj " % i for i in range(3000)) + b"ET"
+    more = [b"[%s]" % (b"9 " * 200000)] + [font % i for i in range(3000)]
+    return page(text, 200, b"", b"<< /Font << %s >> >>" % named, more)
+
+
+def contents():
+    """A packed table of contents of 250 million entries."""
+    many = 250 << 20
+    head = b"%PDF-1.5\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+    how = b"/Type /XRef /Size %d /W [0 1 0] /Index [0 %d] /Root 1 0 R" % (many, many)
+    return head + b"3 0 obj\n%s\nendobj\nstartxref\n%d\n%%%%EOF\n" % (stream(b"\0" * many, how), len(head))
+
+
+def objects():
+    """300 parts of the file that others are packed in, each of 4 MB."""
+    inner = b"".join(b"%d %d " % (i + 1000, i * 2) for i in range(20))
+    one = stream(inner + b"0 " * (2 * M), b"/Type /ObjStm /N 20 /First %d" % len(inner))
+    whole = page(PLAIN, more=[one] * 300)
+    return whole.replace(b"startxref", b"nothing")  # so that every one of them is opened
+
+
+def eighty_fives():
+    """240 MB of the letter that stands for four zeros."""
+    return page(stream(b"z" * (240 << 20), b"", b"[/FlateDecode /ASCII85Decode]"))
+
+
+def runs():
+    """120 MB of the two bytes that stand for 128 of a kind."""
+    return page(stream(b"\x81 " * (60 << 20), b"", b"[/FlateDecode /RunLengthDecode]"))
+
+
+def photo():
+    """A JPEG that says it has 36,000 x 36,000 dots, drawn in steps, and has the data of none."""
+    size = b"\x8c\xa0\x8c\xa0"
+    frame = b"\xff\xc2\x00\x14\x08%s\x04" % size + b"".join(b"%c\x11\x00" % (i + 1) for i in range(4))
+    picture = b"/Type /XObject /Subtype /Image /Width 36000 /Height 36000 /BitsPerComponent 8 /ColorSpace /DeviceCMYK"
+    data = b"\xff\xd8" + frame + b"\0" * (18 << 20)
+    drawing = b"300 0 0 200 0 0 cm /I Do"
+    return page(drawing, 200, b"", b"<< /XObject << /I 5 0 R >> >>", [stream(data, picture, b"/DCTDecode", packed=False)])
+
+
+def dxf(*groups):
+    return "\n".join(
+        ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", *groups, ""]
+    )
+
+
+def blocks():
+    """Six blocks, each of which has the next one a million times, and the last one nothing that is cut."""
+    said = ["0", "SECTION", "2", "BLOCKS"]
+    many = ["70", "1000", "71", "1000", "44", "1", "45", "1"]
+    for i in range(6):
+        inner = ["0", "POINT", "8", "0"] if i == 5 else ["0", "INSERT", "2", f"B{i + 1}", *many]
+        said += ["0", "BLOCK", "2", f"B{i}", *inner, "0", "ENDBLK"]
+    said += ["0", "ENDSEC", "0", "SECTION", "2", "ENTITIES", "0", "INSERT", "2", "B0", "0", "ENDSEC", "0", "EOF"]
+    return dxf(*said).encode()
+
+
+def groups():
+    """60 MB of the shortest things a DXF can name."""
+    head = b"0\nSECTION\n2\nENTITIES\n"
+    return head + b"0\nA\n" * (((60 << 20) - 200) // 4) + b"0\nENDSEC\n0\nEOF\n"
+
+
+FILES = {
+    **{name: (lambda draw=draw, high=14000 if name == "stripes" else 200: page(draw(), high)) for name, draw in DRAWINGS.items()},
+    "layers": layers,
+    "switches": switches,
+    "fonts": fonts,
+    "contents": contents,
+    "trailers": lambda: b"%PDF-1.4\n" + b"trailer(" * (600 * 1000),
+    "beginnings": lambda: b"%PDF-1.4\n" + b"1 0 obj " * (700 * 1000),
+    "nothing but zeros": lambda: b"%PDF-1.4\n" + b"\0" * (300 << 20),
+    "objects": objects,
+    "eighty fives": eighty_fives,
+    "runs": runs,
+    "photo": photo,
+    "dxf blocks": blocks,
+    "dxf groups": groups,
+}
+
+
 def one(name):
-    path = WORK / f"harm_{name.replace(' ', '_')}.pdf"
-    path.write_bytes(file(DRAWINGS[name](), 14000 if name == "stripes" else 200))
+    kind = "dxf" if name.startswith("dxf") else "pdf"
+    path = WORK / f"harm_{name.replace(' ', '_')}.{kind}"
+    path.write_bytes(FILES[name]())
     plain = WORK / f"plain_{name.replace(' ', '_')}.pdf"
-    plain.write_bytes(file(b"0 0 0 1 k 0 0 300 200 re f", 200))
-    with Server() as server:
+    plain.write_bytes(page(PLAIN))
+    with Server(CORELDRAW_MCP_TIMEOUT=str(SECONDS)) as server:
         process, peak, over = psutil.Process(server.pid), 0, threading.Event()
 
         def watch():
             nonlocal peak
             while not over.wait(0.02):
                 peak = max(peak, process.memory_info().private)
-                if peak > 9e9:  # before it takes all of the PC's
+                if peak > 6e9:  # before it takes all of the PC's
                     process.kill()
 
         watching = threading.Thread(target=watch, daemon=True)
         watching.start()
         began = time.time()
-        answer = server.call("check_pdf", path=str(path))
+        answer = server.call(f"check_{kind}", path=str(path))
         took = time.time() - began
         after = server.call("check_pdf", path=str(plain))
-        time.sleep(3)
-        left = process.memory_info().private
+        for _ in range(20):  # the memory goes back to the PC a moment later
+            time.sleep(0.25)
+            left = process.memory_info().private
+            if left >> 20 < LEFT_MB / 2:
+                break
+        # The same again, taken back: nobody waits for its answer, and the next call is answered.
+        back = 0
+        if took > 4:
+            server.send("tools/call", {"name": f"check_{kind}", "arguments": {"path": str(path)}})
+            time.sleep(2)
+            server.take_back()
+            began = time.time()
+            after = (
+                after if server.call("check_pdf", path=str(plain)) == after else {"after one was taken back": "another answer"}
+            )
+            back = time.time() - began
         over.set()
         watching.join()
         said = answer.get("refused") or f"looked through: {len(answer.get('problems', []))} problems"
-        said = said.split("can't be read as a PDF: ")[-1]
+        said = said.split("can't be read as a " + kind.upper() + ": ")[-1]
         told = {"kb": round(path.stat().st_size / 1024), "seconds": round(took, 1), "most_mb": peak >> 20, "left_mb": left >> 20}
-        wrong = [f"{name}: {told}, {said}"] if took > MOST_SECONDS or peak >> 20 > MOST_MB or left >> 20 > LEFT_MB else []
+        if back:
+            told["taken_back_s"] = round(back, 1)
+        bad = took > SECONDS + OVER or back > OVER or peak >> 20 > MOST_MB or left >> 20 > LEFT_MB
+        wrong = [f"{name}: {told}, {said}"] if bad else []
         wrong += [] if after.get("clean") else [f"{name}: a plain file afterwards: {after}"]
         print(json.dumps({"name": name, **told, "said": said, "wrong": wrong, "version": server.version}))
+    path.unlink()
 
 
 def main():
@@ -89,13 +223,15 @@ def main():
     if len(sys.argv) > 1:
         one(sys.argv[1])
         return
-    parts = side_by_side([[name] for name in DRAWINGS], at_once=4)
+    parts = side_by_side([[name] for name in FILES], at_once=4)
     receipt(
         "harm",
         [each for part in parts for each in part.pop("wrong")],
         began,
-        what="small PDFs that say very much: how long check_pdf looks at each and how much memory it takes",
+        what="small files that say very much: how long check_pdf and check_dxf look at each, how much memory that takes, "
+        "and how soon the next call is answered when one is taken back",
         version={part.pop("version") for part in parts}.pop(),
+        longest_call_s=SECONDS,
         files={part.pop("name"): part for part in parts},
     )
 

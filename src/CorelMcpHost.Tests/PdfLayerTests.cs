@@ -75,6 +75,21 @@ namespace CorelMcpHost.Tests
         }
 
         [Theory]
+        [InlineData("/Not", "5 0 R 6 0 R", "B")]
+        [InlineData("/And", "5 0 R 5 0 R", "")]
+        [InlineData("/Or", "6 0 R 6 0 R", "B")]
+        public void A_condition_made_of_the_same_ones_over_and_over_takes_no_longer_than_a_plain_one(string how, string of, string off)
+        {
+            // Each of twelve lists has the next one eight times, and none of them settles it: looked at anew each time, that is
+            // 70 billion looks.
+            var made = Layered("/OFF [6 0 R]", "/OC /Both BDC" + Field + "EMC", "/VE 9 0 R");
+            for (var i = 0; i < 12; i++) made.Add("[" + how + string.Concat(System.Linq.Enumerable.Repeat(" " + (10 + i) + " 0 R", 8)) + "]");
+            made.Add("[" + how + " " + of + "]");
+            var said = Look(made.Bytes(), null, new CorelMcp.Host.Looking(System.TimeSpan.FromSeconds(20)));
+            Assert.Equal((off == "" ? "cmyk 2" : "cmyk 1", off == "" ? "" : Off + off), (Inks(said), All(said, "notes")));
+        }
+
+        [Theory]
         [InlineData("5 0 R", "cmyk 3, gray 1", "")]
         [InlineData("6 0 R", "cmyk 1", Off + "B")]
         [InlineData("7 0 R", "cmyk 3, gray 1", "")]

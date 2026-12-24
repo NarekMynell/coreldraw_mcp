@@ -175,8 +175,9 @@ namespace CorelMcp.Host
 
         // ------------------------------------------------------------ the file
 
-        private static List<(int code, string value)> Groups(string path)
+        private List<(int code, string value)> Groups(string path)
         {
+            _looking.Room(3 * new FileInfo(path).Length); // its bytes, and its letters, which take two each
             var raw = File.ReadAllBytes(path);
             if (raw.Length > 18 && Encoding.ASCII.GetString(raw, 0, 18) == "AutoCAD Binary DXF")
                 throw new InvalidDataException("it is a binary DXF, not a text one");
@@ -185,11 +186,12 @@ namespace CorelMcp.Host
             {
                 for (string code, value; (code = lines.ReadLine()) != null && (value = lines.ReadLine()) != null;)
                 {
+                    _looking.GoOn();
                     int number;
                     if (!int.TryParse(code.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out number))
                         throw new InvalidDataException("\"" + Short(code) + "\" is no DXF group code");
                     if (number == 0 && value.Trim() == "EOF") break;
-                    pairs.Add((number, value.Trim()));
+                    _looking.Put(pairs, (number, value.Trim()), 16);
                 }
             }
             if (!pairs.Take(50).Contains((0, "SECTION"))) throw new InvalidDataException("there is no DXF section in it");
@@ -222,6 +224,7 @@ namespace CorelMcp.Host
             Entity current = null;
             foreach (var (code, value) in groups)
             {
+                _looking.GoOn();
                 if (code == 0)
                 {
                     current = null;

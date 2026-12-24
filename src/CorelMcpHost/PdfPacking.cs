@@ -126,10 +126,69 @@ namespace CorelMcp.Host
         }
     }
 
+    /// <summary>Bytes of which nobody knows how many will come, kept in pieces: a list of them would take three times their room.</summary>
+    internal sealed class PdfBytes
+    {
+        private const int First = 1 << 5, Most = 1 << 22;
+
+        private readonly Looking _looking;
+        private readonly List<byte[]> _full = new List<byte[]>();
+        private byte[] _part = new byte[First];
+        private int _filled;
+        private long _before;
+
+        public PdfBytes(Looking looking)
+        {
+            _looking = looking;
+        }
+
+        public void Add(byte one)
+        {
+            if (_filled == _part.Length) Turn();
+            _part[_filled++] = one;
+        }
+
+        public void Add(byte[] data, int count)
+        {
+            for (int from = 0, some; from < count; from += some)
+            {
+                if (_filled == _part.Length) Turn();
+                some = Math.Min(count - from, _part.Length - _filled);
+                Buffer.BlockCopy(data, from, _part, _filled, some);
+                _filled += some;
+            }
+        }
+
+        private void Turn()
+        {
+            _full.Add(_part);
+            _before += _part.Length;
+            var size = Math.Min(Most, 2 * _part.Length);
+            _looking.GoOn();
+            _looking.Room(size);
+            _part = new byte[size];
+            _filled = 0;
+        }
+
+        public byte[] All()
+        {
+            _looking.Room(_before + _filled);
+            var all = new byte[_before + _filled];
+            long at = 0;
+            foreach (var part in _full)
+            {
+                Array.Copy(part, 0, all, at, part.Length);
+                at += part.Length;
+            }
+            Array.Copy(_part, 0, all, at, _filled);
+            return all;
+        }
+    }
+
     /// <summary>The ways a PDF packs its parts, undone one after another.</summary>
     internal sealed class PdfPacking
     {
-        /// <summary>What was unpacked, all together: more than this isn't looked at, nor is all of a PC's memory given for it.</summary>
+        /// <summary>More than this, all together, takes minutes to be read, whatever is in it.</summary>
         private const long MostUnpacked = 600L << 20;
         private const int MostRow = 1 << 26;
 
@@ -149,6 +208,13 @@ namespace CorelMcp.Host
         /// <summary>One of its ways undone; null for one that is a picture's own (JPEG).</summary>
         public byte[] Undone(byte[] data, string filter, PdfDict how)
         {
+            var undone = Unpacked(data, filter, how);
+            if (undone != null && (_unpacked += undone.Length) > MostUnpacked) throw new InvalidDataException("it unpacks to more than can be looked at");
+            return undone;
+        }
+
+        private byte[] Unpacked(byte[] data, string filter, PdfDict how)
+        {
             switch (filter)
             {
                 case "FlateDecode":
@@ -162,8 +228,8 @@ namespace CorelMcp.Host
                     return Ascii85(data);
                 case "ASCIIHexDecode":
                 case "AHx":
-                    var digits = new PdfReader(new[] { (byte)'<' }.Concat(data).Concat(new[] { (byte)'>' }).ToArray());
-                    var written = (byte[])digits.Next();
+                    var digits = new PdfReader(data, _looking);
+                    var written = digits.Hex(false);
                     Breaks |= digits.Odd;
                     return written;
                 case "RunLengthDecode":
@@ -176,31 +242,21 @@ namespace CorelMcp.Host
             }
         }
 
-        private void Count(long bytes)
-        {
-            _looking.GoOn();
-            if ((_unpacked += bytes) > MostUnpacked) throw new InvalidDataException("it unpacks to more than can be looked at");
-        }
-
         private byte[] Inflated(byte[] data)
         {
             using (var flate = new PdfFlate(data, 0, data.Length))
-            using (var whole = new MemoryStream())
             {
+                var whole = new PdfBytes(_looking);
                 var part = new byte[64];
-                for (int read; (read = flate.Read(part, 0, part.Length)) > 0;)
-                {
-                    Count(read);
-                    whole.Write(part, 0, read);
-                }
+                for (int read; (read = flate.Read(part, 0, part.Length)) > 0; whole.Add(part, read)) _looking.GoOn();
                 if (flate.Breaks) Breaks = true;
-                return whole.ToArray();
+                return whole.All();
             }
         }
 
         private byte[] Lzw(byte[] data, bool early)
         {
-            var whole = new List<byte>();
+            var whole = new PdfBytes(_looking);
             var table = new List<byte[]>();
             byte[] before = null;
             int bits = 9, held = 0, count = 0;
@@ -235,14 +291,14 @@ namespace CorelMcp.Host
                 if (code > table.Count || code == table.Count && before == null) break;
                 var entry = code < table.Count ? table[code] : before.Concat(new[] { before[0] }).ToArray();
                 if (before != null && table.Count < 4096) table.Add(before.Concat(new[] { entry[0] }).ToArray());
-                Count(entry.Length);
-                whole.AddRange(entry);
+                _looking.GoOn();
+                whole.Add(entry, entry.Length);
                 before = entry;
                 var next = table.Count + (early ? 1 : 0);
                 bits = next >= 2048 ? 12 : next >= 1024 ? 11 : next >= 512 ? 10 : 9;
             }
             if (!ended) Breaks = true;
-            return whole.ToArray();
+            return whole.All();
         }
 
         /// <summary>
@@ -258,7 +314,7 @@ namespace CorelMcp.Host
 
         private byte[] Ascii85(byte[] data)
         {
-            var whole = new List<byte>();
+            var whole = new PdfBytes(_looking);
             var group = new List<uint>();
             void Flush()
             {
@@ -273,27 +329,26 @@ namespace CorelMcp.Host
             foreach (var one in data)
             {
                 if (one == '~') break;
-                if (one == 'z' && group.Count == 0) whole.AddRange(new byte[4]);
+                if (one == 'z' && group.Count == 0) whole.Add(new byte[4], 4);
                 else if (one >= '!' && one <= 'u') group.Add((uint)(one - '!'));
                 else Breaks |= !PdfReader.IsSpace(one);
                 if (group.Count == 5) Flush();
             }
             Flush();
-            return whole.ToArray();
+            return whole.All();
         }
 
         private byte[] RunLength(byte[] data)
         {
-            var whole = new List<byte>();
+            var whole = new PdfBytes(_looking);
             for (var at = 0; at < data.Length && data[at] != 128;)
             {
                 int length = data[at++], many = length < 128 ? length + 1 : 257 - length;
-                Count(many);
                 if (at + (length < 128 ? many : 1) > data.Length) Breaks = true;
                 for (var i = 0; i < many && at < data.Length; i++) whole.Add(length < 128 ? data[at++] : data[at]);
                 if (length > 128) at++;
             }
-            return whole.ToArray();
+            return whole.All();
         }
 
         /// <summary>In how many bits each number is written.</summary>
@@ -338,7 +393,9 @@ namespace CorelMcp.Host
                 }
                 return data;
             }
-            var whole = new byte[(data.Length + row) / (row + 1) * row];
+            var size = (data.Length + (long)row) / (row + 1) * row;
+            _looking.Room(size);
+            var whole = new byte[size];
             byte[] above = new byte[row], here = new byte[row];
             for (int from = 0, to = 0; from < data.Length; to += row)
             {

@@ -158,9 +158,9 @@ namespace CorelMcp.Host
             _file = file;
             _looking = looking;
             _inks = new PdfInks(file, Fault);
-            _fonts = new PdfFonts(file);
+            _fonts = new PdfFonts(file, looking);
             _pictures = new PdfPictures(file, _inks, looking);
-            Layers = new PdfLayers(file);
+            Layers = new PdfLayers(file, looking);
         }
 
         private sealed class State
@@ -205,7 +205,7 @@ namespace CorelMcp.Host
             _pictures.Turn();
             if (page.Dict["Contents"] != null)
                 using (var parts = Parts(page).GetEnumerator())
-                    Draw(new PdfReader(() => parts.MoveNext() ? parts.Current : null), page.Resources,
+                    Draw(new PdfReader(() => parts.MoveNext() ? parts.Current : null, _looking), page.Resources,
                         new State { At = page.Turn, Frame = page.Media }, 0);
             foreach (var note in (_file.Get(page.Dict, "Annots") as List<object> ?? new List<object>()).Select(_file.Get).OfType<PdfDict>())
                 Note(page, note);
@@ -718,7 +718,7 @@ namespace CorelMcp.Host
                 data = _file.Read(drawing);
                 if (data != null && (_kept += data.Length) <= MostKept) _forms[drawing] = data;
             }
-            if (data != null) Draw(new PdfReader(data), _file.Part(drawing.Dict, "Resources") ?? resources, inner, depth + 1);
+            if (data != null) Draw(new PdfReader(data, _looking), _file.Part(drawing.Dict, "Resources") ?? resources, inner, depth + 1);
         }
 
         private void Step(int steps)

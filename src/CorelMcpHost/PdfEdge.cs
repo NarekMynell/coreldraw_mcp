@@ -182,7 +182,7 @@ namespace CorelMcp.Host
         {
             _looking.GoOn();
             var laid = _laid[line];
-            laid.Add(new Span { From = from, To = to, Look = look, Group = mark.Group });
+            _looking.Put(laid, new Span { From = from, To = to, Look = look, Group = mark.Group }, 80);
             if (laid.Count <= _most[line]) return;
             _laid[line] = Seen(laid).Where(span => !span.Look.IsPaper).ToList();
             _most[line] = MostLaid + 2 * _laid[line].Count;
@@ -275,7 +275,7 @@ namespace CorelMcp.Host
                         {
                             if (_depths[line] < low) continue;
                             var at = before.X + (here.X - before.X) * (_depths[line] - before.Y) / (here.Y - before.Y);
-                            (crossed[line] ?? (crossed[line] = new List<double>())).Add(at);
+                            _looking.Put(crossed[line] ?? (crossed[line] = new List<double>()), at, 8);
                         }
                     before = here;
                 }

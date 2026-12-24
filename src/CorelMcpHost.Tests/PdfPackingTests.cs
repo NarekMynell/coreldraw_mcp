@@ -34,7 +34,52 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void What_a_mailbox_puts_before_it_is_passed_over()
         {
-            Assert.Equal("", All(Look(PdfMade.Latin("From somebody\r\n\r\n").Concat(Card(Blue).Bytes()).ToArray())));
+            JsonObject After(string before) => Look(PdfMade.Latin(before).Concat(Card(Blue).Bytes()).ToArray());
+            foreach (var before in new[] { "From somebody\r\n\r\n", new string('x', 1024) }) Assert.Equal("", All(After(before)));
+            Assert.Equal("it doesn't begin as one", Assert.Throws<System.IO.InvalidDataException>(() => After(new string('x', 1025))).Message);
+        }
+
+        [Fact]
+        public void A_table_of_contents_with_more_in_it_than_a_file_may_have_is_done_without()
+        {
+            const int most = 1 << 23; // more numbers no program has room for
+            foreach (var (many, told) in new[] { (most, ""), (most + 1, Lost) })
+            {
+                var made = Card(Blue).Bytes();
+                var text = Encoding.GetEncoding(28591).GetString(made);
+                var table = text.LastIndexOf("startxref", StringComparison.Ordinal);
+                var rows = PdfMade.Deflated(new byte[many - 5]); // numbers from 5 on, all of them taken out
+                var more = PdfMade.Latin("9 0 obj\n<< /Type /XRef /Root 1 0 R /W [1 0 0] /Index [5 " + (many - 5) + "] /Size 9 /Filter /FlateDecode /Prev " +
+                                         text.Substring(table + 10).Split('\n')[0] + " /Length " + rows.Length + " >>\nstream\n").Concat(rows)
+                    .Concat(PdfMade.Latin("\nendstream\nendobj\nstartxref\n" + made.Length + "\n%%EOF\n"));
+                Assert.Equal((many, told), (many, All(Look(made.Concat(more).ToArray()))));
+            }
+        }
+
+        [Theory]
+        // where one piece of it ends and the next one begins
+        [InlineData(32)]
+        [InlineData(33)]
+        [InlineData(96)]
+        [InlineData(97)]
+        [InlineData(8160)]
+        [InlineData(8161)]
+        [InlineData(9500000)]
+        public void However_long_a_part_is_all_of_it_is_unpacked(int length)
+        {
+            var any = new Random(length);
+            var data = new byte[length];
+            any.NextBytes(data);
+            var packing = new PdfPacking(new PdfFile(Written(Card(Blue)), new Looking()), new Looking());
+            byte[] Undone(string how, byte[] packed) => packing.Undone(packed, how, null);
+            Assert.True(data.SequenceEqual(Undone("FlateDecode", PdfMade.Deflated(data))));
+            Assert.Empty(Undone("FlateDecode", new byte[] { 0x78, 0x9c, 3, 0, 0, 0, 0, 1 })); // nothing, packed as it should be
+            if (length > 100000) return;
+            Assert.True(data.SequenceEqual(Undone("RunLengthDecode", Runs(data))));
+            Assert.True(data.SequenceEqual(Undone("LZWDecode", Lzw(data, true))));
+            Assert.True(data.SequenceEqual(Undone("ASCII85Decode", PdfMade.Latin(Eighty(data) + "~>"))));
+            Assert.True(data.SequenceEqual(Undone("ASCIIHexDecode", PdfMade.Latin(string.Concat(data.Select(one => one.ToString("x2"))) + ">"))));
+            Assert.False(packing.Breaks);
         }
 
         [Fact]

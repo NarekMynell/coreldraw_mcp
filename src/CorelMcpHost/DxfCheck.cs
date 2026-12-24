@@ -92,7 +92,8 @@ namespace CorelMcp.Host
         {
             if (new FileInfo(path).Length > MostBytes)
                 throw new InvalidDataException("it is too large to be looked at line by line");
-            return new DxfCheck(plan, looking ?? new Looking()).Look(path);
+            looking = looking ?? new Looking();
+            return looking.Do(() => new DxfCheck(plan, looking).Look(path));
         }
 
         private JsonObject Look(string path)

@@ -97,6 +97,11 @@ namespace CorelMcp.Host
         /// <summary>What nothing in it may be drawn in anything else than: as it was planned, or as its standard has it.</summary>
         private string _colors;
 
+        /// <summary>The standard it says it keeps, and the one it is held to.</summary>
+        private string _standard;
+        private (string name, string says) _held;
+        private readonly JsonObject _said = new JsonObject { ["clean"] = false };
+
         private PdfCheck(PdfPlan plan, PdfFile file, Looking looking)
         {
             _plan = plan;
@@ -109,7 +114,13 @@ namespace CorelMcp.Host
         public static JsonObject Of(string path, PdfPlan plan, Looking looking = null)
         {
             looking = looking ?? new Looking();
-            return new PdfCheck(plan, new PdfFile(path, looking), looking).Look();
+            var check = looking.Do(() =>
+            {
+                var one = new PdfCheck(plan, new PdfFile(path, looking), looking);
+                one.Look();
+                return one;
+            });
+            return check.Say(); // whoever has the drawing is asked for its inks, so not on the look's own thread
         }
 
         /// <summary>Places of one kind of trouble: the worst of them first, and how many there are.</summary>
@@ -133,24 +144,33 @@ namespace CorelMcp.Host
             }
         }
 
-        private JsonObject Look()
+        private bool Is(string says)
         {
-            var said = new JsonObject { ["clean"] = false };
-            var standard = Standard();
-            var pages = _file.Pages(standard != null);
-            Measure(pages, said);
-            bool Is(string says) => standard != null && standard.IndexOf(says, StringComparison.OrdinalIgnoreCase) >= 0;
-            var held = Standards.FirstOrDefault(one => _plan.Standard == null ? Is(one.says) : one.name == _plan.Standard);
-            _colors = held.name == "x1a" && _plan.Colors != "gray" ? "cmyk" : _plan.Colors;
+            return _standard != null && _standard.IndexOf(says, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private void Look()
+        {
+            _standard = Standard();
+            var pages = _file.Pages(_standard != null);
+            Measure(pages, _said);
+            _held = Standards.FirstOrDefault(one => _plan.Standard == null ? Is(one.says) : one.name == _plan.Standard);
+            _colors = _held.name == "x1a" && _plan.Colors != "gray" ? "cmyk" : _plan.Colors;
             for (var i = 0; i < pages.Count && !_file.Locked; i++) new Sheet(this, pages[i], pages.Count == 1 ? "" : " on page " + (i + 1)).Look();
+        }
+
+        /// <summary>What was found, in words.</summary>
+        private JsonObject Say()
+        {
+            var said = _said;
             if (_file.Missing > 0) _problems.Add(Counted(_file.Missing, "page") + " it says it has can't be read: it is damaged. Export it anew");
             if (_file.Searched) _problems.Add("its table of contents is broken, which some programs put right and others don't. Export it anew");
             if (_file.Locked) _problems.Add("a password locks it: what is on its pages can't be read, and a shop can't use it");
             else Tell(said);
-            if (standard != null) said["standard"] = standard;
-            if (held.name != null && !Is(held.says)) _problems.Add("it isn't " + held.says + ": it says " + (standard ?? "nothing of a standard"));
-            if (_clear && held.name != null && held.name != "x4")
-                _problems.Add("something in it is transparent, which " + held.says + " has no room for");
+            if (_standard != null) said["standard"] = _standard;
+            if (_held.name != null && !Is(_held.says)) _problems.Add("it isn't " + _held.says + ": it says " + (_standard ?? "nothing of a standard"));
+            if (_clear && _held.name != null && _held.name != "x4")
+                _problems.Add("something in it is transparent, which " + _held.says + " has no room for");
 
             said["clean"] = _problems.Count == 0;
             foreach (var (key, told) in new[] { ("problems", _problems), ("notes", _notes) })
@@ -303,9 +323,11 @@ namespace CorelMcp.Host
         {
             var about = _file.Part(_file.Trailer, "Info");
             foreach (var key in new[] { "GTS_PDFXConformance", "GTS_PDFXVersion" })
-                if (!_file.Locked && _file.Get(about, key) is byte[] said) return Encoding.ASCII.GetString(said);
+                if (!_file.Locked && _file.Get(about, key) is byte[] said) return PdfFile.Said(said);
             if (!(_file.Get(_file.Part(_file.Trailer, "Root"), "Metadata") is PdfStream more)) return null;
-            var text = Encoding.UTF8.GetString(_file.Read(more) ?? new byte[0]);
+            var data = _file.Read(more) ?? new byte[0];
+            _looking.Room(2L * data.Length);
+            var text = Encoding.UTF8.GetString(data);
             var found = Regex.Match(text, "GTS_PDFX(?:Conformance|Version)(?:>|=[\"'])\\s*([^<\"']+)");
             return found.Success ? found.Groups[1].Value.Trim() : null;
         }
