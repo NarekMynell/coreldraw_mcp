@@ -23,9 +23,10 @@ It adds what the add-on can't do from inside:
   not); `export` with the format `dxf` is the same. When CorelDRAW does not take these options the file is written all the
   same, and the answer says so. Every file is read back as a table does (`check` in the answer): its true size against
   what is drawn, pieces, holes, metres of cut, and what stops a table or spoils the work: open contours, lines on lines,
-  crossings, text, a middle that falls out, what the file has and doesn't show; and with the plate's `thickness` every
-  hole, strip of steel and gap that is narrower, however it lies or bends. Contours nearer than 0.02 mm touch: no table
-  keeps them apart. It is held to what was planned, where the call says it: `size`, `pieces`, `holes`, and `cutLayers`,
+  crossings, text, a middle that falls out, what the file has and doesn't show, or only links to, and a spline told only by
+  the points it goes through, which each program bends its own way between them (told from 0.2 mm on; its size here is the
+  one AutoCAD gives it); and with the plate's `thickness` every hole, strip of steel and gap that is narrower, however it
+  lies or bends. Contours nearer than 0.02 mm touch: no table keeps them apart. It is held to what was planned, where the call says it: `size`, `pieces`, `holes`, and `cutLayers`,
   whose names must be there. A file whose version could name its unit and doesn't is no clean one until `size` or the
   drawing itself proves its scale; R12 and R14 can't name one, and that is only noted. **`check_dxf`** does it to any
   DXF, with no CorelDRAW.
@@ -192,6 +193,7 @@ names) as a client does, takes a minute or two, and leaves its numbers, and what
 | `fonts.py` | What `list_fonts` says of the fonts on this PC, to the letter tables in the font files |
 | `codes.py` | The squares and bars of `create_barcode`, to python-qrcode and python-barcode, and that zxing reads each |
 | `contours.py` | What `check_dxf` finds too thin in random plates, or touching, and their sizes and metres of cut, to shapely |
+| `drawings.py` | How large and how long it makes random lines, arcs, ellipses, splines of every kind and blocks in blocks, in every version and unit, to ezdxf and scipy |
 | `edges.py` | What `check_pdf` says of the cut line of random pages, to how MuPDF and PDFium draw them |
 | `pictures.py` | What it says of the data of random pictures in every packing: whole, cut off, a few bytes changed |
 | `pdfs.py` | What it makes of other people's PDFs, to MuPDF: 7 that CorelDRAW 12 to 2026 had made, 6 of Word's, a scanner's and ReportLab's, 1,134 of Mozilla's pdf.js |

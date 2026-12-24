@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using CorelMcp;
 using CorelMcp.Host;
 using CorelMcp.Json;
@@ -490,6 +491,118 @@ namespace CorelMcpHost.Tests
             Assert.Equal(new[] { 20.0, 20, 1 }, Numbers(joined, "widthMm", "heightMm", "pieces"));
         }
 
+        [Theory]
+        [InlineData(0, 360)]
+        [InlineData(100, 460)]
+        [InlineData(-270, -270)]
+        [InlineData(-350, 730)]
+        public void An_arc_goes_round_once_at_most_and_all_the_way_when_it_ends_where_it_began(double from, double to)
+        {
+            foreach (var round in new[]
+            {
+                Entity("ARC", "0", (10, 0), (20, 0), (40, 10), (50, from), (51, to)),
+                Entity("ELLIPSE", "0", (10, 0), (20, 0), (11, 10), (21, 0), (40, 1), (41, from * Math.PI / 180), (42, to * Math.PI / 180))
+            })
+            {
+                var said = Checked(round);
+                Assert.True(said["clean"].Value<bool>());
+                Near(said, 20, 20, 0.06);
+            }
+        }
+
+        [Fact]
+        public void A_curve_that_runs_past_its_end_and_turns_back_is_as_long_as_it_reaches()
+        {
+            var said = Checked(Entity("SPLINE", "0", new (int, object)[] { (70, 8), (71, 3) }
+                .Concat(new[] { 0, 0, 0, 0, 1, 1, 1, 1 }.Select(knot => (40, (object)knot)))
+                .Concat(new[] { 0, 60, 105, 100 }.SelectMany(x => new (int, object)[] { (10, x), (20, 0) })).ToArray()));
+            Assert.Equal(100.38, Number(said["widthMm"]), 2);
+        }
+
+        /// <summary>A spline of which only the points it goes through are told: x, y and so on.</summary>
+        private static string Through(double[] points, int flags = 8, string layer = "0", params (int, object)[] more)
+        {
+            return Entity("SPLINE", layer, new (int, object)[] { (70, flags), (71, 3) }.Concat(more)
+                .Concat(points.Select((value, i) => (i % 2 == 0 ? 11 : 21, (object)value))).ToArray());
+        }
+
+        private static readonly double[] Square = { 0, 0, 100, 0, 100, 100, 0, 100, 0, 0 };
+
+        /// <summary>As a cubic spline of scipy's goes through the same points, and as AutoCAD's does.</summary>
+        [Theory]
+        [InlineData(8, "", 129.81, 129.81, 0.426, 17.4, 117.4, 50.9)]
+        [InlineData(8, "start", 134.35, 120.45, 0.438, 22.4, 122.4, 41)]
+        [InlineData(8, "end", 139.5, 134.35, 0.442, 22.9, -22.9, 35)]
+        [InlineData(9, "", 137.5, 137.5, 0.438, 18.7, double.NaN, double.NaN)] // as far on every side
+        public void A_spline_told_only_by_its_points_is_bent_as_drawing_programs_bend_it_and_told(
+            int flags, string tangent, double width, double height, double metres, double off, double x, double y)
+        {
+            // How long a tangent is counts for nothing.
+            var more = tangent == "start" ? new (int, object)[] { (12, 0), (22, 7.5) } : new (int, object)[] { (13, 0.2), (23, 0) };
+            var said = Checked(Through(Square, flags, more: tangent == "" ? new (int, object)[0] : more));
+            Near(said, width, height, metres);
+            Assert.Equal(1, Number(said["pieces"]));
+            Assert.Single(Texts(said, "problems"));
+            Guessed(said, 1, off, new[] { x, y }.Where(one => !double.IsNaN(one)).ToArray());
+        }
+
+        /// <summary>So many splines are told only by points, the worst of them so far off, there; none: not a word of it.</summary>
+        private static void Guessed(JsonObject said, int many, double off = 0, params double[] places)
+        {
+            var told = said["problems"] == null ? null : Texts(said, "problems").SingleOrDefault(one => one.Contains("told only by points"));
+            if (many == 0)
+            {
+                Assert.Null(told);
+                return;
+            }
+            var read = Regex.Match(told, @"^(\d+) (splines?) told only by points to go through: how to bend between them each program " +
+                                         @"decides itself, by as much as ([\d.]+) mm from a straight line at (.+); export the drawing " +
+                                         "with polylines instead$");
+            Assert.Equal(many + (many == 1 ? " spline" : " splines"), read.Groups[1].Value + " " + read.Groups[2].Value);
+            double Parsed(string number) => double.Parse(number, CultureInfo.InvariantCulture);
+            Assert.InRange(Parsed(read.Groups[3].Value), off - 0.11, off + 0.11);
+            var at = Regex.Matches(read.Groups[4].Value, @"-?[\d.]+").Cast<Match>().Select(one => Parsed(one.Value)).ToList();
+            if (places.Length > 0) Assert.Equal(places.Length, at.Count);
+            for (var i = 0; i < places.Length; i++) Assert.InRange(at[i], places[i] - 1.5, places[i] + 1.5); // it lies nearly level there
+        }
+
+        [Fact]
+        public void A_closed_one_closes_whether_or_not_its_first_point_comes_again()
+        {
+            var said = Checked(Through(Square.Take(8).ToArray(), flags: 9));
+            Near(said, 137.5, 137.5, 0.438);
+            Assert.Equal(1, Number(said["pieces"]));
+            // A point told twice is one.
+            var twice = Square.Take(4).Concat(Square.Skip(2)).ToArray();
+            Near(Checked(Through(twice)), 129.81, 129.81, 0.426);
+            // Round two points it goes there and back.
+            Assert.Contains("lie on other lines", Texts(Checked(Through(new double[] { 0, 0, 100, 0 }, flags: 9)), "problems")[0]);
+            // Round 72 points of a circle there is nothing left to guess.
+            var round = Enumerable.Range(0, 72).SelectMany(i => new[] { 25 * Math.Cos(i * Math.PI / 36), 25 * Math.Sin(i * Math.PI / 36) });
+            said = Checked(Through(round.ToArray(), flags: 9));
+            Assert.True(said["clean"].Value<bool>());
+            Near(said, 50, 50, 0.157);
+        }
+
+        [Fact]
+        public void How_far_a_spline_is_guessed_counts_where_it_is_cut()
+        {
+            var plate = Rectangle(-50, -50, 300, 300, "Cut");
+            Assert.True(Checked(plate + Through(Square, layer: "Marks"), cut: new[] { "Cut" })["clean"].Value<bool>());
+            Guessed(Checked(plate + Through(Square, layer: "Marks"), tables: Layer("Marks", colour: -7)), 0);
+            Guessed(Checked(Through(Square.Select(one => one / 25).ToArray()), units: 1, unit: "in"), 1, 17.7, 119.3, 51.7);
+            // The worst comes first, wherever it stands in the file.
+            var half = Through(Square.Select((one, i) => i % 2 == 0 ? one / 2 + 300 : one / 2).ToArray());
+            Guessed(Checked(half + Through(Square)), 2, 17.4, 117.4, 50.9, 358.7, 25.4);
+
+            // In a block it is as far off as that is put down large, to each side.
+            string Block(string inIt) => "0\nBLOCK\n8\n0\n2\nBENT\n10\n0\n20\n0\n" + inIt + "0\nENDBLK\n";
+            string Put(double x, double y) => Entity("INSERT", "0", (2, "BENT"), (10, 0), (20, 0), (41, x), (42, y));
+            Guessed(Checked(Put(0.01, 0.01), blocks: Block(Through(Square))), 0);
+            Guessed(Checked(Put(2, 2), blocks: Block(Through(Square))), 1, 34.9, 234.9, 101.7);
+            Guessed(Checked(Put(0.1, 1), blocks: Block(Through(Square))), 1, 17.4, 5.1, 117.4);
+        }
+
         [Fact]
         public void An_old_polyline_is_read_without_the_frame_it_was_drawn_on()
         {
@@ -520,8 +633,50 @@ namespace CorelMcpHost.Tests
             Assert.True(said["clean"].Value<bool>());
             Assert.Equal(2, Number(said["holes"]));
             Assert.Equal(new[] { 1.0, 2 }, Numbers((JsonObject)said["layers"], "0", "CUT"));
-            Assert.Contains("block that isn't in the file",
-                Texts(Checked(Entity("INSERT", "0", (2, "GONE"), (10, 0), (20, 0))), "problems")[0]);
+        }
+
+        [Fact]
+        public void What_is_put_in_and_is_not_there_is_told()
+        {
+            var plate = Rectangle(0, 0, 100, 50);
+            string Put(string name) => Entity("INSERT", "0", (2, name), (10, 0), (20, 0));
+            const string why = " on layer 0: what it shows isn't there to be cut; put it into the drawing, and export that anew";
+            Assert.Equal("1 block that isn't in the file" + why, Only(Checked(plate + Put("GONE")), "problems"));
+            Assert.Equal("2 blocks that aren't in the file" + why, Only(Checked(plate + Put("GONE") + Put("OTHER")), "problems"));
+            string Block(int flags, string inIt) => "0\nBLOCK\n8\n0\n2\nPLAN\n70\n" + flags + "\n10\n0\n20\n0\n1\nplan.dwg\n" + inIt + "0\nENDBLK\n";
+            foreach (var flags in new[] { 4, 8, 12, 36 }) // put in, laid under, and one that was found when the file was written
+                Assert.Equal("1 linked drawing" + why, Only(Checked(plate + Put("PLAN"), blocks: Block(flags, "")), "problems"));
+            // What was taken in from it is there, and a block with nothing in it shows nothing.
+            Assert.Equal(1, Number(Checked(plate + Put("PLAN"), blocks: Block(4, Circle(50, 25, 9)))["holes"]));
+            Assert.True(Checked(plate + Put("PLAN"), blocks: Block(0, ""))["clean"].Value<bool>());
+            Assert.Equal("1 object of another program on layer 0: nothing to cut; make it curves, or keep it out of the file",
+                Only(Checked(plate + Entity("ACAD_PROXY_ENTITY", "0", (90, 498))), "problems"));
+        }
+
+        [Fact]
+        public void A_curve_in_a_block_is_as_round_as_one_that_is_not()
+        {
+            string Block(string name, string inIt) => "0\nBLOCK\n8\n0\n2\n" + name + "\n10\n0\n20\n0\n" + inIt + "0\nENDBLK\n";
+            string Put(string name, double x, double y) => Entity("INSERT", "0", (2, name), (10, 0), (20, 0), (41, x), (42, y));
+            var turned = Entity("LWPOLYLINE", "0", (90, 2), (70, 1), (10, -0.05), (20, 0), (42, 1), (10, 0.05), (20, 0), (42, 1));
+            var stretched = Entity("ELLIPSE", "0", (10, 0), (20, 0), (11, 0.05), (21, 0), (40, 1), (41, 0), (42, 2 * Math.PI));
+            var fitted = Through(Enumerable.Range(0, 12).SelectMany(i => new[] { 0.05 * Math.Cos(i * Math.PI / 6), 0.05 * Math.Sin(i * Math.PI / 6) })
+                .ToArray(), flags: 9);
+            foreach (var one in new[] { Circle(0, 0, 0.05), turned, stretched, fitted })
+            {
+                // Put down ten times larger in one that is put down twenty times larger, both by other names: capitals count for none.
+                // It lies a little turned, so that it isn't the ends of its straight pieces that reach farthest.
+                var blocks = Block("Hole", one) + Block("Holes", Entity("INSERT", "0", (2, "HOLE"), (10, 0), (20, 0), (41, -10), (42, 10), (50, 10)));
+                foreach (var scale in new[] { 20.0, -20 })
+                {
+                    var said = Checked(Put("holes", scale, scale), blocks: blocks);
+                    Assert.Equal(1, Number(said["pieces"]));
+                    Near(said, 20, 20, 0.063);
+                }
+                // Stretched, it is as fine as its longer side asks for.
+                Near(Checked(Put("holes", 100, 1), blocks: blocks), 100, 1, 0.2);
+                Near(Checked(Put("holes", 1, 100), blocks: blocks), 1, 100, 0.2);
+            }
         }
 
         [Fact]
@@ -627,7 +782,6 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void Nothing_in_a_file_holds_the_server_up()
         {
-            var from = System.Diagnostics.Stopwatch.StartNew();
             string Refused(string entities, string blocks = "", double seconds = 60)
             {
                 Write(entities, blocks: blocks);
@@ -636,10 +790,12 @@ namespace CorelMcpHost.Tests
             // A block laid down 30000 x 30000 times, with a line in it and with nothing.
             string Laid(string name) => Entity("INSERT", "0", (2, name), (10, 0), (20, 0), (70, 30000), (71, 30000), (44, 5), (45, 5));
             string Block(string name, string holds) => "0\nBLOCK\n2\n" + name + "\n10\n0\n20\n0\n" + holds + "0\nENDBLK\n";
-            Assert.Equal("there is more in it than can be looked at", Refused(Laid("A"), Block("A", Line(0, 0, 1, 1))));
+            // It is refused in 7 s, and in more on a PC that is busy with other things: for what is in it, not for how long it takes.
+            Assert.Equal("there is more in it than can be looked at", Refused(Laid("A"), Block("A", Line(0, 0, 1, 1)), 120));
             Assert.Equal("it takes longer than 0.5 s to be looked through", Refused(Laid("A"), Block("A", ""), 0.5));
 
             // Numbers that are none, and curves no program draws.
+            var from = System.Diagnostics.Stopwatch.StartNew();
             Assert.Equal("\"NaN\" stands where a number belongs", Refused(Entity("CIRCLE", "0", (10, 0), (20, 0), (40, "NaN"))));
             Assert.Equal("a line in it lies nowhere: its numbers are too large", Refused(Line(0, 0, 1e300, 0)));
             var points = Enumerable.Range(0, 70).SelectMany(i => new (int, object)[] { (10, i), (20, i * i % 7) });
@@ -820,6 +976,15 @@ namespace CorelMcpHost.Tests
         private static double[] Numbers(JsonObject said, params string[] names)
         {
             return names.Select(name => Number(said[name])).ToArray();
+        }
+
+        /// <summary>So wide, so high and so many metres of cut, but for what flattening its curves takes away.</summary>
+        private static void Near(JsonObject said, double width, double height, double metres)
+        {
+            var found = Numbers(said, "widthMm", "heightMm", "cutMetres");
+            Assert.InRange(found[0], width - 0.025, width + 0.025);
+            Assert.InRange(found[1], height - 0.025, height + 0.025);
+            Assert.InRange(found[2], metres - 0.0051, metres + 0.0051);
         }
 
         private static List<string> Texts(JsonObject said, string name)

@@ -1,0 +1,21 @@
+{
+ "commit": "41d77b6 and changes",
+ "at": "2026-12-25 03:48",
+ "seconds": 16.5,
+ "passed": true,
+ "ezdxf": "1.4.5",
+ "drawings": 320,
+ "things": 3130,
+ "kinds": {
+  "ARC": 277,
+  "CIRCLE": 280,
+  "ELLIPSE": 198,
+  "INSERT": 610,
+  "LINE": 295,
+  "LWPOLYLINE": 193,
+  "POLYLINE": 308,
+  "SPLINE": 969
+ },
+ "guessed": 799,
+ "wrong": []
+}

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using CorelMcp.Json;
 
 namespace CorelMcp.Host
@@ -59,6 +60,12 @@ namespace CorelMcp.Host
         /// <summary>The first version whose files name their unit, AutoCAD 2000's.</summary>
         private const string NamesUnit = "AC1015";
 
+        /// <summary>
+        /// A spline whose way each program finds itself is told of when it leaves the straight lines between its points by more
+        /// than this, mm: less than that no table cuts to.
+        /// </summary>
+        private const double Guess = 0.2;
+
         /// <summary>More than this is not looked at line by line: nobody waits minutes for an export.</summary>
         private const long MostBytes = 60L << 20;
 
@@ -109,6 +116,7 @@ namespace CorelMcp.Host
             var lines = file.Lines.Select(line => line.points).ToList();
             var unread = file.Unread.OrderBy(one => one.Key.what, StringComparer.Ordinal).ToList();
             var hidden = file.Hidden.Sum(one => one.Value);
+            var guessed = file.Guessed.Where(one => one.off * mm > Guess).OrderByDescending(one => one.off).ToList();
             if (_plan.Cut != null)
             {
                 var there = layers.Keys.Concat(unread.Select(one => one.Key.layer)).Concat(file.Hidden.Keys).Distinct().ToList();
@@ -121,6 +129,7 @@ namespace CorelMcp.Host
                 lines = file.Lines.Where(line => wanted.Contains(line.layer)).Select(line => line.points).ToList();
                 aside = file.Lines.Count - lines.Count + unread.Where(one => !wanted.Contains(one.Key.layer)).Sum(one => one.Value);
                 unread.RemoveAll(one => !wanted.Contains(one.Key.layer));
+                guessed.RemoveAll(one => !wanted.Contains(one.layer));
                 var shown = file.Hidden.Where(one => wanted.Contains(one.Key)).Sum(one => one.Value);
                 aside += hidden - shown;
                 hidden = shown;
@@ -132,8 +141,14 @@ namespace CorelMcp.Host
                               (Units.TryGetValue(file.Unit, out var other) ? other.name : "no. " + file.Unit) + ", not " +
                               _plan.Unit);
             foreach (var one in unread)
-                _problems.Add(Counted(one.Value, one.Key.what) + " on layer " + one.Key.layer + ": nothing to cut; " +
-                              "make it curves, or keep it out of the file");
+                _problems.Add(Counted(one.Value, one.Key.what) + " on layer " + one.Key.layer + ": " +
+                              (one.Key.what == DxfFile.Gone || one.Key.what == DxfFile.Linked
+                                  ? "what it shows isn't there to be cut; put it into the drawing, and export that anew"
+                                  : "nothing to cut; make it curves, or keep it out of the file"));
+            if (guessed.Count > 0)
+                _problems.Add(Counted(guessed.Count, "spline") + " told only by points to go through: how to bend between them each " +
+                              "program decides itself, by as much as " + Number(guessed[0].off * mm, 1) + " mm from a straight line at " +
+                              At(guessed.Select(one => new Spot(one.at.X * mm, one.at.Y * mm)).ToList()) + "; export the drawing with polylines instead");
             if (hidden > 0)
                 _problems.Add((hidden == 1 ? "1 line or text" : hidden + " lines and texts") + " not shown (on a layer that " +
                               "is off or frozen, or beside the drawing): not measured, and a table's program may cut them; " +
@@ -475,7 +490,9 @@ namespace CorelMcp.Host
 
         private static string Counted(int number, string one)
         {
-            return number + " " + one + (number == 1 || one == "text" ? "" : one.EndsWith("ch", StringComparison.Ordinal) ? "es" : "s");
+            if (number == 1 || one == "text") return number + " " + one;
+            var name = Regex.Match(one, "^.*?(?= of | that |$)").Value; // objects of another program, blocks that aren't there
+            return number + " " + name + (name.EndsWith("ch", StringComparison.Ordinal) ? "es" : "s") + one.Substring(name.Length).Replace("isn't", "aren't");
         }
     }
 }

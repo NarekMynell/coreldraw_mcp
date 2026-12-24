@@ -56,12 +56,12 @@ namespace CorelMcp.Host
             { "SOLID", "filled area" }, { "TRACE", "filled area" }, { "WIPEOUT", "filled area" }, { "IMAGE", "picture" },
             { "OLE2FRAME", "picture" }, { "DIMENSION", "dimension" }, { "LEADER", "leader" }, { "MULTILEADER", "leader" },
             { "MLINE", "multiline" }, { "3DFACE", "3D face" }, { "3DSOLID", "3D solid" }, { "REGION", "region" },
-            { "BODY", "3D solid" }
+            { "BODY", "3D solid" }, { "ACAD_PROXY_ENTITY", "object of another program" }
         };
 
         private static readonly HashSet<string> Undrawn = new HashSet<string>
         {
-            "POINT", "VIEWPORT", "SEQEND", "VERTEX", "ACAD_PROXY_ENTITY"
+            "POINT", "VIEWPORT", "SEQEND", "VERTEX"
         };
 
         /// <summary>A letter an older DXF, which has no Unicode, spells out.</summary>
@@ -82,13 +82,20 @@ namespace CorelMcp.Host
         private const int MostDegree = 50;
         private const double Farthest = 1e12;
 
-        /// <summary>How far a flattened curve may leave the true one, in the file's units.</summary>
-        private readonly double _flat;
+        /// <summary>What is put into the drawing and isn't in the file: a block nobody wrote, another drawing it only names.</summary>
+        public const string Gone = "block that isn't in the file", Linked = "linked drawing";
+
+        /// <summary>
+        /// A closed spline is laid so many points farther than once round, both ways: what it does at its ends doesn't reach
+        /// back so far.
+        /// </summary>
+        private const int Farther = 24;
+
         private readonly Looking _looking;
         private long _points;
 
         private readonly Dictionary<string, string> _header = new Dictionary<string, string>();
-        private readonly Dictionary<string, Block> _blocks = new Dictionary<string, Block>();
+        private readonly Dictionary<string, Block> _blocks = new Dictionary<string, Block>(StringComparer.OrdinalIgnoreCase);
         private readonly List<Entity> _entities = new List<Entity>();
 
         /// <summary>Its layers nobody sees: off (a colour below nothing) or frozen, and the frozen ones alone.</summary>
@@ -106,6 +113,15 @@ namespace CorelMcp.Host
 
         /// <summary>By layer: how many lines and texts the file has there and doesn't show.</summary>
         public readonly Dictionary<string, int> Hidden = new Dictionary<string, int>();
+
+        /// <summary>
+        /// Splines of which the file tells only the points they go through, so that what they do between them each program
+        /// decides itself: where one leaves the straight lines there farthest, and how far, in the file's units.
+        /// </summary>
+        public readonly List<(string layer, Spot at, double off)> Guessed = new List<(string, Spot, double)>();
+
+        /// <summary>The points of the spline drawn last, when those are all that is told of it.</summary>
+        private List<Spot> _through;
 
         /// <summary>The unit it names ($INSUNITS), 0 for none; and its version ($ACADVER).</summary>
         public int Unit
@@ -159,7 +175,11 @@ namespace CorelMcp.Host
         {
             public string Name = "";
             public double X, Y;
+            public int Flags;
             public readonly List<Entity> Entities = new List<Entity>();
+
+            /// <summary>It stands for a drawing in another file (4), or one laid under this (8).</summary>
+            public bool IsLinked => (Flags & (4 | 8)) != 0 && Entities.Count == 0;
         }
 
         /// <param name="path">The file.</param>
@@ -167,10 +187,9 @@ namespace CorelMcp.Host
         /// <param name="looking">Whether to go on.</param>
         public DxfFile(string path, double flat, Looking looking)
         {
-            _flat = flat;
             _looking = looking;
             Sort(Groups(path));
-            Trace(_entities, spot => spot, null, 0, false);
+            Trace(_entities, spot => spot, 1, flat, null, 0, false);
         }
 
         // ------------------------------------------------------------ the file
@@ -253,6 +272,7 @@ namespace CorelMcp.Host
                 else if (block != null)
                 {
                     if (code == 2) block.Name = value;
+                    else if (code == 70) block.Flags = (int)Value(value);
                     else if (code == 10) block.X = Value(value);
                     else if (code == 20) block.Y = Value(value);
                 }
@@ -286,7 +306,11 @@ namespace CorelMcp.Host
 
         // ------------------------------------------------------------ what is drawn
 
-        private void Trace(List<Entity> entities, Func<Spot, Spot> place, string layer, int depth, bool unseen)
+        /// <summary>
+        /// All that these draw, each put in its place, which makes it so many times larger. The larger it gets, the finer its
+        /// curves are flattened, for then they leave the true ones by no more than <paramref name="flat"/> anywhere.
+        /// </summary>
+        private void Trace(List<Entity> entities, Func<Spot, Spot> place, double scale, double flat, string layer, int depth, bool unseen)
         {
             _looking.GoOn();
             for (var i = 0; i < entities.Count; i++)
@@ -302,20 +326,22 @@ namespace CorelMcp.Host
                 var hidden = unseen || entity.Number(60) == 1 || entity.Number(67) == 1;
                 if (entity.Kind == "INSERT")
                 {
-                    Block block;
-                    if (depth > 8 || !_blocks.TryGetValue(entity.Word(2), out block))
+                    _blocks.TryGetValue(entity.Word(2), out var block);
+                    if (depth > 8 || block == null || block.IsLinked)
                     {
-                        Count("block that isn't in the file", own, hidden);
+                        Count(block != null && block.IsLinked ? Linked : Gone, own, hidden);
                         continue;
                     }
+                    var larger = scale * Math.Max(Math.Abs(Scale(entity, 41)), Math.Abs(Scale(entity, 42)));
                     hidden |= _frozen.Contains(own); // frozen, it takes all of the block with it; off, only its own
                     for (var column = 0; column < Math.Max(1, (int)entity.Number(70, 1)); column++)
                         for (var row = 0; row < Math.Max(1, (int)entity.Number(71, 1)); row++)
-                            Trace(block.Entities, Inserted(entity, block, place, column, row), own, depth + 1, hidden);
+                            Trace(block.Entities, Inserted(entity, block, place, column, row), larger, flat, own, depth + 1, hidden);
                     continue;
                 }
                 hidden |= _off.Contains(own);
-                var points = Drawn(entity, corners);
+                _through = null;
+                var points = Drawn(entity, corners, flat / scale);
                 if (points == null)
                 {
                     string what;
@@ -331,6 +357,7 @@ namespace CorelMcp.Host
                         if (!points.All(spot => Math.Abs(spot.X) < Farthest && Math.Abs(spot.Y) < Farthest))
                             throw new InvalidDataException("a line in it lies nowhere: its numbers are too large");
                         Lines.Add((own, points));
+                        if (_through != null) Guessed.Add(Bent(own, points, _through.Select(place).ToList()));
                     }
             }
         }
@@ -349,12 +376,17 @@ namespace CorelMcp.Host
             else Unread[(what, layer)] = Unread.TryGetValue((what, layer), out before) ? before + 1 : 1;
         }
 
+        /// <summary>How many times larger a block is put down, along its x (41) or its y (42).</summary>
+        private static double Scale(Entity insert, int code)
+        {
+            var scale = insert.Number(code, 1);
+            return scale == 0 ? 1 : scale;
+        }
+
         /// <summary>Where a point of a block comes to lie in the drawing.</summary>
         private static Func<Spot, Spot> Inserted(Entity insert, Block block, Func<Spot, Spot> place, int column, int row)
         {
-            double sx = insert.Number(41, 1), sy = insert.Number(42, 1);
-            if (sx == 0) sx = 1;
-            if (sy == 0) sy = 1;
+            double sx = Scale(insert, 41), sy = Scale(insert, 42);
             var turn = insert.Number(50) * Math.PI / 180;
             double cos = Math.Cos(turn), sin = Math.Sin(turn);
             double dx = column * insert.Number(44), dy = row * insert.Number(45);
@@ -368,8 +400,10 @@ namespace CorelMcp.Host
             };
         }
 
-        /// <summary>An entity's points; null when it is nothing a table can follow.</summary>
-        private List<Spot> Drawn(Entity entity, List<Entity> corners)
+        /// <summary>
+        /// An entity's points, its curves flattened so finely; null when it is nothing a table can follow.
+        /// </summary>
+        private List<Spot> Drawn(Entity entity, List<Entity> corners, double flat)
         {
             List<Spot> points;
             switch (entity.Kind)
@@ -379,25 +413,23 @@ namespace CorelMcp.Host
                     {
                         new Spot(entity.Number(10), entity.Number(20)), new Spot(entity.Number(11), entity.Number(21))
                     };
-                case "SPLINE": return Spline(entity);
-                case "ELLIPSE": return Ellipse(entity);
+                case "SPLINE": return Spline(entity, flat);
+                case "ELLIPSE": return Ellipse(entity, flat);
                 case "CIRCLE":
-                    points = Arc(entity.Number(10), entity.Number(20), entity.Number(40), 0, 2 * Math.PI);
+                    points = Arc(entity.Number(10), entity.Number(20), entity.Number(40), 0, 2 * Math.PI, flat);
                     points[points.Count - 1] = points[0];
                     break;
                 case "ARC":
                     double start = entity.Number(50) * Math.PI / 180, end = entity.Number(51) * Math.PI / 180;
-                    var sweep = (end - start) % (2 * Math.PI);
-                    if (sweep <= 0) sweep += 2 * Math.PI;
-                    points = Arc(entity.Number(10), entity.Number(20), entity.Number(40), start, sweep);
+                    points = Arc(entity.Number(10), entity.Number(20), entity.Number(40), start, Round(start, end), flat);
                     break;
                 case "LWPOLYLINE":
-                    var flat = new List<double[]>();
+                    var own = new List<double[]>();
                     foreach (var (code, value) in entity.Data)
-                        if (code == 10) flat.Add(new[] { Value(value), 0, 0 });
-                        else if ((code == 20 || code == 42) && flat.Count > 0)
-                            flat[flat.Count - 1][code == 20 ? 1 : 2] = Value(value);
-                    points = Bulged(flat, ((int)entity.Number(70) & 1) != 0);
+                        if (code == 10) own.Add(new[] { Value(value), 0, 0 });
+                        else if ((code == 20 || code == 42) && own.Count > 0)
+                            own[own.Count - 1][code == 20 ? 1 : 2] = Value(value);
+                    points = Bulged(own, ((int)entity.Number(70) & 1) != 0, flat);
                     break;
                 case "POLYLINE":
                     var flags = (int)entity.Number(70);
@@ -405,7 +437,7 @@ namespace CorelMcp.Host
                     // 16: a corner of the frame a smoothed polyline was drawn on, not of the line itself.
                     points = Bulged(corners.Where(corner => ((int)corner.Number(70) & 16) == 0)
                         .Select(corner => new[] { corner.Number(10), corner.Number(20), corner.Number(42) }).ToList(),
-                        (flags & 1) != 0);
+                        (flags & 1) != 0, flat);
                     if ((flags & 8) != 0) return points; // a polyline in space lies in no plane of its own
                     break;
                 default: return null;
@@ -413,9 +445,16 @@ namespace CorelMcp.Host
             return entity.Down ? points.Select(spot => new Spot(-spot.X, spot.Y)).ToList() : points;
         }
 
-        private List<Spot> Arc(double cx, double cy, double r, double start, double sweep)
+        /// <summary>How far round it is from one angle to the other: once at most, and all of it when they are one.</summary>
+        private static double Round(double start, double end)
         {
-            var step = r > _flat ? 2 * Math.Acos(Math.Max(0, 1 - _flat / r)) : Math.PI / 2;
+            var round = (end - start) % (2 * Math.PI);
+            return round < 1e-9 && round > -1e-9 ? 2 * Math.PI : round < 0 ? round + 2 * Math.PI : round;
+        }
+
+        private static List<Spot> Arc(double cx, double cy, double r, double start, double sweep, double flat)
+        {
+            var step = r > flat ? 2 * Math.Acos(Math.Max(0, 1 - flat / r)) : Math.PI / 2;
             var count = (int)Math.Max(2, Math.Min(MostOfAnArc, Math.Ceiling(Math.Abs(sweep) / step)));
             var points = new List<Spot>(count + 1);
             for (var i = 0; i <= count; i++)
@@ -427,7 +466,7 @@ namespace CorelMcp.Host
         }
 
         /// <summary>A polyline's corners (x, y, bulge) as points, its bulges as arcs.</summary>
-        private List<Spot> Bulged(List<double[]> corners, bool closed)
+        private static List<Spot> Bulged(List<double[]> corners, bool closed, double flat)
         {
             var points = new List<Spot>();
             var sides = closed ? corners.Count : corners.Count - 1;
@@ -445,7 +484,7 @@ namespace CorelMcp.Host
                     var away = r * Math.Cos(Math.Abs(sweep) / 2) * (bulge > 0 ? 1 : -1);
                     var cx = (x1 + x2) / 2 - (y2 - y1) / chord * away;
                     var cy = (y1 + y2) / 2 + (x2 - x1) / chord * away;
-                    var arc = Arc(cx, cy, r, Math.Atan2(y1 - cy, x1 - cx), sweep);
+                    var arc = Arc(cx, cy, r, Math.Atan2(y1 - cy, x1 - cx), sweep, flat);
                     points.AddRange(arc.Skip(1).Take(arc.Count - 2));
                 }
                 if (i == sides - 1) points.Add(new Spot(x2, y2));
@@ -454,7 +493,7 @@ namespace CorelMcp.Host
         }
 
         /// <summary>Points of a curve through its stops, halved until none leaves it by more than is allowed.</summary>
-        private List<Spot> Sampled(Func<double, Spot> at, IList<double> stops)
+        private List<Spot> Sampled(Func<double, Spot> at, IList<double> stops, double flat)
         {
             var points = new List<Spot> { at(stops[0]) };
             void Halve(double t0, Spot p0, double t1, Spot p1, int depth)
@@ -464,7 +503,9 @@ namespace CorelMcp.Host
                 var p = at(middle);
                 var far = Math.Max(Contours.Off(p, p0, p1),
                     Math.Max(Contours.Off(at((t0 + middle) / 2), p0, p1), Contours.Off(at((middle + t1) / 2), p0, p1)));
-                if (depth < 14 && (far > _flat || depth < 1))
+                // Halfway in its own count it is about halfway there too. If not, it may run on past an end and turn back.
+                var aside = p.To(new Spot((p0.X + p1.X) / 2, (p0.Y + p1.Y) / 2)) - p0.To(p1) / 8;
+                if (depth < 14 && (far > flat || aside > flat || depth < 1))
                 {
                     Halve(t0, p0, middle, p, depth + 1);
                     Halve(middle, p, t1, p1, depth + 1);
@@ -476,14 +517,14 @@ namespace CorelMcp.Host
             return points;
         }
 
-        /// <summary>A spline by de Boor's algorithm; one given by its fit points alone runs straight between them.</summary>
-        private List<Spot> Spline(Entity entity)
+        /// <summary>A spline by de Boor's algorithm.</summary>
+        private List<Spot> Spline(Entity entity, double flat)
         {
             var degree = (int)entity.Number(71, 3);
             var knots = entity.All(40);
             var weights = entity.All(41);
             var control = entity.All(10).Zip(entity.All(20), (x, y) => new Spot(x, y)).ToList();
-            if (control.Count == 0) return entity.All(11).Zip(entity.All(21), (x, y) => new Spot(x, y)).ToList();
+            if (control.Count == 0) return Fitted(entity, flat);
             if (degree < 1 || degree > MostDegree || knots.Count != control.Count + degree + 1)
                 throw new InvalidDataException("a spline's knots don't match its points");
             if (weights.Count != control.Count) weights = control.Select(_ => 1.0).ToList();
@@ -514,18 +555,97 @@ namespace CorelMcp.Host
                     }
                 return new Spot(d[degree][0] / d[degree][2], d[degree][1] / d[degree][2]);
             }
-            return Sampled(At, spans.Select(i => knots[i]).Concat(new[] { knots[spans[spans.Count - 1] + 1] }).ToList());
+            return Sampled(At, spans.Select(i => knots[i]).Concat(new[] { knots[spans[spans.Count - 1] + 1] }).ToList(), flat);
         }
 
-        private List<Spot> Ellipse(Entity entity)
+        /// <summary>
+        /// A spline of which the file tells only the points it goes through, as drawing programs bend it: a cubic from each to
+        /// the next that is as long as they are apart. It begins and ends the way its tangents say, or without a bend there;
+        /// a closed one runs on into itself.
+        /// </summary>
+        private List<Spot> Fitted(Entity entity, double flat)
+        {
+            const double hair = 1e-9;
+            var through = new List<Spot>();
+            foreach (var spot in entity.All(11).Zip(entity.All(21), (x, y) => new Spot(x, y)))
+                if (through.Count == 0 || spot.To(through[through.Count - 1]) > hair) through.Add(spot);
+            var closed = ((int)entity.Number(70) & 1) != 0;
+            if (closed && through[0].To(through[through.Count - 1]) > hair) through.Add(through[0]);
+            int sides = through.Count - 1, farther = closed ? Farther : 0, count = sides + 2 * farther;
+            if (sides < 1) return through;
+
+            _looking.Room(100L * count);
+            var all = Enumerable.Range(-farther, count + 1).Select(i => through[closed ? (i + farther * sides) % sides : i]).ToArray();
+            var apart = Enumerable.Range(0, count).Select(i => all[i].To(all[i + 1])).ToArray();
+            Spot? Tangent(int code)
+            {
+                double x = entity.Number(code), y = entity.Number(code + 10), size = Math.Sqrt(x * x + y * y);
+                return closed || size < hair ? (Spot?)null : new Spot(x / size, y / size);
+            }
+            Spot? first = Tangent(12), last = Tangent(13);
+            double[] xs = Slopes(apart, all.Select(spot => spot.X).ToArray(), first?.X, last?.X);
+            double[] ys = Slopes(apart, all.Select(spot => spot.Y).ToArray(), first?.Y, last?.Y);
+            Spot At(double t)
+            {
+                var i = Math.Min((int)t, count - 1);
+                double a = t - i, b = 1 - a, long_ = apart[i];
+                double On(double from, double to, double begins, double ends) =>
+                    b * b * (from * (1 + 2 * a) + long_ * a * begins) + a * a * (to * (1 + 2 * b) - long_ * b * ends);
+                return new Spot(On(all[i].X, all[i + 1].X, xs[i], xs[i + 1]), On(all[i].Y, all[i + 1].Y, ys[i], ys[i + 1]));
+            }
+            _through = through;
+            return Sampled(At, Enumerable.Range(farther, sides + 1).Select(i => (double)i).ToList(), flat);
+        }
+
+        /// <summary>Where a line through these points leaves the straight way from one to the next farthest, and how far.</summary>
+        private static (string, Spot, double) Bent(string layer, List<Spot> line, List<Spot> through)
+        {
+            var side = 0;
+            (string layer, Spot at, double off) most = (layer, line[0], 0);
+            foreach (var spot in line)
+            {
+                if (side + 2 < through.Count && spot.Equals(through[side + 1])) side++;
+                var off = Contours.Off(spot, through[side], through[side + 1]);
+                if (off > most.off) most = (layer, spot, off);
+            }
+            return most;
+        }
+
+        /// <summary>
+        /// How steep a cubic through these values is at each of them, which lie so far apart: it bends there as much on one side
+        /// as on the other. At its ends it is as steep as is said, or doesn't bend.
+        /// </summary>
+        private static double[] Slopes(double[] apart, double[] through, double? first, double? last)
+        {
+            var count = apart.Length;
+            double Rise(int i) => (through[i + 1] - through[i]) / apart[i];
+            // Of each: how much its own slope counts and the next one's, and what they come to, once the one before is taken out.
+            double[] own = new double[count + 1], next = new double[count + 1], slopes = new double[count + 1];
+            (own[0], next[0], slopes[0]) = first == null ? (2, 1, 3 * Rise(0)) : (1, 0, first.Value);
+            for (var i = 1; i <= count; i++)
+            {
+                double before;
+                if (i < count)
+                    (before, own[i], next[i], slopes[i]) = (apart[i], 2 * (apart[i - 1] + apart[i]), apart[i - 1],
+                        3 * (apart[i] * Rise(i - 1) + apart[i - 1] * Rise(i)));
+                else (before, own[i], slopes[i]) = last == null ? (1, 2, 3 * Rise(i - 1)) : (0, 1, last.Value);
+                var part = before / own[i - 1];
+                own[i] -= part * next[i - 1];
+                slopes[i] -= part * slopes[i - 1];
+            }
+            slopes[count] /= own[count];
+            for (var i = count - 1; i >= 0; i--) slopes[i] = (slopes[i] - next[i] * slopes[i + 1]) / own[i];
+            return slopes;
+        }
+
+        private List<Spot> Ellipse(Entity entity, double flat)
         {
             double cx = entity.Number(10), cy = entity.Number(20), mx = entity.Number(11), my = entity.Number(21);
             var ratio = entity.Number(40) * (entity.Down ? -1 : 1);
-            double start = entity.Number(41), end = entity.Number(42, 2 * Math.PI);
-            if (end <= start) end += 2 * Math.PI;
+            double start = entity.Number(41), round = Round(start, entity.Number(42, 2 * Math.PI));
             return Sampled(t => new Spot(cx + Math.Cos(t) * mx - Math.Sin(t) * ratio * my,
                                          cy + Math.Cos(t) * my + Math.Sin(t) * ratio * mx),
-                Enumerable.Range(0, 9).Select(i => start + (end - start) * i / 8).ToList());
+                Enumerable.Range(0, 9).Select(i => start + round * i / 8).ToList(), flat);
         }
     }
 }
