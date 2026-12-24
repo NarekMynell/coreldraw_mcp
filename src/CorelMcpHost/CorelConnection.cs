@@ -47,8 +47,8 @@ namespace CorelMcp.Host
         /// <summary>How long one that no longer answers may take to be gone, before it is ended or asked again.</summary>
         internal static TimeSpan EndPatience = TimeSpan.FromSeconds(5);
 
-        /// <summary>The title of the window in which Corel asks for an account or a licence as CorelDRAW starts.</summary>
-        private const string SignIn = "CorelDRAW Graphics Suite";
+        /// <summary>The title of the window in which Corel speaks of its account and its licence as CorelDRAW starts.</summary>
+        private const string Corels = "CorelDRAW Graphics Suite";
 
         private readonly HostSettings _settings;
         private readonly HashSet<int> _adopted = new HashSet<int>();
@@ -337,10 +337,27 @@ namespace CorelMcp.Host
                 .FirstOrDefault(dialog => dialog != null);
         }
 
-        /// <summary>Whether Corel asks there for its account or its licence.</summary>
-        internal static bool IsSignIn(Dialog dialog)
+        /// <summary>Whether that is Corel's own window, the one for its account and its licence.</summary>
+        internal static bool IsCorels(Dialog dialog)
         {
-            return dialog.Kind == NativeWindows.WindowsDialog && dialog.Title == SignIn;
+            return dialog.Kind == NativeWindows.WindowsDialog && dialog.Title == Corels;
+        }
+
+        /// <summary>
+        /// Whether Corel asks there for its account, its licence or a yes to its terms: whatever it shows without a way on.
+        /// </summary>
+        private static bool IsSignIn(Dialog dialog)
+        {
+            return IsCorels(dialog) && (dialog.Page == null || dialog.Page.WayOn == null);
+        }
+
+        /// <summary>See what Corel's window shows, in its words too: Windows knows no more of it than its title.</summary>
+        internal static void Read(Dialog dialog)
+        {
+            dialog.Page = CorelPage.In(dialog.Handle);
+            if (dialog.Page.Words.Length == 0) return;
+            var text = dialog.Title + ": " + dialog.Page.Words;
+            dialog.Text = text.Length > 600 ? text.Substring(0, 600) + "..." : text;
         }
 
         /// <summary>

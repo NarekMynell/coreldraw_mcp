@@ -28,10 +28,11 @@ namespace CorelMcp.Host
     /// Looks, while a call is under way, whether CorelDRAW waits at a dialog. In a CorelDRAW nobody sees it is closed as
     /// Cancel would, and the call's answer says so; one that won't close ends it. One that comes before that CorelDRAW
     /// answers at all (its sign-in, what became of a drawing after a crash) is a person's to answer and never closed: that
-    /// CorelDRAW ends, and the caller is told. Only one that a person has seen, and that comes all the same at the next
-    /// start, is closed then (<see cref="HostSettings.Notices"/>). In a CorelDRAW a person works in a dialog is theirs too,
-    /// and after a while the call says what it waits for. A window that only shows how far a work is waits for nobody
-    /// (<see cref="Effort"/>), and a CorelDRAW nobody sees that holds a call past its time is ended whatever it does.
+    /// CorelDRAW ends, and the caller is told. Two kinds are none: one that a person has seen, and that comes all the same
+    /// at the next start (<see cref="HostSettings.Notices"/>), and Corel's word of a licence that it goes on with
+    /// (<see cref="CorelPage"/>). In a CorelDRAW a person works in a dialog is theirs too, and after a while the call says
+    /// what it waits for. A window that only shows how far a work is waits for nobody (<see cref="Effort"/>), and a
+    /// CorelDRAW nobody sees that holds a call past its time is ended whatever it does.
     /// </summary>
     internal sealed class DialogWatch
     {
@@ -135,12 +136,24 @@ namespace CorelMcp.Host
                 Watch(dialog);
                 return null;
             }
-            var signIn = starting && CorelConnection.IsSignIn(dialog);
+            if (_stands.Elapsed < (_settings.Background ? Unseen : Seen)) return null;
+            var corels = starting && CorelConnection.IsCorels(dialog);
+            if (corels) CorelConnection.Read(dialog);
             var said = HostSettings.Plain(dialog.Text);
             // One that comes again in the same start is a question after all.
-            var notice = starting && !signIn && _settings.Notices.Contains(said) && !_passed.Contains(said);
-            if (_stands.Elapsed < (!_settings.Background ? Seen : starting && !notice ? AtStart : Unseen)) return null;
-            if (!dialog.Asks && !signIn && _effort != null && _effort.Goes())
+            var passes = starting && !_passed.Contains(said);
+            var notice = passes && !corels && _settings.Notices.Contains(said);
+            if (_settings.Background && passes && corels && dialog.Page.WayOn != null)
+            {
+                _passed.Add(said);
+                Notes.Add("CorelDRAW showed \"" + dialog.Text + "\" as it started. It goes on without an answer, so it was let " +
+                          "go on; tell the person whose CorelDRAW it is.");
+                dialog.Page.GoOn(dialog.Handle);
+                Watch(dialog);
+                return null;
+            }
+            if (_settings.Background && starting && !notice && _stands.Elapsed < AtStart) return null;
+            if (!dialog.Asks && !corels && _effort != null && _effort.Goes())
             {
                 _refuses = null; // it was at work since: whatever it refused was no question
                 Watch(dialog);

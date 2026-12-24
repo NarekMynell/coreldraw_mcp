@@ -30,7 +30,11 @@ It adds what the add-on can't do from inside:
   work is stays while CorelDRAW works. In a person's own, the answer says what the dialog asks. A CorelDRAW nobody sees
   that won't let a dialog go, or answers nothing at all until the time limit, is ended. What CorelDRAW asks as it starts is
   a person's to answer, and it is ended there unanswered; a window they have seen, and that comes at the next start all
-  the same (the days left of a trial), is closed then (`CORELDRAW_MCP_NOTICES`), but never Corel's sign-in.
+  the same, is closed then (`CORELDRAW_MCP_NOTICES`).
+- **Corel's own window is read, not guessed at.** Its sign-in, its terms, a licence that has ended and mere word of a
+  licence come in windows that look alike to Windows. Where the page in it only says that the licence has days left, or
+  that a sign-in may wait, CorelDRAW is let go on by the button there that does no more, and the answer says so. All the
+  rest is a person's, seen before or not.
 - **A broken link is made anew.** When CorelDRAW was closed, the next call starts one and says so. When only the link to
   it broke, the answer says that CorelDRAW stands, and the next call links to the same one, with all that is open in it;
   only one that nobody sees and that hangs, or lets nobody in, is ended. One it attaches to is set right first, unless
@@ -83,7 +87,7 @@ Environment variables; a switch is off at `0`, `false`, `no` or `off`.
 | `CORELDRAW_MCP_BACKGROUND` | off | Says that this desktop is one no screen shows (`--background` sets it) |
 | `CORELDRAW_MCP_OWNER` | off | On such a desktop, ends its CorelDRAW with the server (`--background` sets it) |
 | `CORELDRAW_MCP_UNSAVED` | `%LOCALAPPDATA%\CorelMcp\unsaved` | Where what is not saved goes then, as `save_documents` puts it (below) |
-| `CORELDRAW_MCP_NOTICES` | none | The words of windows that stopped CorelDRAW as it started in the background (`asks`, below) and that a person has seen since, a line each. One that comes all the same, whatever numbers are in it, is closed as Cancel would, once a start |
+| `CORELDRAW_MCP_NOTICES` | none | The words of windows that stopped CorelDRAW as it started in the background (`asks`, below) and that a person has seen since, a line each. One that comes all the same, whatever numbers are in it, is closed as Cancel would, once a start; Corel's own never is |
 | `CORELDRAW_MCP_KEEPER` | off | Adds the tools of a program that keeps a CorelDRAW for its sessions (below) |
 
 `coreldraw-mcp call TOOL [JSON]` runs one tool from a command line, `--version` names the build.
@@ -137,7 +141,9 @@ of the compiler is one change in three places: `build.ps1` (its version and hash
 
 On CorelDRAW 2024 (25.2.1) alone: the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW
 started with `--background` has all its windows on the hidden desktop, and that one which stops at its sign-in is ended
-and told of in 11 s. For 2025 and 2026 it is built the same way, against their own interop, and was never tried.
+and told of in 11 s. Each of the 42 pages Corel keeps on a PC for that window was shown in a stand-in's: the six that
+only tell of days left, and the sign-in where it may wait, are passed, no other is. For 2025 and 2026 it is built the
+same way, against their own interop, and was never tried.
 `list_fonts` agrees with the letter tables in the font files themselves (425 fonts, 19 of them with every Armenian
 letter, in 0.3 s with the server's start). How a whole file ends was read off real ones: the 185 drawings and templates
 that come with CorelDRAW, and 939 SVG files it had exported (6 of them in UTF-16).

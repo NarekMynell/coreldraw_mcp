@@ -28,6 +28,9 @@ namespace CorelMcp.Host
         /// only show how far a work is.
         /// </summary>
         public bool Asks;
+
+        /// <summary>What Corel's own window shows as CorelDRAW starts; null for any other, and until it is asked for.</summary>
+        public CorelPage Page;
     }
 
     /// <summary>The windows of a program on this process's desktop, asked of Windows and not of the program.</summary>
@@ -158,6 +161,19 @@ namespace CorelMcp.Host
             var parent = GetWindow(window, Owner);
             if (parent != IntPtr.Zero && !IsWindowEnabled(parent) && (!seen || IsWindowVisible(parent))) return true;
             return KindOf(window) == WindowsDialog;
+        }
+
+        /// <summary>The first window of this class inside another; zero when there is none.</summary>
+        public static IntPtr Within(IntPtr window, string kind)
+        {
+            var found = IntPtr.Zero;
+            EnumChildWindows(window, (child, _) =>
+            {
+                if (KindOf(child) != kind) return true;
+                found = child;
+                return false;
+            }, IntPtr.Zero);
+            return found;
         }
 
         /// <summary>Whether a dialog has this button to press now: one at work may hide it, or grey it out.</summary>

@@ -5,6 +5,9 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using CorelMcp.Host;
+using CorelMcp.Json;
+using CorelMcp.Mcp;
+using CorelMcp.Tools;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
@@ -105,6 +108,94 @@ namespace CorelMcpHost.Tests
                 "go.Stop(); " + then + " }; Application.Run(main);");
         }
 
+        /// <summary>
+        /// One that stands at Corel's own window as it starts, with this page of its folder in it. Where the page leads is
+        /// written down (<see cref="Led"/>); a way on opens the program, unless the window stays.
+        /// </summary>
+        public static StandIn AtPage(string page, bool stays = false)
+        {
+            return new StandIn(@"
+                var ui = new System.Threading.Thread(() =>
+                {
+                    var window = CreateWindowEx(0, ""#32770"", ""CorelDRAW Graphics Suite"", 0xC80000, 50, 50, 600, 700, Z, Z, Z, Z);
+                    var web = new WebBrowser { Width = 590, Height = 660, ScriptErrorsSuppressed = true };
+                    SetParent(web.Handle, window);
+                    web.DocumentCompleted += (s, e) => ShowWindow(window, web.ReadyState == WebBrowserReadyState.Complete ? 5 : 0);
+                    web.Navigating += (s, e) =>
+                    {
+                        if (e.Url.Scheme != ""pcucmd"") return;
+                        e.Cancel = true;
+                        System.IO.File.AppendAllText(Application.ExecutablePath + "".led"", e.Url.Host + "" "");
+                        if (" + (stays ? "true" : "false") + @") return;
+                        web.BeginInvoke(new MethodInvoker(() =>
+                        {
+                            DestroyWindow(window);
+                            System.IO.File.WriteAllText(Application.ExecutablePath + "".open"", """");
+                            new Form().Show();
+                        }));
+                    };
+                    web.Navigate(Application.StartupPath + @""\" + page + @""");
+                    Application.Run();
+                });
+                ui.SetApartmentState(System.Threading.ApartmentState.STA);
+                ui.Start();
+                ui.Join();
+            }
+            static readonly System.IntPtr Z = System.IntPtr.Zero;
+            [System.Runtime.InteropServices.DllImport(""user32.dll"", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+            static extern System.IntPtr CreateWindowEx(int more, string kind, string title, int style, int x, int y, int width,
+                int height, System.IntPtr owner, System.IntPtr menu, System.IntPtr program, System.IntPtr with);
+            [System.Runtime.InteropServices.DllImport(""user32.dll"")]
+            static extern System.IntPtr SetParent(System.IntPtr window, System.IntPtr parent);
+            [System.Runtime.InteropServices.DllImport(""user32.dll"")]
+            static extern bool ShowWindow(System.IntPtr window, int how);
+            [System.Runtime.InteropServices.DllImport(""user32.dll"")]
+            static extern bool DestroyWindow(System.IntPtr window);
+            static void Rest() {");
+        }
+
+        /// <summary>Where the page in its window led, one after another.</summary>
+        public string Led
+        {
+            get { return System.IO.File.Exists(File + ".led") ? System.IO.File.ReadAllText(File + ".led").Trim() : ""; }
+        }
+
+        /// <summary>
+        /// What a call that starts it is answered with; the last of so many starts, each after the one before has ended. It is
+        /// there once it wrote ".open", and what it asks until then is a question after so many seconds.
+        /// </summary>
+        public JsonValue Started(UnseenDesktop desktop, HostSettings settings, out CorelConnection connection, int starts = 1,
+            int seconds = 1)
+        {
+            var registry = new ToolRegistry();
+            registry.Define("start", "As a call that starts CorelDRAW: held until it is there, or COM gives up.", null, args =>
+            {
+                var clock = Stopwatch.StartNew();
+                while (!System.IO.File.Exists(File + ".open") && clock.Elapsed.TotalSeconds < 30) Thread.Sleep(50);
+                return JsonValue.Null;
+            });
+            var request = new JsonRpcRequest
+            {
+                JsonRpc = "2.0", Id = 1, Method = "tools/call", Params = new JsonObject { ["name"] = "start" }
+            };
+            connection = new CorelConnection(settings);
+            var watch = new DialogWatch(connection, settings)
+            {
+                AtStart = TimeSpan.FromSeconds(seconds), Unseen = TimeSpan.FromMilliseconds(300), Seen = TimeSpan.FromSeconds(1)
+            };
+            JsonValue answer = null;
+            for (var n = 0; n < starts; n++)
+            {
+                End();
+                System.IO.File.Delete(File + ".open");
+                BackgroundDesk.Start(desktop.Name, "\"" + File + "\"");
+                answer = desktop.From(() => watch.Answer(new McpProtocol(registry), request).ToJson())["result"];
+            }
+            var gone = Stopwatch.StartNew();
+            while (settings.Background && answer["_meta"] != null && Runs && gone.Elapsed.TotalSeconds < 20) Thread.Sleep(50);
+            return answer;
+        }
+
         public void Go()
         {
             System.IO.File.WriteAllText(File + ".go", "");
@@ -167,7 +258,8 @@ namespace CorelMcpHost.Tests
             foreach (var process in Process.GetProcessesByName(CorelConnection.Program).Where(Is))
                 using (process)
                 {
-                    process.Kill();
+                    try { process.Kill(); }
+                    catch (System.ComponentModel.Win32Exception) { } // it is ending as it is
                     process.WaitForExit(5000);
                 }
         }

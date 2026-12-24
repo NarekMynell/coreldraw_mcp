@@ -113,7 +113,8 @@ namespace CorelMcpHost.Tests
                     return JsonValue.Null;
                 });
                 var settings = new HostSettings { Background = true };
-                var watch = new DialogWatch(new CorelConnection(settings), settings) { AtStart = TimeSpan.FromMilliseconds(300) };
+                var watch = new DialogWatch(new CorelConnection(settings), settings)
+                    { AtStart = TimeSpan.FromMilliseconds(300), Unseen = TimeSpan.FromMilliseconds(100) };
                 var answer = _desktop.From(() => watch.Answer(new McpProtocol(registry), Calls("start")).ToJson())["result"];
                 Assert.Contains("A person has to open CorelDRAW", answer["content"][0]["text"].AsString());
                 Assert.Contains(told, answer["content"][0]["text"].AsString());
@@ -124,6 +125,24 @@ namespace CorelMcpHost.Tests
                 Thread.Sleep(200);
                 Assert.False(program.Runs);
                 Assert.False(File.Exists(program.File + ".answered"));
+            }
+        }
+
+        [Fact]
+        public void One_that_goes_by_itself_as_it_starts_is_no_question()
+        {
+            using (var program = new StandIn(
+                "var going = new Timer { Interval = 3000, Enabled = true }; going.Tick += (s, e) => Application.OpenForms[0].Close(); " +
+                "new Form { Text = \"Loading\", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false }.ShowDialog(); " +
+                "going.Stop(); System.IO.File.WriteAllText(Application.ExecutablePath + \".open\", \"\"); Application.Run(new Form());"))
+            {
+                Notes.Take();
+
+                var answer = program.Started(_desktop, new HostSettings { Background = true }, out _, seconds: 25);
+
+                Assert.Null(answer["_meta"]);
+                Assert.Single((JsonArray)answer["content"]); // it wasn't closed: nothing is told
+                Assert.True(program.Runs);
             }
         }
 
@@ -171,35 +190,11 @@ namespace CorelMcpHost.Tests
             }
         }
 
-        /// <summary>
-        /// The answer to a call that starts this program where nobody sees it, with what a person has seen before; to the
-        /// last of so many, each after the one before has ended.
-        /// </summary>
+        /// <summary>What a call that starts it where nobody sees it is answered with, with what a person has seen before.</summary>
         private JsonValue Started(StandIn program, string notices, out CorelConnection connection, int starts = 1)
         {
-            var registry = new ToolRegistry();
-            registry.Define("start", "As a call that starts CorelDRAW: held until it is there, or COM gives up.", null, args =>
-            {
-                var clock = Stopwatch.StartNew();
-                while (!File.Exists(program.File + ".open") && clock.Elapsed.TotalSeconds < 10) Thread.Sleep(50);
-                return JsonValue.Null;
-            });
-            var settings = HostSettings.From(name =>
-                name == "CORELDRAW_MCP_BACKGROUND" ? "1" : name == "CORELDRAW_MCP_NOTICES" ? notices : null);
-            var made = connection = new CorelConnection(settings);
-            var watch = new DialogWatch(connection, settings)
-                { AtStart = TimeSpan.FromMilliseconds(300), Unseen = TimeSpan.FromMilliseconds(100) };
-            JsonValue answer = null;
-            for (var n = 0; n < starts; n++)
-            {
-                program.End();
-                File.Delete(program.File + ".open");
-                BackgroundDesk.Start(_desktop.Name, "\"" + program.File + "\"");
-                answer = _desktop.From(() => watch.Answer(new McpProtocol(registry), Calls("start")).ToJson())["result"];
-            }
-            var gone = Stopwatch.StartNew();
-            while (answer["_meta"] != null && program.Runs && gone.Elapsed.TotalSeconds < 5) Thread.Sleep(50);
-            return answer;
+            return program.Started(_desktop, HostSettings.From(name => name == "CORELDRAW_MCP_BACKGROUND" ? "1"
+                : name == "CORELDRAW_MCP_NOTICES" ? notices : null), out connection, starts);
         }
 
         private static JsonRpcRequest Calls(string tool)
@@ -217,7 +212,8 @@ namespace CorelMcpHost.Tests
             using (program.Start(_desktop))
             {
                 var settings = new HostSettings { Background = true };
-                var watch = new DialogWatch(new CorelConnection(settings), settings) { AtStart = TimeSpan.FromMilliseconds(100) };
+                var watch = new DialogWatch(new CorelConnection(settings), settings)
+                    { AtStart = TimeSpan.FromMilliseconds(100), Unseen = TimeSpan.FromMilliseconds(100) };
                 Assert.Null(Look(watch, () => false, 1));
                 Assert.True(program.Runs);
             }
