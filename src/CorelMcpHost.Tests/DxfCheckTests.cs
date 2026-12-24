@@ -87,6 +87,25 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void Lines_that_cross_anywhere_at_any_angle_are_seen()
+        {
+            var random = new Random(7);
+            var small = string.Concat(Enumerable.Range(0, 20).Select(i => Circle(i * 7, -500, 2)));
+            for (var i = 0; i < 150; i++)
+            {
+                double x = 300 * random.NextDouble(), y = 300 * random.NextDouble(), angle = Math.PI * random.NextDouble();
+                string Through(double turned)
+                {
+                    double before = 5 + random.Next(100), after = 5 + random.Next(100);
+                    return Line(x - before * Math.Cos(turned), y - before * Math.Sin(turned),
+                                x + after * Math.Cos(turned), y + after * Math.Sin(turned));
+                }
+                var said = Checked(small + Through(angle) + Through(angle + 0.2 + 2.7 * random.NextDouble()));
+                Assert.Contains(Texts(said, "problems"), one => one.StartsWith("contours cross or touch at"));
+            }
+        }
+
+        [Fact]
         public void Three_ends_in_one_place_are_a_guess()
         {
             var said = Checked(Rectangle(0, 0, 50, 30) + Line(80, 0, 90, 0) + Line(90, 0, 90, 9) + Line(90, 0, 99, 0));
@@ -110,10 +129,34 @@ namespace CorelMcpHost.Tests
         {
             Assert.Equal("the file says its unit is in, not mm", Only(Checked(Rectangle(0, 0, 50, 30), units: 1), "problems"));
             Assert.Equal("the file says its unit is no. 13, not mm", Only(Checked(Rectangle(0, 0, 50, 30), units: 13), "problems"));
-            var said = Checked(Rectangle(0, 0, 50, 30), units: null);
-            Assert.True(said["clean"].Value<bool>());
-            Assert.Equal("the file names no unit: its numbers are read as mm", Only(said, "notes"));
+        }
+
+        [Fact]
+        public void One_that_could_name_its_unit_and_does_not_must_be_measured()
+        {
+            var plate = Rectangle(0, 0, 50, 30);
+            var said = Checked(plate, units: null);
+            Assert.Equal("the file names no unit: its numbers are read as mm, and only 'size' can tell that they are",
+                Only(said, "problems"));
             Assert.Equal("null", said["unit"].ToString());
+            foreach (var proven in new[]
+                     {
+                         Checked(plate, units: 0, size: (50, 30)), Checked(plate, units: null, drawn: (50, 30)),
+                         Checked(plate, units: null, year: "AC1009") // that one can't
+                     })
+            {
+                Assert.True(proven["clean"].Value<bool>());
+                Assert.Equal("the file names no unit: its numbers are read as mm", Only(proven, "notes"));
+            }
+        }
+
+        [Fact]
+        public void What_is_not_as_planned_is_told()
+        {
+            var plate = Rectangle(0, 0, 200, 100) + Circle(20, 20, 9);
+            Assert.True(Checked(plate, size: (100, 200.2), pieces: 1, holes: 1)["clean"].Value<bool>());
+            Assert.Equal(new[] { "it measures 200 x 100 mm, not 210.5 x 100", "1 piece, not 2", "1 hole, not 0" },
+                Texts(Checked(plate, size: (210.5, 100), pieces: 2, holes: 0), "problems"));
         }
 
         [Fact]
@@ -154,11 +197,17 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void The_middle_of_a_letter_comes_loose()
         {
-            var said = Checked(Rectangle(0, 0, 100, 100) + Circle(50, 50, 30) + Circle(50, 50, 10));
+            var letter = Rectangle(0, 0, 100, 100) + Circle(50, 50, 30) + Circle(50, 50, 10);
+            var said = Checked(letter);
             Assert.False(said["clean"].Value<bool>());
-            Assert.StartsWith("1 piece inside a hole, loose once it is cut: at (50, 50).", Only(said, "problems"));
+            Assert.StartsWith("1 piece inside a hole, loose once it is cut: at (50, 50); a letter's", Only(said, "problems"));
             Assert.Equal(new[] { 2.0, 1 }, Numbers(said, "pieces", "holes"));
             Assert.Equal(new[] { "100 x 100", "20 x 20" }, Texts(said, "pieceSizesMm"));
+
+            said = Checked(letter, pieces: 2); // a part nested there, and counted
+            Assert.True(said["clean"].Value<bool>());
+            Assert.Equal("1 piece inside a hole, loose once it is cut: at (50, 50)", Only(said, "notes"));
+            Assert.Equal(2, Checked(letter, pieces: 1)["problems"].Count);
         }
 
         [Fact]
@@ -267,7 +316,7 @@ namespace CorelMcpHost.Tests
         public void What_is_no_dxf_says_why(string content, string why)
         {
             File.WriteAllText(_path, content, Encoding.ASCII);
-            Assert.Contains(why, Assert.Throws<InvalidDataException>(() => DxfCheck.Of(_path)).Message);
+            Assert.Contains(why, Assert.Throws<InvalidDataException>(() => DxfCheck.Of(_path, new DxfPlan())).Message);
         }
 
         // ------------------------------------------------------------ the tool
@@ -279,6 +328,12 @@ namespace CorelMcpHost.Tests
             var said = Call(new JsonObject { ["path"] = _path, ["thickness"] = 5, ["cutLayers"] = " cut , holes" });
             Assert.StartsWith("1 hole narrower than the 5 mm plate, from 4 mm: at (25, 15)", Only(said, "tooThin"));
             Assert.Equal(1, Number(said["notCut"]));
+
+            said = Call(new JsonObject
+            {
+                ["path"] = _path, ["cutLayers"] = "CUT", ["size"] = "30 × 50.5 mm", ["pieces"] = 1, ["holes"] = 2
+            });
+            Assert.Equal(new[] { "it measures 50 x 30 mm, not 30 x 50.5", "1 hole, not 2" }, Texts(said, "problems"));
         }
 
         [Fact]
@@ -289,8 +344,10 @@ namespace CorelMcpHost.Tests
             File.WriteAllText(_path, "%PDF-1.7\n1 0 obj\n");
             Assert.Contains("can't be read as a DXF: \"%PDF-1.7\" is no DXF group code.",
                 Assert.Throws<ToolArgumentException>(() => Call(new JsonObject { ["path"] = _path })).Message);
-            Assert.Contains("'thickness' must be",
-                Assert.Throws<ToolArgumentException>(() => Call(new JsonObject { ["path"] = _path, ["thickness"] = -1 })).Message);
+            foreach (var (name, value) in new (string, JsonValue)[]
+                         { ("thickness", -1), ("size", "600"), ("size", "60,5x20"), ("pieces", -1), ("holes", "two") })
+                Assert.Contains("'" + name + "' must be",
+                    Assert.Throws<ToolArgumentException>(() => Call(new JsonObject { ["path"] = _path, [name] = value })).Message);
         }
 
         private static JsonObject Call(JsonObject args)
@@ -305,15 +362,19 @@ namespace CorelMcpHost.Tests
         // ------------------------------------------------------------ drawings
 
         private JsonObject Checked(string entities, double thickness = 0, int? units = 4, string blocks = "", string unit = "mm",
-            string[] cut = null, (double, double)? drawn = null)
+            string[] cut = null, (double, double)? drawn = null, (double, double)? size = null, int? pieces = null,
+            int? holes = null, string year = "AC1015")
         {
-            Write(entities, units, blocks);
-            return DxfCheck.Of(_path, unit, thickness, cut, drawn);
+            Write(entities, units, blocks, year);
+            return DxfCheck.Of(_path, new DxfPlan
+            {
+                Unit = unit, Thickness = thickness, Cut = cut, Drawn = drawn, Size = size, Pieces = pieces, Holes = holes
+            });
         }
 
-        private void Write(string entities, int? units = 4, string blocks = "")
+        private void Write(string entities, int? units = 4, string blocks = "", string year = "AC1015")
         {
-            File.WriteAllText(_path, "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n" +
+            File.WriteAllText(_path, "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\n" + year + "\n" +
                                      (units == null ? "" : "9\n$INSUNITS\n70\n" + units + "\n") +
                                      "0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n" + blocks + "0\nENDSEC\n" +
                                      "0\nSECTION\n2\nENTITIES\n" + entities + "0\nENDSEC\n0\nEOF\n");

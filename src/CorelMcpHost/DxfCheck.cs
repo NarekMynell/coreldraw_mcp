@@ -7,11 +7,32 @@ using CorelMcp.Json;
 
 namespace CorelMcp.Host
 {
+    /// <summary>What a DXF is held to. What nobody said isn't looked at.</summary>
+    internal sealed class DxfPlan
+    {
+        /// <summary>What one unit of the file should be.</summary>
+        public string Unit = "mm";
+
+        /// <summary>The plate's, mm; 0: nobody said.</summary>
+        public double Thickness;
+
+        /// <summary>The layers that are cut; null: all of them.</summary>
+        public ICollection<string> Cut;
+
+        /// <summary>What the brief has: how much all of it measures, mm, either way round, its pieces and its holes.</summary>
+        public (double width, double height)? Size;
+        public int? Pieces;
+        public int? Holes;
+
+        /// <summary>What the drawing it was made of measures, mm.</summary>
+        public (double width, double height)? Drawn;
+    }
+
     /// <summary>
     /// Reads a DXF back as a cutting table does and tells what would make it stop, cut twice or cut wrong: a contour that
     /// doesn't close, lines on lines, contours that cross, text, a unit that isn't the one asked for, middles that fall
-    /// out, places thinner than the plate. metalwork's check_dxf.py tells the same of any file; here it goes with the
-    /// export, for whoever has no Python to run.
+    /// out, places thinner than the plate, and what isn't as planned. metalwork's check_dxf.py tells the same of any file;
+    /// here it goes with the export, for whoever has no Python to run.
     /// </summary>
     internal sealed class DxfCheck
     {
@@ -22,8 +43,14 @@ namespace CorelMcp.Host
         /// <summary>Ends this near each other, mm, count as joined.</summary>
         private const double Gap = 0.05;
 
+        /// <summary>How far from the size it was planned at, mm, a file may be.</summary>
+        private const double Within = 0.2;
+
         /// <summary>How many places of one kind of problem are written out.</summary>
         private const int Shown = 5;
+
+        /// <summary>The first version whose files name their unit, AutoCAD 2000's.</summary>
+        private const string NamesUnit = "AC1015";
 
         /// <summary>More than this is not looked at line by line: nobody waits minutes for an export.</summary>
         private const long MostBytes = 60L << 20;
@@ -45,28 +72,29 @@ namespace CorelMcp.Host
         private readonly List<string> _thin = new List<string>();
         private readonly List<string> _notes = new List<string>();
 
-        /// <summary>
-        /// Look at a file. <paramref name="unit"/> is what one unit of it should be, <paramref name="thickness"/> the
-        /// plate's (0: nobody said), <paramref name="cut"/> the layers that are cut (null: all of them),
-        /// <paramref name="drawn"/> what the drawing measures, in mm like all the rest. One that can't be read throws.
-        /// </summary>
-        public static JsonObject Of(string path, string unit = "mm", double thickness = 0, ICollection<string> cut = null,
-            (double width, double height)? drawn = null)
+        private readonly DxfPlan _plan;
+
+        private DxfCheck(DxfPlan plan)
+        {
+            _plan = plan;
+        }
+
+        /// <summary>Look at a file. One that can't be read throws.</summary>
+        public static JsonObject Of(string path, DxfPlan plan)
         {
             if (new FileInfo(path).Length > MostBytes)
                 throw new InvalidDataException("it is too large to be looked at line by line");
-            return new DxfCheck().Look(path, unit, thickness, cut, drawn);
+            return new DxfCheck(plan).Look(path);
         }
 
-        private JsonObject Look(string path, string unit, double thickness, ICollection<string> cut,
-            (double width, double height)? drawn)
+        private JsonObject Look(string path)
         {
-            var asked = Units.First(one => one.Value.name == unit);
+            var asked = Units.First(one => one.Value.name == _plan.Unit);
             var mm = asked.Value.mm;
             var file = new DxfFile(path, Flat / mm);
             var said = new JsonObject { ["clean"] = false };
 
-            var wanted = cut == null ? null : new HashSet<string>(cut, StringComparer.OrdinalIgnoreCase);
+            var wanted = _plan.Cut == null ? null : new HashSet<string>(_plan.Cut, StringComparer.OrdinalIgnoreCase);
             var aside = 0;
             var lines = new List<List<Spot>>();
             var layers = new JsonObject();
@@ -75,10 +103,11 @@ namespace CorelMcp.Host
                 if (wanted != null && !wanted.Contains(layer)) aside++;
                 else lines.Add(mm == 1 ? points : points.Select(spot => new Spot(spot.X * mm, spot.Y * mm)).ToList());
 
-            if (file.Unit == 0) _notes.Add("the file names no unit: its numbers are read as " + unit);
+            if (file.Unit == 0) Unsaid(file.Version);
             else if (file.Unit != asked.Key)
                 _problems.Add("the file says its unit is " +
-                              (Units.TryGetValue(file.Unit, out var other) ? other.name : "no. " + file.Unit) + ", not " + unit);
+                              (Units.TryGetValue(file.Unit, out var other) ? other.name : "no. " + file.Unit) + ", not " +
+                              _plan.Unit);
             foreach (var one in file.Unread.OrderBy(one => one.Key.what, StringComparer.Ordinal))
                 if (wanted != null && !wanted.Contains(one.Key.layer)) aside += one.Value;
                 else
@@ -88,7 +117,7 @@ namespace CorelMcp.Host
             var whole = lines.Where(points => Length(points) > 1e-3).ToList();
             if (whole.Count < lines.Count) _problems.Add(Counted(lines.Count - whole.Count, "line") + " without a length");
             if (whole.Count == 0) _problems.Add("there is nothing to cut in it");
-            else Measure(whole, thickness, drawn, said);
+            else Measure(whole, said);
 
             said["clean"] = _problems.Count == 0 && _thin.Count == 0;
             foreach (var (key, told) in new[] { ("problems", _problems), ("tooThin", _thin), ("notes", _notes) })
@@ -100,7 +129,18 @@ namespace CorelMcp.Host
             return said;
         }
 
-        private void Measure(List<List<Spot>> lines, double thickness, (double width, double height)? drawn, JsonObject said)
+        /// <summary>
+        /// A file without a unit has the one that was asked for, when its size bears that out. One of R14 or older can't
+        /// name any.
+        /// </summary>
+        private void Unsaid(string version)
+        {
+            var told = "the file names no unit: its numbers are read as " + _plan.Unit;
+            if (_plan.Size != null || _plan.Drawn != null || string.CompareOrdinal(version, NamesUnit) < 0) _notes.Add(told);
+            else _problems.Add(told + ", and only 'size' can tell that they are");
+        }
+
+        private void Measure(List<List<Spot>> lines, JsonObject said)
         {
             var meets = new List<(Spot place, int ends)>();
             var opened = new List<List<Spot>>();
@@ -132,14 +172,29 @@ namespace CorelMcp.Host
             var pieces = closed.Where((_, i) => levels[i] % 2 == 0).ToList();
             var holes = closed.Where((_, i) => levels[i] % 2 != 0).ToList();
             var loose = closed.Where((_, i) => levels[i] > 0 && levels[i] % 2 == 0).ToList();
-            if (loose.Count > 0)
-                _problems.Add(Counted(loose.Count, "piece") + " inside a hole, loose once it is cut: at " +
-                              At(loose.Select(Middle).ToList()) + ". A letter's middle needs bridges; a part of its own " +
-                              "that is meant to lie there may stay");
 
             var box = Box.Of(all.SelectMany(points => points));
-            if (drawn != null) Compare(box, drawn.Value);
+            if (_plan.Drawn != null) Compare(box, _plan.Drawn.Value);
+            if (_plan.Size != null)
+            {
+                var (a, b) = _plan.Size.Value;
+                double Off(double width, double height) => Math.Max(Math.Abs(box.Width - width), Math.Abs(box.Height - height));
+                if (Math.Min(Off(a, b), Off(b, a)) > Within)
+                    _problems.Add("it measures " + Number(box.Width, 2) + " x " + Number(box.Height, 2) + " mm, not " +
+                                  Number(a, 2) + " x " + Number(b, 2));
+            }
+            foreach (var (one, planned, count) in new[] { ("piece", _plan.Pieces, pieces.Count), ("hole", _plan.Holes, holes.Count) })
+                if (planned != null && planned != count) _problems.Add(Counted(count, one) + ", not " + planned);
+            if (loose.Count > 0)
+            {
+                var told = Counted(loose.Count, "piece") + " inside a hole, loose once it is cut: at " +
+                           At(loose.Select(Middle).ToList());
+                if (_plan.Pieces == pieces.Count) _notes.Add(told);
+                else _problems.Add(told + "; a letter's middle needs bridges, a part nested there is counted by 'pieces'");
+            }
+
             var slim = holes.Select(points => (size: Narrow(points), points)).OrderBy(one => one.size).ToList();
+            var thickness = _plan.Thickness;
             if (thickness > 0)
             {
                 var small = slim.Where(one => one.size < thickness - 0.05).ToList(); // flattened, a circle is a hair smaller

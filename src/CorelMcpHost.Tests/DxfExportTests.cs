@@ -149,6 +149,18 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void What_was_planned_is_looked_at_and_asked_wrongly_writes_nothing()
+        {
+            Answer("ExportEx", _ => new DxfFilter(_path, content: Plate(120, 60, 4)));
+            var check = Export(("size", "60x120"), ("pieces", 1), ("holes", 4))["check"];
+            Assert.Equal("1 hole, not 4", Assert.Single((JsonArray)check["problems"]).AsString());
+
+            File.Delete(_path);
+            Assert.Throws<ToolArgumentException>(() => Export(("size", "large")));
+            Assert.False(File.Exists(_path));
+        }
+
+        [Fact]
         public void When_the_options_are_refused_the_file_is_written_all_the_same_and_the_answer_says_so()
         {
             Answer("ExportEx", _ => { throw new InvalidOperationException("no such filter"); });

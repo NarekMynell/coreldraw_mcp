@@ -146,14 +146,14 @@ namespace CorelMcp.Tools
             if (token.Type == JsonType.Boolean) return token.Value<bool>();
             bool parsed;
             if (bool.TryParse(token.AsString(), out parsed)) return parsed;
-            return fallback;
+            throw new ToolArgumentException("Argument '" + name + "' must be true or false.");
         }
 
         public static int Int(JsonObject args, string name, int fallback)
         {
             var token = args?[name];
             if (token == null || token.Type == JsonType.Null) return fallback;
-            return (int)Math.Round(token.Value<double>());
+            return (int)Math.Round(Number(args, name));
         }
     }
 

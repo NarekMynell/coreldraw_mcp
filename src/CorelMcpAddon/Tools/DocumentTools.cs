@@ -105,7 +105,7 @@ namespace CorelMcp.Tools
                 }),
                 args =>
                 {
-                    // What can't be read as yes or no is no answer: it takes whichever fallback it is given.
+                    // Nothing said takes whichever fallback it is given.
                     var save = ToolArgs.Bool(args, "save", false);
                     var answered = save == ToolArgs.Bool(args, "save", true);
                     return CorelBridge.Run<JsonValue>(() =>

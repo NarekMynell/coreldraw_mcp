@@ -18,7 +18,10 @@ It adds what the add-on can't do from inside:
   not). When CorelDRAW does not take these options the file is written all the same, and the answer says so. Every file
   is read back as a table does (`check` in the answer): its true size against what is drawn, pieces, holes, metres of cut,
   and what stops a table or spoils the work: open contours, lines on lines, crossings, text, a middle that falls out, holes
-  and webs thinner than the plate. **`check_dxf`** does it to any DXF, with no CorelDRAW.
+  and webs thinner than the plate. It is held to what was planned, where the call says it: `size`, `pieces`, `holes`,
+  `thickness`. A file whose version could name its unit and doesn't is no clean one until `size` or the drawing itself
+  proves its scale; R12 and R14 can't name one, and that is only noted. **`check_dxf`** does it to any DXF, with no
+  CorelDRAW.
 - **A CorelDRAW of its own** (`--background`): on a Windows desktop no screen shows. It never takes the focus, and it is
   never the one a person or another session works in: should Windows hand that one over, the call refuses it.
 - **Dialogs never hold a call for good.** In a CorelDRAW nobody sees they are closed as Cancel would and the answer says

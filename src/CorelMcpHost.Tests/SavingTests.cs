@@ -219,11 +219,12 @@ namespace CorelMcpHost.Tests
         public void Changes_are_given_up_only_when_the_call_says_so()
         {
             _fake.Open.Add(_fake.Changed("draft", @"C:\work", "draft.cdr"));
-            foreach (var said in new JsonValue[] { null, "perhaps", "" })
+            foreach (var (said, answer) in new (JsonValue, string)[]
+                         { (null, "say 'save'"), (JsonValue.Null, "say 'save'"), ("perhaps", "must be true or false") })
             {
                 var asked = new JsonObject();
                 if (said != null) asked["save"] = said;
-                Assert.Contains("say 'save'", Assert.Throws<ToolArgumentException>(() => Call("close_document", asked)).Message);
+                Assert.Contains(answer, Assert.Throws<ToolArgumentException>(() => Call("close_document", asked)).Message);
             }
             Assert.Single(_fake.Open);
 

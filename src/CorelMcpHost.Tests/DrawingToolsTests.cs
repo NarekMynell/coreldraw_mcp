@@ -222,6 +222,27 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void What_a_tool_sets_does_not_choose_the_shapes()
+        {
+            for (var i = 1; i <= 2; i++)
+            {
+                var fill = _fake.Make<corel.Fill>("fill" + i);
+                var name = "plate" + i;
+                _fake.Rectangle(i * 20, 0, 10, 10, ("get_Fill", _ => fill), ("get_Name", _ => name));
+            }
+            Call("set_fill_pattern", ("index", 2), ("patternIndex", 7));
+            Call("set_fill_postscript", ("name", "plate2"), ("fill", "Bars"));
+            Call("set_fill_postscript", ("index", 2), ("fillIndex", 3));
+            Call("convert_to_symbol", ("name", "plate2"), ("symbol", "bolt"));
+            Assert.Equal(new[]
+                {
+                    "fill2.ApplyPatternFill(cdrTwoColorPattern, , 7, color, color, False)", "fill2.ApplyPostscriptFill(Bars)",
+                    "fill2.ApplyPostscriptFill(3)", "shape2.ConvertToSymbol(bolt)"
+                },
+                _fake.Calls.Where(call => call.StartsWith("fill") || call.Contains("Symbol")));
+        }
+
+        [Fact]
         public void The_layer_shapes_go_to_is_not_where_they_are_looked_for()
         {
             var there = _fake.Make<corel.Layer>("there", ("get_Name", _ => "Cut"));

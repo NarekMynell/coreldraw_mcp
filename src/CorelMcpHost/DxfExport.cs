@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using CorelMcp.Config;
 using CorelMcp.Corel;
 using CorelMcp.Json;
@@ -29,9 +31,12 @@ namespace CorelMcp.Host
             new[] { "14", "2000", "2004", "2007", "2010", "2013", "2018" }
                 .Select(year => (year, "dxfVersion" + year)).ToArray();
 
-        /// <summary>What the check of a file may be told, in both tools that make it.</summary>
+        /// <summary>What a file is held to, in both tools that check one.</summary>
         private static readonly (string name, JsonObject property)[] ForTheCheck =
         {
+            ("size", Schema.Str("What all of it was planned to measure, mm, e.g. \"600x200\", either way round.")),
+            ("pieces", Schema.Integer("How many pieces the table was planned to cut out.")),
+            ("holes", Schema.Integer("How many holes were planned in them.")),
             ("thickness", Schema.Number("The plate, mm: then holes and webs narrower than it are told too.")),
             ("cutLayers", Schema.Str("The layers that are cut, e.g. \"Cut, Holes\"; what lies on others is only counted. " +
                                      "Default: all of them."))
@@ -44,7 +49,7 @@ namespace CorelMcp.Host
                 "check_dxf",
                 "Read a DXF back as a cutting table does: its true size, pieces, holes and metres of cut, and what makes a " +
                 "table stop or cut wrong: open contours, lines on lines, crossings, text, a wrong unit, middles that fall " +
-                "out. export_dxf does it to every file it writes. No CorelDRAW is needed.",
+                "out, and whatever isn't as planned. export_dxf does it to every file it writes. No CorelDRAW is needed.",
                 Schema.Required(("path", Schema.Str("The .dxf file.")))
                     .WithOptional(new[] { ("unit", Schema.Str("What one unit of it should be: " + Names(Units) +
                                                               ". Default mm.")) }.Concat(ForTheCheck).ToArray()),
@@ -52,7 +57,8 @@ namespace CorelMcp.Host
                 {
                     var path = PathPolicy.EnsureAllowed(ToolArgs.String(args, "path"), "path");
                     if (!File.Exists(path)) throw new ToolArgumentException("There is no file at '" + path + "'.");
-                    try { return Check(args, path, Pick(args, "unit", "mm", Units).name, null); }
+                    var plan = Plan(args);
+                    try { return DxfCheck.Of(path, plan); }
                     catch (InvalidDataException ex)
                     {
                         throw new ToolArgumentException("'" + path + "' can't be read as a DXF: " + ex.Message + ".");
@@ -63,8 +69,9 @@ namespace CorelMcp.Host
             if (!registry.TryGet("export_dxf", out tool)) return;
             tool.Description =
                 "Export the active page (or the chosen shapes) to a DXF file for laser, plasma or plotter cutting and " +
-                "CAD: in millimetres at true size, text as curves. The file is read back as a cutting table does: " +
-                "'check' in the answer says whether it is clean, and what to mend in the drawing when it isn't.";
+                "CAD: in millimetres at true size, text as curves. The file is read back as a cutting table does, and held " +
+                "to what was planned ('size', 'pieces', 'holes', 'thickness'): 'check' in the answer says whether it is " +
+                "clean, and what to mend in the drawing when it isn't.";
             tool.InputSchema = Schema.Required(("path", Schema.Str("Destination .dxf file path.")))
                 .WithTarget(
                     ("range", Schema.Str("'page' (default), 'all' or 'selection'.")),
@@ -76,14 +83,36 @@ namespace CorelMcp.Host
             tool.Handler = Export;
         }
 
-        /// <summary>The check with what a call says of the file.</summary>
-        private static JsonObject Check(JsonObject args, string path, string unit, (double width, double height)? drawn)
+        /// <summary>What a call says the file must be.</summary>
+        private static DxfPlan Plan(JsonObject args)
         {
-            var thickness = ToolArgs.Number(args, "thickness", 0);
-            if (thickness < 0 || thickness > 1000) throw new ToolArgumentException("'thickness' must be a plate's, in mm.");
+            var plan = new DxfPlan
+            {
+                Unit = Pick(args, "unit", "mm", Units).name, Thickness = ToolArgs.Number(args, "thickness", 0),
+                Pieces = Planned(args, "pieces"), Holes = Planned(args, "holes")
+            };
+            if (plan.Thickness < 0 || plan.Thickness > 1000)
+                throw new ToolArgumentException("'thickness' must be a plate's, in mm.");
             var layers = ToolArgs.String(args, "cutLayers", null);
-            return DxfCheck.Of(path, unit, thickness, string.IsNullOrWhiteSpace(layers) ? null
-                : layers.Split(',').Select(name => name.Trim()).Where(name => name.Length > 0).ToArray(), drawn);
+            if (!string.IsNullOrWhiteSpace(layers))
+                plan.Cut = layers.Split(',').Select(name => name.Trim()).Where(name => name.Length > 0).ToArray();
+            var size = ToolArgs.String(args, "size", null);
+            if (!string.IsNullOrWhiteSpace(size))
+            {
+                var said = Regex.Match(size, @"^\s*(\d+(?:\.\d+)?)\s*[xX×*]\s*(\d+(?:\.\d+)?)\s*(?:mm)?\s*$");
+                if (!said.Success) throw new ToolArgumentException("'size' must be two lengths in mm, such as 600x200.");
+                double Length(int group) => double.Parse(said.Groups[group].Value, CultureInfo.InvariantCulture);
+                plan.Size = (Length(1), Length(2));
+            }
+            return plan;
+        }
+
+        private static int? Planned(JsonObject args, string argument)
+        {
+            if (!args.ContainsKey(argument)) return null;
+            var number = ToolArgs.Int(args, argument, 0);
+            if (number < 0) throw new ToolArgumentException("'" + argument + "' must be how many there are.");
+            return number;
         }
 
         /// <summary>
@@ -93,11 +122,11 @@ namespace CorelMcp.Host
         private static JsonValue Export(JsonObject args)
         {
             var path = Path.GetFullPath(PathPolicy.EnsureWritable(ToolArgs.String(args, "path"), "path"));
-            (double width, double height)? drawn = null;
-            var said = Write(args, path, size => drawn = size);
+            var plan = Plan(args);
+            var said = Write(args, path, size => plan.Drawn = size);
             try
             {
-                said["check"] = Check(args, path, Pick(args, "unit", "mm", Units).name, drawn);
+                said["check"] = DxfCheck.Of(path, plan);
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is IOException || ex is UnauthorizedAccessException)
             {
