@@ -29,8 +29,8 @@ namespace CorelMcp.Tools
                 "set_fill_gradient",
                 "Apply a two-colour fountain (gradient) fill.",
                 Schema.WithTarget(
-                    ("from", Schema.Str("Start colour as hex, e.g. \"#241238\".")),
-                    ("to", Schema.Str("End colour as hex, e.g. \"#C9A227\".")),
+                    ("from", Schema.Str("Start colour: hex (\"#241238\") or C,M,Y,K (\"0,25,90,20\").")),
+                    ("to", Schema.Str("End colour, written the same two ways.")),
                     ("gradientType", Schema.Str("linear (default), radial, conical or square.")),
                     ("angle", Schema.Number("Angle in degrees for linear fills. Default 90.")),
                     ("steps", Schema.Integer("Gradient steps. Default 256.")),
@@ -75,8 +75,8 @@ namespace CorelMcp.Tools
                     ("patternType", Schema.Str("twoColor (default), fullColor or bitmap.")),
                     ("pattern", Schema.Str("Pattern name, or the path of a bitmap pattern.")),
                     ("patternIndex", Schema.Integer("Index of the pattern in the pattern list. Default 1.")),
-                    ("foreground", Schema.Str("Foreground colour as hex, e.g. \"#FFCC00\".")),
-                    ("background", Schema.Str("Background colour as hex, e.g. \"#FFFFFF\".")),
+                    ("foreground", Schema.Str("Foreground colour: hex (\"#FFCC00\") or C,M,Y,K (\"0,25,90,20\").")),
+                    ("background", Schema.Str("Background colour, written the same two ways.")),
                     ("fillWidth", Schema.Bool("Stretch the pattern to fill the shape. Default false."))),
                 args =>
                 {

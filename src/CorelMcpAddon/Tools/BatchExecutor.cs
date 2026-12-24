@@ -136,6 +136,11 @@ namespace CorelMcp.Tools
                         throw new ToolArgumentException(
                             "Operation " + position + ": 'arguments' must be an object.");
                 }
+                try { descriptor.Check(arguments); }
+                catch (ToolArgumentException ex)
+                {
+                    throw new ToolArgumentException("Operation " + position + ": " + ex.Message);
+                }
 
                 var groupToken = item["groupAs"];
                 if (groupToken != null && groupToken.Type != JsonType.Null &&

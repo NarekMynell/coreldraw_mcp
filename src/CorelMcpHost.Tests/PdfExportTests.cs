@@ -1,0 +1,163 @@
+using System;
+using System.IO;
+using System.Linq;
+using CorelMcp;
+using CorelMcp.Host;
+using CorelMcp.Json;
+using CorelMcp.Tools;
+using Xunit;
+using corel = Corel.Interop.VGCore;
+
+namespace CorelMcpHost.Tests
+{
+    /// <summary>A PDF that goes out is read back and held to the drawing and to what the call asked for.</summary>
+    [Collection("corel thread")]
+    public sealed class PdfExportTests : IDisposable
+    {
+        private readonly FakeCorel _fake = new FakeCorel(false);
+        private readonly string _path = Path.Combine(Path.GetTempPath(), "CorelMcpTests-" + Guid.NewGuid().ToString("N") + ".pdf");
+        private readonly ToolRegistry _registry = ToolCatalog.Build();
+        private corel.cdrUnit _unit = corel.cdrUnit.cdrMillimeter;
+        private corel.Page[] _pages;
+
+        public PdfExportTests(CorelThread thread)
+        {
+            thread.Use(_fake);
+            HostContext.Settings = new HostSettings();
+            PdfExport.Follow(_registry);
+            _pages = new[] { _fake.Page("Page 1", 90, 50) };
+            var pages = _fake.Make<corel.Pages>("pages", ("get_Count", _ => _pages.Length),
+                ("get_Item", given => _pages[Convert.ToInt32(given[0]) - 1]));
+            object Write(object[] given)
+            {
+                File.WriteAllBytes((string)given[0], _fake.Writes((string)given[0]));
+                return null;
+            }
+            var settings = _fake.Make<corel.PDFVBASettings>("pdf");
+            _fake.Open.Add(_fake.Document("doc", Path.GetTempPath(), "card.cdr", ("get_ActivePage", _ => _pages[0]),
+                ("get_Pages", _ => pages), ("get_Unit", _ => _unit), ("get_PDFSettings", _ => settings),
+                ("get_SelectionRange", _ => _fake.Range(_fake.Selected)), ("PublishToPDF", Write), ("Export", Write)));
+            _fake.Writes = _ => Card();
+        }
+
+        public void Dispose()
+        {
+            File.Delete(_path);
+        }
+
+        /// <summary>Pages of 90 x 50 mm with 3 mm of blue bleed.</summary>
+        private static byte[] Card(int pages = 1, string ink = "1 0.6 0 0 k")
+        {
+            var made = new PdfMade();
+            made.Add("<< /Pages 2 0 R >>");
+            made.Add("<< /Kids [" + string.Join(" ", Enumerable.Range(0, pages).Select(i => 4 + i + " 0 R")) + "] /MediaBox [0 0 272.126 158.74] >>");
+            made.Stream("", ink + " 0 0 273 159 re f");
+            for (var i = 0; i < pages; i++)
+                made.Add("<< /Parent 2 0 R /Contents 3 0 R /TrimBox [8.504 8.504 263.622 150.236] /BleedBox [0 0 272.126 158.74] >>");
+            return made.Bytes();
+        }
+
+        private JsonValue Call(string name, string args)
+        {
+            if (name != "check_pdf") File.Delete(_path); // two writes in one tick of the clock look like none
+            Assert.True(_registry.TryGet(name, out var tool), name);
+            var given = JsonObject.Parse(args.Replace('\'', '"'));
+            given["path"] = _path;
+            tool.Check(given);
+            return tool.Handler(given);
+        }
+
+        private string Told(string name, string args)
+        {
+            var check = Call(name, args)["check"];
+            Assert.Equal(check["problems"] == null, check["clean"].Value<bool>());
+            return check["problems"] == null ? "" : string.Join(" | ", ((JsonArray)check["problems"]).Select(one => one.AsString()));
+        }
+
+        [Theory]
+        [InlineData("{'bleed':3,'colors':'cmyk','textAsCurves':true}", "")]
+        [InlineData("{}", "")]
+        [InlineData("{'colors':'native'}", "")]
+        [InlineData("{'bleed':5}", "its bleed is 3 mm, not 5")]
+        [InlineData("{'colors':'RGB'}", "not everything is rgb: cmyk shape of 96 x 56 mm at 45,25")]
+        [InlineData("{'standard':'x4'}", "it isn't PDF/X-4: it says nothing of a standard")]
+        public void What_was_asked_for_is_looked_for(string args, string problem)
+        {
+            Assert.Equal(problem, Told("export_pdf", args));
+        }
+
+        [Fact]
+        public void Its_pages_are_held_to_the_drawings()
+        {
+            _pages[0] = _fake.Page("Page 1", 85, 55);
+            Assert.Equal("it measures 90 x 50 mm, not 85 x 55", Told("export_pdf", "{}"));
+            _pages = new[] { _fake.Page("Page 1", 90, 50), _fake.Page("Page 2", 90, 50) };
+            Assert.Equal("1 page, not 2", Told("export_pdf", "{'range':'all'}"));
+            _fake.Writes = _ => Card(2);
+            Assert.Equal("", Told("export_pdf", "{'range':'all'}"));
+            Assert.Equal("2 pages, not 1", Told("export_pdf", "{}"));
+
+            // What a selection's page measures is CorelDRAW's to say.
+            _fake.Selected.Add(_fake.Rectangle(0, 0, 10, 10));
+            Assert.Equal("", Told("export_pdf", "{'range':'selection'}"));
+        }
+
+        [Fact]
+        public void Lengths_are_in_the_documents_unit()
+        {
+            _unit = corel.cdrUnit.cdrInch;
+            _pages[0] = _fake.Page("Page 1", 90 / 25.4, 50 / 25.4);
+            Assert.Equal("", Told("export_pdf", "{'bleed':" + (3 / 25.4).ToString(System.Globalization.CultureInfo.InvariantCulture) + "}"));
+        }
+
+        [Fact]
+        public void The_export_of_any_format_checks_a_pdf_and_no_other()
+        {
+            Assert.Equal("not everything is rgb: cmyk shape of 96 x 56 mm at 45,25", Told("export", "{'format':' .PDF','colors':'rgb'}"));
+            _fake.Writes = _ => new byte[] { 1 };
+            Assert.Null(Call("export", "{'format':'svg'}")["check"]);
+            Assert.True(_registry.TryGet("export_svg", out var svg));
+            Assert.DoesNotContain("print shop", svg.Description);
+        }
+
+        [Fact]
+        public void One_that_can_not_be_read_back_was_still_written()
+        {
+            _fake.Writes = _ => PdfMade.Latin("%PDF-1.4 and no more");
+            var said = Call("export_pdf", "{}");
+            Assert.True(said["exported"].Value<bool>());
+            Assert.False(said["check"]["clean"].Value<bool>());
+            Assert.StartsWith("it could not be read back: it ", said["check"]["problems"][0].AsString());
+        }
+
+        [Theory]
+        [InlineData("{'size':'90x50','bleed':3,'colors':'CMYK','textAsCurves':true,'dpi':300}", null)]
+        [InlineData("{'size':'50 x 90 mm'}", null)]
+        [InlineData("{'size':'100x50'}", "it measures 90 x 50 mm, not 100 x 50")]
+        [InlineData("{'bleed':0}", "its bleed is 3 mm, not 0")]
+        public void Any_pdf_can_be_looked_at(string args, string problem)
+        {
+            File.WriteAllBytes(_path, Card());
+            _fake.Open.Clear(); // no drawing is needed for it
+            var said = Call("check_pdf", args);
+            Assert.Equal((problem == null, problem), (said["clean"].Value<bool>(), said["problems"]?[0].AsString()));
+        }
+
+        [Fact]
+        public void What_is_no_pdf_or_asks_for_what_there_is_not_is_refused()
+        {
+            Assert.Equal("There is no file at '" + _path + "'.", Refused("{}"));
+            File.WriteAllText(_path, "a letter");
+            Assert.StartsWith("'" + _path + "' can't be read as a PDF: it ", Refused("{}"));
+            Assert.Equal("'colors' must be one of cmyk, rgb, gray.", Refused("{'colors':'pantone'}"));
+            Assert.Equal("'size' must be two lengths in mm, such as 600x200.", Refused("{'size':'A4'}"));
+            Assert.StartsWith("'export' has no argument 'bleed'; it takes path, format, ",
+                Assert.Throws<ToolArgumentException>(() => Call("export", "{'format':'pdf','bleed':3}")).Message);
+        }
+
+        private string Refused(string args)
+        {
+            return Assert.Throws<ToolArgumentException>(() => Call("check_pdf", args)).Message;
+        }
+    }
+}

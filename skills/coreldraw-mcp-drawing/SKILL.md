@@ -36,8 +36,7 @@ Before calling a tool you have not used in this session, read its row in
 carry, for every tool the server exposes. Skipping that step is how a call comes back
 `Missing required argument 'left'`.
 
-Almost every tool that acts on existing shapes takes the same selector arguments (the four
-exceptions are called out below):
+Almost every tool that acts on existing shapes takes the same selector arguments:
 
 | Argument | Meaning |
 |---|---|
@@ -46,13 +45,12 @@ exceptions are called out below):
 | `name` | shape name |
 | `type` | `rectangle`, `ellipse`, `curve`, `polygon`, `text`, `group`, `bitmap` |
 | `all` | every shape in the target container |
-| `layer` / `group` | *where* the filters look (a layer name, or a group path like `Logo / Icon`); on their own they select nothing |
+| `layer` / `group` | *where* the filters look (a layer name, or a group path like `Logo / Icon`); on their own they select nothing, but `preview` and the exports take a `layer` alone for all that is on it |
 | *(nothing)* | the current CorelDRAW selection |
 
-Four tools are narrower: `get_shape_info`, `set_shape_position`, `delete_shape` and
-`convert_text_to_curves` take only `index` or `name` on the active layer — no `type`, no `all`.
-Shapes **inside a group** are invisible to the selector; reach them with `list_objects` +
-`set_object_name`, then address the group itself.
+`get_shape_info` and `set_shape_position` take one shape, `index` or `name`; `delete_shape` never
+takes the selection. An argument a tool doesn't have is refused by name. Shapes **inside a group**
+are found only with `group`, its path as `list_objects` gives it.
 
 Multi-shape tools (blend, group, boolean) take `indices` directly, e.g. `weld_shapes` with
 `{"indices": [1,3]}`. `select_shapes` is only for showing the user which shapes are involved.
@@ -83,7 +81,7 @@ exact. Pass `closed: true` for a closed path.
 - Both accept `font`, `size` (points), `alignment`.
 - `place_text_inside` requires **paragraph** text; CorelDRAW rejects artistic text there.
   `fit_text_to_path` puts text on an open or closed path.
-- `get_text`, `replace_text` and an untargeted `convert_text_to_curves` cover **every page**. Other
+- `get_text`, `replace_text` and a `convert_text_to_curves` that chooses no shapes cover **every page**. Other
   page-scoped tools follow the page active in CorelDRAW — move it with `set_active_page`.
 
 ### Step 6: Fill, outline, colour
@@ -144,8 +142,8 @@ you will refer to again. For output, use the `coreldraw-mcp-export` skill.
 
 **Look with `preview`.** When the question is composition ("does this fit / overlap / read"), call
 `preview`: it returns a small image inline in the tool result, so there is no `export_png` + Read
-round trip. The default renders the active page; pass `range:"selection"` with `indices`/`name` to
-look at one block, or without a selector to use the current selection. The image is cached until
+round trip. The default renders the active page; `indices`, `name` or a `layer` render that alone,
+`range:"selection"` the current selection. The image is cached until
 the document changes; CorelDRAW's own events invalidate it for manual edits too, and
 `refresh:true` forces a render if one was missed. The text result reports
 `changedSinceLastPreview` and `manualEditSinceLastPreview`: when the second is true, the user

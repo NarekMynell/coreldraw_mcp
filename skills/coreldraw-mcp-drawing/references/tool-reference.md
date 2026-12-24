@@ -13,8 +13,10 @@ from the page's bottom-left.
   else in the active layer; with none of those the tool uses the current CorelDRAW selection.
 - **`layer` and `group` do not select on their own.** They narrow where `indices`/`name`/`type`/`all`
   look. `{"group": "Logo"}` alone is refused — pass `all: true` for "every object in that group".
-- **Four tools take only `index` or `name`**: `get_shape_info`, `set_shape_position`, `delete_shape`
-  and `convert_text_to_curves` address the active layer directly and reject `type`/`all`/`indices`.
+  `preview` and the exports, which change nothing, take a `layer` alone for all that is on it.
+- **An argument a tool doesn't have is refused** by its name, and nothing is done.
+- `get_shape_info` and `set_shape_position` take **one** shape: `index` or `name`, with `layer` or
+  `group` to say where. `delete_shape` takes the whole selector, never what is merely selected.
 - What a tool sets has a name of its own, and the selector's keys always mean the shapes: the entry
   is `patternIndex` in `set_fill_pattern` and `fill`/`fillIndex` in `set_fill_postscript`, the new
   symbol's name `symbol` in `convert_to_symbol`. The one exception is `move_shapes_to_layer`: `layer`
@@ -26,8 +28,8 @@ from the page's bottom-left.
 ## Object paths
 
 A path looks like `Layer / Group / Object`; an unnamed object is addressed by its position as `[3]`.
-`list_objects` + `set_object_name` are the only way to reach a shape **inside** a group: `list_shapes`
-and the selector see the top level of a layer only. Groups nest up to 6 levels, deeper ones are marked
+`list_shapes`, and the selector without `group`, see the top level of a layer only: `list_objects`
+shows what is **inside** a group, and `group` with its path reaches it. Groups nest up to 6 levels, deeper ones are marked
 `truncated`. Naming an object (`set_object_name`) is also what makes later calls survivable — a name
 does not shift when shapes are inserted, an index does.
 

@@ -72,6 +72,14 @@ namespace CorelMcpAddon.Tests
         }
 
         [Fact]
+        public void Parse_UnknownArgument_ThrowsBeforeAnythingRuns()
+        {
+            var refused = Assert.Throws<ToolArgumentException>(() => BatchExecutor.Parse(
+                Batch(Op("echo"), Op("echo", new JsonObject { ["valeu"] = "x" })), Registry()));
+            Assert.Equal("Operation 2: 'echo' has no argument 'valeu'; it takes value. Nothing was done.", refused.Message);
+        }
+
+        [Fact]
         public void Parse_NestedBatch_Throws()
         {
             var error = Assert.Throws<ToolArgumentException>(() =>

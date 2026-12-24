@@ -26,6 +26,9 @@ namespace CorelMcp.Host
             public string Help = "";
             public bool Constant;
 
+            /// <summary>What a property gives, by its type's name; null for a method.</summary>
+            public string Gives;
+
             /// <summary>Of an export filter: code reaches it as <c>dynamic</c>, and its constants as numbers.</summary>
             public bool Filter;
 
@@ -212,6 +215,19 @@ namespace CorelMcp.Host
                 .OrderBy(near => near.far).Select(near => near.Name).Distinct().Take(6).ToArray();
         }
 
+        /// <summary>
+        /// Where a name that a type doesn't have is one step further: a shape has no SubPaths, but its Curve has.
+        /// </summary>
+        public string[] Inside(string type, string name)
+        {
+            return _byType[type]
+                .Where(own => own.Gives != null && own.Gives != type && own.Name != "Application" && own.Name != "Parent")
+                .SelectMany(own => _byType[own.Gives].Where(entry =>
+                    !entry.Constant && string.Equals(entry.Name, name, StringComparison.OrdinalIgnoreCase))
+                    .Select(entry => own.Name + "." + entry.Name))
+                .Distinct().OrderBy(path => path.Length).Take(4).ToArray();
+        }
+
         /// <summary>The number of an export filter's constant, whose name no code can use; null for any other name.</summary>
         public string NumberOf(string name)
         {
@@ -270,18 +286,19 @@ namespace CorelMcp.Host
             foreach (var property in type.GetProperties())
             {
                 foreach (var accessor in property.GetAccessors()) accessors.Add(accessor);
-                Add(type, name, property.Name, Signature(property), help);
+                Add(type, name, property.Name, Signature(property), help, Name(property.PropertyType));
             }
             foreach (var method in type.GetMethods())
                 if (!accessors.Contains(method) && method.Name != "GetEnumerator")
                     Add(type, name, method.Name, Signature(method), help);
         }
 
-        private void Add(Type type, string shown, string member, string signature, Dictionary<string, string> help)
+        private void Add(Type type, string shown, string member, string signature, Dictionary<string, string> help,
+            string gives = null)
         {
             string line;
             help.TryGetValue(type.Name + "." + member, out line);
-            _entries.Add(new Entry { Type = shown, Name = member, Signature = signature, Help = line ?? "" });
+            _entries.Add(new Entry { Type = shown, Name = member, Signature = signature, Help = line ?? "", Gives = gives });
         }
 
         internal static string Short(string name)

@@ -19,6 +19,20 @@ namespace CorelMcp.Tools
         /// <summary>Why the tool cannot run inside <c>batch</c>; null when it can.</summary>
         public string NotInBatch;
 
+        /// <summary>
+        /// Refuse an argument the tool doesn't have. Passed over, 'layers' for 'layer' would export the whole page, and
+        /// the answer would say that all went well.
+        /// </summary>
+        public void Check(JsonObject args)
+        {
+            var known = InputSchema["properties"] as JsonObject ?? new JsonObject();
+            var strange = args.Keys.Where(one => !known.ContainsKey(one) && args[one].Type != JsonType.Null).ToArray();
+            if (strange.Length > 0)
+                throw new ToolArgumentException(
+                    "'" + Name + "' has no argument '" + string.Join("', '", strange) + "'; it takes " +
+                    (known.Count == 0 ? "none" : string.Join(", ", known.Keys)) + ". Nothing was done.");
+        }
+
         public JsonObject ToJson()
         {
             var json = new JsonObject
@@ -317,6 +331,20 @@ namespace CorelMcp.Tools
                 ["layer"] = Str("Layer to look in. Default: the active layer."),
                 ["group"] = Str("Path of a group to look inside, e.g. \"Group\" or \"Group / Nested\".")
             };
+        }
+
+        /// <summary>The part of the selector that names one shape.</summary>
+        internal static JsonObject WithOne(this JsonObject schema)
+        {
+            var selector = Selector();
+            foreach (var key in new[] { "index", "name", "layer", "group" })
+                ((JsonObject)schema["properties"])[key] = selector[key];
+            return schema;
+        }
+
+        internal static JsonObject WithOne()
+        {
+            return Object(new JsonObject()).WithOne();
         }
 
         /// <summary>Schema with the target selector plus extra optional properties.</summary>

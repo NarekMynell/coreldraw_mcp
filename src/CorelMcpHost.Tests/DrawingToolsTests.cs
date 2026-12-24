@@ -179,6 +179,19 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void A_gradient_may_be_mixed_as_a_print_shop_does()
+        {
+            _fake.Rectangle(0, 0, 10, 10, ("get_Fill", _ => _fake.Make<corel.Fill>("fill")));
+            Call("set_fill_gradient", ("index", 1), ("from", "0,25,90,20"), ("to", "#C9A227"));
+            Call("set_fill_pattern", ("index", 1), ("background", " 5, 0, 0, 0"));
+            Assert.Equal(new[] { "app.CreateCMYKColor(0, 25, 90, 20)", "app.CreateRGBColor(201, 162, 39)",
+                                 "app.CreateRGBColor(0, 0, 0)", "app.CreateCMYKColor(5, 0, 0, 0)" },
+                _fake.Calls.Where(call => call.StartsWith("app.Create")));
+            Assert.Equal("Missing colour argument 'to'.",
+                Assert.Throws<ToolArgumentException>(() => Call("set_fill_gradient", ("index", 1), ("from", "#000"))).Message);
+        }
+
+        [Fact]
         public void A_spot_colour_is_read_with_its_name_and_its_parts()
         {
             var parts = new Dictionary<string, object>
@@ -240,6 +253,69 @@ namespace CorelMcpHost.Tests
                     "fill2.ApplyPostscriptFill(3)", "shape2.ConvertToSymbol(bolt)"
                 },
                 _fake.Calls.Where(call => call.StartsWith("fill") || call.Contains("Symbol")));
+        }
+
+        // ------------------------------------------------------------ one shape, wherever it is
+
+        /// <summary>A second layer, "Cut", with shapes of these names.</summary>
+        private List<corel.Shape> Beside(params string[] names)
+        {
+            var there = new List<corel.Shape>();
+            foreach (var name in names)
+            {
+                corel.Shape made = null;
+                made = _fake.Rectangle(1, 2, 3, 4, ("get_Name", _ => name), ("Delete", _ => { there.Remove(made); return null; }));
+                _fake.Shapes.Remove(made);
+                there.Add(made);
+            }
+            var shapes = _fake.Make<corel.Shapes>("there", ("get_Count", _ => there.Count),
+                ("get_Item", given => there[Convert.ToInt32(given[0]) - 1]),
+                ("GetEnumerator", _ => ((System.Collections.IEnumerable)there.ToList()).GetEnumerator()));
+            _fake.Layers = new[] { _fake.Layers[0], _fake.Make<corel.Layer>("cut", ("get_Name", _ => "Cut"), ("get_Shapes", _ => shapes)) };
+            return there;
+        }
+
+        [Fact]
+        public void One_shape_is_found_on_any_layer_by_its_index_or_its_name()
+        {
+            Beside("hole", "slot", "slot");
+            Assert.Equal("slot", Call("get_shape_info", ("layer", "Cut"), ("index", 2))["name"].AsString());
+            Assert.Equal(1, Number(Call("get_shape_info", ("layer", "Cut"), ("name", "hole"))["positionX"]));
+            Call("set_shape_position", ("layer", "Cut"), ("name", "slot"), ("x", 7), ("y", 8));
+            Assert.Single(_fake.Calls, call => call.EndsWith(".SetPositionEx(cdrBottomLeft, 7, 8)"));
+            foreach (var tool in new[] { "get_shape_info", "set_shape_position" })
+                Assert.Equal("Say which shape: 'index' or 'name'.", Assert.Throws<ToolArgumentException>(
+                    () => Call(tool, ("layer", "Cut"), ("x", 7), ("y", 8))).Message);
+        }
+
+        [Fact]
+        public void What_is_deleted_is_named_never_what_happens_to_be_selected()
+        {
+            var there = Beside("hole", "slot", "slot", "text");
+            _fake.Selected.Add(there[0]);
+            Assert.StartsWith("Say which shapes:", Assert.Throws<ToolArgumentException>(() => Call("delete_shape")).Message);
+            Assert.Contains("only say where to look",
+                Assert.Throws<ToolArgumentException>(() => Call("delete_shape", ("layer", "Cut"))).Message);
+            Assert.Equal(4, there.Count);
+
+            var said = Call("delete_shape", ("layer", "Cut"), ("indices", new JsonArray(4, 1)));
+            Assert.Equal((2.0, 2.0), (Number(said["deleted"]), Number(said["remaining"])));
+            Assert.Equal(new[] { "slot", "slot" }, there.Select(one => one.Name));
+            Call("delete_shape", ("layer", "Cut"), ("all", true));
+            Assert.Empty(there);
+        }
+
+        [Fact]
+        public void An_object_is_given_its_name_by_its_index_too()
+        {
+            var there = Beside("hole", "slot");
+            Call("set_object_name", ("layer", "Cut"), ("index", 2), ("name", "keyhole"));
+            Call("set_object_name", ("path", "Cut / hole"), ("name", "eye"));
+            Assert.Equal(new[] { "keyhole", "eye" },
+                _fake.Calls.Where(call => call.Contains(".set_Name(")).Select(call => call.Split('(', ')')[1]));
+            foreach (var given in new[] { new (string, JsonValue)[0], new (string, JsonValue)[] { ("index", 1), ("path", "Cut / hole") } })
+                Assert.StartsWith("Say which object: 'index' or 'path'", Assert.Throws<ToolArgumentException>(
+                    () => Call("set_object_name", given.Concat(new[] { ("name", (JsonValue)"x") }).ToArray())).Message);
         }
 
         [Fact]

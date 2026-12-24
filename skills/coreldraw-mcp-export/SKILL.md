@@ -14,25 +14,27 @@ you point it, with CorelDRAW's own exporter and its colour management.
 
 1. `get_document_info` — path, page count, **active page**, document unit. The document must be
    open; there is no export from a file the add-on has not loaded.
-2. Decide the **range** deliberately:
+2. Decide what goes out. The shapes a call names (`indices`, `name`, `all` …, or a `layer` alone for all
+   that is on it) go out by themselves; else the **range** says it:
 
 | `range` | Effect |
 |---|---|
 | `page` (default) | the **active** page only |
 | `all` | every page |
-| `selection` | the current selection — call `select_shapes` first; the shapes resolved by the selector also **become** the CorelDRAW selection, replacing what the user had picked |
+| `selection` | the current selection |
 
-`export_pdf`, `export_png`, `export_svg`, `export_dxf` take the same `range` and are shortcuts for
+The user's own selection stays as it was. What is locked or hidden can't be selected, so naming it is
+a failure that says so.
+
+`export_pdf`, `export_png`, `export_svg`, `export_dxf` take the same and are shortcuts for
 `export` with a fixed format. `export_pdf` takes no size arguments; `colors`, `bleed`, `cropMarks`,
 `textAsCurves`, `dpi` and `standard` are for a print shop (`references/formats.md`).
 
 **To look at the drawing, use `preview`, not `export_png`.** `preview` renders at screen size and
 returns the image inline in the tool result, so an agent sees it in one call instead of exporting a
-full-size file and reading it back. `range:"page"` (default) renders the active page;
-`range:"selection"` renders the selector's shapes or the current selection. Its block preview saves
-and restores the user's selection; `export` with `range:"selection"` still replaces it. `preview`
-is not a deliverable: it takes no `path` and writes only to its own cache. Use `export`/`export_png`
-when the user asked for a file at a specific size or dpi.
+full-size file and reading it back. It takes the same arguments for what to show, but no
+`range:"all"`. `preview` is not a deliverable: it takes no `path` and writes only to its own cache. Use
+`export`/`export_png` when the user asked for a file at a specific size or dpi.
 
 ### Step 2: Pick the format, then the size
 
@@ -116,7 +118,7 @@ set_shape_position index=1 x=70 y=8
 | Export rejected with a path error | path outside `AllowedRoots`, or folder missing | move the file under an allowed root, create the folder |
 | Empty or almost empty file | exporter failed, wrong document open | re-check `get_document_info`, read `server_log` |
 | Only one page came out | `range` defaulted to `page` | pass `range: "all"` |
-| Selection exported as the whole page | selection was empty | `select_shapes` first, confirm with `get_selection` |
+| The whole page came out | the call named no shapes and no `range` | name them, or `range: "selection"` |
 | PNG has a black or white background instead of transparency | `transparent` defaults to false | pass `transparent: true` for PNG |
 | Text missing from an SVG | font substitution on the consumer side | export text as curves first (`convert_text_to_curves`), then export |
 | DXF has no colours | DXF is a line format | export `pdf`/`svg` when colour matters |

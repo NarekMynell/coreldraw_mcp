@@ -75,7 +75,7 @@ namespace CorelMcp.Host
                 "clean, and what to mend in the drawing when it isn't.";
             tool.InputSchema = Schema.Required(("path", Schema.Str("Destination .dxf file path.")))
                 .WithTarget(
-                    ("range", Schema.Str("'page' (default), 'all' or 'selection'.")),
+                    ("range", Schema.Str(ExportTools.RangeHelp)),
                     ("unit", Schema.Str("What one unit of the file is: " + Names(Units) + ". Default mm.")),
                     ("version", Schema.Str("AutoCAD version of the file: " + Names(Versions) + ". Default 2000, which " +
                                            "every cutting program reads.")),
@@ -105,15 +105,19 @@ namespace CorelMcp.Host
             var layers = ToolArgs.String(args, "cutLayers", null);
             if (!string.IsNullOrWhiteSpace(layers))
                 plan.Cut = layers.Split(',').Select(name => name.Trim()).Where(name => name.Length > 0).ToArray();
-            var size = ToolArgs.String(args, "size", null);
-            if (!string.IsNullOrWhiteSpace(size))
-            {
-                var said = Regex.Match(size, @"^\s*(\d+(?:\.\d+)?)\s*[xX×*]\s*(\d+(?:\.\d+)?)\s*(?:mm)?\s*$");
-                if (!said.Success) throw new ToolArgumentException("'size' must be two lengths in mm, such as 600x200.");
-                double Length(int group) => double.Parse(said.Groups[group].Value, CultureInfo.InvariantCulture);
-                plan.Size = (Length(1), Length(2));
-            }
+            plan.Size = Size(args);
             return plan;
+        }
+
+        /// <summary>What a call says the whole measures, mm; null when it says nothing of it.</summary>
+        internal static (double width, double height)? Size(JsonObject args)
+        {
+            var size = ToolArgs.String(args, "size", null);
+            if (string.IsNullOrWhiteSpace(size)) return null;
+            var said = Regex.Match(size, @"^\s*(\d+(?:\.\d+)?)\s*[xX×*]\s*(\d+(?:\.\d+)?)\s*(?:mm)?\s*$");
+            if (!said.Success) throw new ToolArgumentException("'size' must be two lengths in mm, such as 600x200.");
+            double Length(int group) => double.Parse(said.Groups[group].Value, CultureInfo.InvariantCulture);
+            return (Length(1), Length(2));
         }
 
         private static int? Planned(JsonObject args, string argument)
@@ -155,10 +159,9 @@ namespace CorelMcp.Host
             var unit = Pick(args, "unit", "mm", Units);
             var version = Pick(args, "version", "2000", Versions);
             var curves = ToolArgs.Bool(args, "textAsCurves", true);
-            return CorelBridge.Run(() =>
+            return CorelBridge.Run(() => ExportTools.Ranged(args, DocumentTools.RequireActiveDocument(), (range, selection) =>
             {
                 var doc = DocumentTools.RequireActiveDocument();
-                var range = ExportTools.ResolveRange(args, out var selection);
                 measured(Drawn(doc, range, selection));
                 var before = ExportTools.Written(path);
                 string refused = null;
@@ -207,7 +210,7 @@ namespace CorelMcp.Host
                     ["version"] = version.name,
                     ["textAsCurves"] = curves
                 };
-            });
+            }));
         }
 
         /// <summary>What goes out measures so, in mm; null when that can't be told.</summary>

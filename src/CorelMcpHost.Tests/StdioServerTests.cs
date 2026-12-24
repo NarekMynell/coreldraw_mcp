@@ -30,10 +30,16 @@ namespace CorelMcpHost.Tests
             Notes.Take();
             var registry = new ToolRegistry();
             registry.Define("wait", "Waits for the test.", null, args => { _go.Wait(10000); return Ran("wait"); });
-            registry.Define("quick", "Answers at once.", null, args => Ran(ToolArgs.String(args, "say", "quick")));
+            registry.Define("quick", "Answers at once.", Schema.Object(new JsonObject { ["say"] = Schema.Str("What.") }),
+                args => Ran(ToolArgs.String(args, "say", "quick")));
             registry.Define("refuse", "Refuses.", null, args => { throw new ToolArgumentException("not \"so\""); });
             registry.Define("note", "Leaves a note.", null, args => { Notes.Add("something happened"); return Ran("note"); });
-            registry.Define("code", "Runs code.", null,
+            registry.Define("measure", "Tells numbers as CorelDRAW gives them.", null, args => new JsonObject
+            {
+                ["x"] = 22.535590277777779, ["sum"] = 0.1 + 0.2, ["none"] = -1e-9, ["whole"] = 50.0, ["large"] = 12345678901.25,
+                ["each"] = new JsonArray { 1.0000000001, 7 }
+            });
+            registry.Define("code", "Runs code.", Schema.Required(("code", Schema.Str("C#."))),
                 args => ScriptRunner.Run(ToolArgs.String(args, "code"), TimeSpan.FromSeconds(30)));
             var protocol = new McpProtocol(registry) { CompactResults = true, Instructions = "How to." };
             var watch = new DialogWatch(new CorelConnection(new HostSettings()), new HostSettings());
@@ -83,6 +89,16 @@ namespace CorelMcpHost.Tests
             var second = Next();
             Assert.Equal(2, second["id"].Value<int>());
             Assert.Equal("{\"ran\":\"Բարև\"}", second["result"]["content"][0]["text"].AsString());
+        }
+
+        [Fact]
+        public void Numbers_come_as_short_as_they_are_exact_enough()
+        {
+            Call(1, "code", "{\"code\":\"new { x = 572.4039999999999, width = 50.0, none = -0.00000001 }\"}");
+            Assert.Contains("{\"x\":572.404,\"width\":50,\"none\":0}", Next()["result"]["content"][0]["text"].AsString());
+            Call(2, "measure");
+            Assert.Equal("{\"x\":22.53559,\"sum\":0.3,\"none\":0,\"whole\":50,\"large\":12345678901.25,\"each\":[1,7]}",
+                Next()["result"]["content"][0]["text"].AsString());
         }
 
         [Fact]

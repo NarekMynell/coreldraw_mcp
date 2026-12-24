@@ -70,10 +70,10 @@ the four Artistic Media variants), so counting lines and counting buttons are di
 ## 4. Text / Текст
 
 - `[x]` **Artistic / Paragraph text** (Фигурный / простой текст) — `create_text` /
-  `create_paragraph_text` / `get_text` / `replace_text` / `convert_text_type` (`get_text`,
-  `replace_text` and `convert_text_to_curves` without a shape target cover every page of the
-  document, and the text inside groups and PowerClips)
-- `[x]` **Text to curves** (Текст в кривые) — `convert_text_to_curves`
+  `create_paragraph_text` / `get_text` / `replace_text` / `convert_text_type` (`get_text` and
+  `replace_text` cover every page of the document, and the text inside groups and PowerClips)
+- `[x]` **Text to curves** (Текст в кривые) — `convert_text_to_curves` (the texts among the chosen
+  shapes, inside groups and PowerClips too; every text of the document when the call chooses none)
 - `[~]` **Table** (Таблица) — no programmatic interface
 - `[x]` **Text on a path / inside a shape** (Текст по кривой / по фигуре) — `fit_text_to_path` /
   `place_text_inside` (inside a shape only paragraph text — CorelDRAW requires it)

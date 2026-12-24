@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using CorelMcp.Json;
@@ -87,21 +88,49 @@ namespace CorelMcp.Host
             return new JsonObject { ["document"] = doc.FullFileName, ["pdf"] = path, ["pages"] = pages };
         }
 
-        /// <summary>How many dots an inch the largest may have, a page or a picture that goes on beyond its own.</summary>
+        /// <summary>
+        /// How many dots an inch the largest may have, a page or a picture that goes on beyond its page or its frame.
+        /// </summary>
         private static int Dots(corel.Document doc)
         {
-            double Inches(double width, double height) =>
-                Units.ToMillimeters(width, doc) / Units.MmPerInch * Units.ToMillimeters(height, doc) / Units.MmPerInch;
             var largest = 0.0;
-            for (var i = 1; i <= doc.Pages.Count; i++)
-            {
-                var page = doc.Pages[i];
-                largest = Math.Max(largest, Inches(page.SizeWidth, page.SizeHeight));
-                var pictures = page.FindShapes(null, corel.cdrShapeType.cdrBitmapShape, true);
-                for (var at = 1; at <= pictures.Count; at++)
-                    largest = Math.Max(largest, Inches(pictures[at].SizeWidth, pictures[at].SizeHeight));
-            }
+            void Count(double width, double height) => largest = Math.Max(largest,
+                Units.ToMillimeters(width, doc) / Units.MmPerInch * Units.ToMillimeters(height, doc) / Units.MmPerInch);
+            var pages = Enumerable.Range(1, doc.Pages.Count).Select(at => doc.Pages[at]).ToList();
+            foreach (var page in pages) Count(page.SizeWidth, page.SizeHeight);
+            // What lies on the master page is on every page.
+            foreach (var page in pages.Concat(new[] { doc.MasterPage }))
+                foreach (corel.Layer layer in page.Layers)
+                    if (layer.Printable)
+                        foreach (var picture in Pictures(layer.Shapes)) Count(picture.SizeWidth, picture.SizeHeight);
             return largest <= 0 ? 200 : Math.Max(1, (int)Math.Sqrt(MostDots / largest));
+        }
+
+        /// <summary>The pictures among these shapes, in groups too, and whole ones of which a frame (a PowerClip) shows a part.</summary>
+        private static IEnumerable<corel.Shape> Pictures(corel.Shapes shapes)
+        {
+            return List(shapes.FindShapes(null, corel.cdrShapeType.cdrBitmapShape, true, null))
+                .Concat(Frames(shapes).SelectMany(frame => Pictures(frame.PowerClip.Shapes)));
+        }
+
+        /// <summary>The frames among these shapes. CorelDRAW finds them at once in its query language; else each is asked.</summary>
+        private static IEnumerable<corel.Shape> Frames(corel.Shapes shapes)
+        {
+            try
+            {
+                return List(shapes.FindShapes(null, corel.cdrShapeType.cdrNoShape, true, "!@com.powerclip.IsNull"));
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("CorelDRAW did not find the frames by a query: " + ex.Message);
+                return List(shapes.FindShapes(null, corel.cdrShapeType.cdrNoShape, true, null))
+                    .Where(shape => CorelJson.Safe(() => shape.PowerClip) != null);
+            }
+        }
+
+        private static List<corel.Shape> List(corel.ShapeRange range)
+        {
+            return Enumerable.Range(1, range.Count).Select(at => range[at]).ToList();
         }
     }
 }

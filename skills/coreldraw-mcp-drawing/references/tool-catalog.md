@@ -64,9 +64,9 @@ default `range:"page"` renders the whole active page.
 | `create_dimension` | `points` | `type`, `textX`, `textY`, `precision`, `placement`, `prefix`, `suffix`, `textSize` | Create a dimension line on the active layer. 'type' is 'horizontal', 'vertical', 'slanted' (parallel dimension) or 'angular'. 'points' holds two points for the linear types and three (centre, first, second) for 'angular'. |
 | `import_image` | `path` | — | Import a bitmap or vector file into the active layer (auto-detects the format). What came in is selected afterwards. |
 | `import_svg` | `path` | — | Import an SVG file into the active layer. What came in is selected afterwards. |
-| `list_shapes` | — | — | List the shapes on the active layer in stacking order, 1-based from the top, with name, type, size and bottom-left corner. |
-| `get_shape_info` | — | `index`, `name` | Get one shape's properties, selected by 1-based index or by name. |
-| `delete_shape` | — | `index`, `name` | Delete a shape from the active layer, selected by 1-based index or by name. To regroup, reorder or move an existing object, use group_shapes, order_shape or move_shapes_to_layer instead: deleting and recreating it changes the artwork and loses anything the new shape does not reproduce. |
+| `list_shapes` | — | `layer` | List the shapes on a layer in stacking order, 1-based from the top, with name, type, size and bottom-left corner. |
+| `get_shape_info` | — | `index`, `name`, `layer`, `group` | Get one shape's properties, selected by 1-based index or by name. |
+| `delete_shape` | — | selector | Delete the shapes the call names, never the mere selection. To regroup, reorder or move an existing object, use group_shapes, order_shape or move_shapes_to_layer instead: deleting and recreating it changes the artwork and loses anything the new shape does not reproduce. |
 
 ## Text
 
@@ -76,7 +76,7 @@ default `range:"page"` renders the whole active page.
 | `create_paragraph_text` | `left`, `top`, `right`, `bottom`, `text` | `font`, `size`, `alignment` | Create paragraph text inside a rectangular frame on the active layer. |
 | `get_text` | — | — | List every text object in the document, across all pages, with its content. |
 | `replace_text` | `find`, `replace` | — | Find and replace a substring across every text object in the document, on all pages. |
-| `convert_text_to_curves` | — | `index`, `name` | Convert text objects to curves (paths) across the document, on all pages. |
+| `convert_text_to_curves` | — | selector | Convert the chosen texts to curves (paths), inside groups and PowerClips too; with nothing chosen, every text of the document. |
 | `convert_text_type` | — | selector, `textType` | Convert text objects between artistic and paragraph text. |
 | `fit_text_to_path` | — | selector, `pathIndex`, `pathName` | Fit the selected text object to a path (text on a curve). |
 | `place_text_inside` | — | selector, `containerIndex`, `containerName` | Place a text object inside a closed shape (text in a shape). Only paragraph text can be placed inside a shape. |
@@ -104,7 +104,7 @@ default `range:"page"` renders the whole active page.
 
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
-| `set_shape_position` | `x`, `y` | `index`, `name` | Move a shape so that its bottom-left corner lies at x, y. |
+| `set_shape_position` | `x`, `y` | `index`, `name`, `layer`, `group` | Move a shape so that its bottom-left corner lies at x, y. |
 | `set_shape_size` | — | selector, `width`, `height` | Resize shapes to an absolute width and height, in the document unit. The bottom-left corner of each stays where it is. |
 | `scale_shape` | — | selector, `factor`, `factorY` | Scale shapes by a factor around their own centre. |
 | `move_shape` | — | selector, `dx`, `dy` | Move shapes by a relative offset, in the document unit. |
@@ -166,7 +166,7 @@ default `range:"page"` renders the whole active page.
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
 | `list_objects` | — | `layer`, `group` | List the objects of a layer as a tree, including the contents of groups. 'layer' defaults to the active layer; 'group' lists one group instead of the whole layer. Every entry carries the 'path' accepted by set_object_name and by the 'group' argument of the other tools. |
-| `set_object_name` | `path`, `name` | `layer` | Give a name to an object or a group. Address it by 'path' as reported by list_objects: "Layer / Group / Object". When the first element is not a layer name the path is taken relative to the active layer (or to 'layer'). |
+| `set_object_name` | `name` | `path`, `index`, `layer` | Name an object or a group, by its 'index' on the layer or by 'path' as reported by list_objects: "Layer / Group / Object". When the first element is not a layer name the path is taken relative to the active layer (or to 'layer'). |
 
 ## Layers, guides, grid and view
 
@@ -189,7 +189,7 @@ default `range:"page"` renders the whole active page.
 |---|---|---|---|
 | `export` | `path`, `format` | selector, `range`, `dpi`, `width`, `height`, `colors`, `transparent`, `antiAliasing`, `dithered`, `colorProfile`, `maintainLayers`, `compression` | Export the active page (or the chosen shapes) to any supported file format. Raster formats need an explicit size: pass 'dpi', or 'width'/'height'. Supported formats: eps, ai, pdf, svg, svgz, dxf, plt, wmf, emf (vector); png, jpg, tiff, gif, bmp, webp, psd, pcx, tga (raster). |
 | `export_pdf` | `path` | selector, `range`, `colors`, `bleed`, `cropMarks`, `textAsCurves`, `dpi`, `standard` | Publish the active page (or every one, or the chosen shapes) to a PDF file. What the call doesn't name is as in the document's own PDF settings, which stay as they are. |
-| `export_png` | `path` | selector, `range`, `dpi`, `width`, `height`, `transparent`, `antiAliasing`, `dithered`, `colorProfile`, `maintainLayers`, `compression` | Export the active page (or the chosen shapes) to a PNG file. Needs an explicit size: pass 'dpi', or 'width'/'height'. |
+| `export_png` | `path` | selector, `range`, `dpi`, `width`, `height`, `colors`, `transparent`, `antiAliasing`, `dithered`, `colorProfile`, `maintainLayers`, `compression` | Export the active page (or the chosen shapes) to a PNG file. Needs an explicit size: pass 'dpi', or 'width'/'height'. |
 | `export_svg` | `path` | selector, `range` | Export the active page (or the chosen shapes) to an SVG file. |
 | `export_dxf` | `path` | selector, `range` | Export the active page (or the chosen shapes) to a DXF file (for laser cutting / CAD). |
 | `preview` | — | selector, `range`, `maxSize`, `format`, `inline`, `refresh` | Render a small preview of the active page (default) or of the shapes matched by the common selector, and return it inline as an MCP image plus a text block with the file path. Use this instead of export_png + reading the file to look at the drawing: one call, screen-size render, cached until the document changes. Pass refresh:true to force a new render. Not usable inside batch. |

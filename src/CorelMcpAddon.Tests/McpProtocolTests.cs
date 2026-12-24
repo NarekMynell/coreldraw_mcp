@@ -127,6 +127,18 @@ namespace CorelMcpAddon.Tests
             Assert.Equal("hi", payload["echoed"].Value<string>());
         }
 
+        [Theory]
+        [InlineData("{\"valeu\":1,\"loud\":true}", "'echo' has no argument 'valeu', 'loud'; it takes value. Nothing was done.")]
+        [InlineData("{\"value\":\"x\",\"valeu\":null}", null)] // nothing was said by it
+        public void ToolsCall_UnknownArgument_IsRefusedByName(string arguments, string refused)
+        {
+            var response = BuildProtocol().Handle(Request(
+                "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"echo\",\"arguments\":" + arguments + "}}"));
+            Assert.Equal(refused != null, response.Result["isError"]?.Value<bool>() == true);
+            if (refused != null)
+                Assert.Equal(refused, JsonObject.Parse(response.Result["content"][0]["text"].Value<string>())["error"].Value<string>());
+        }
+
         [Fact]
         public void ToolsCall_ToolThrows_ReturnsErrorContent()
         {

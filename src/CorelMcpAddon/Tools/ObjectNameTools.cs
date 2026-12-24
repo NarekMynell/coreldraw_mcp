@@ -58,17 +58,22 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "set_object_name",
-                "Give a name to an object or a group. Address it by 'path' as reported by " +
-                "list_objects: \"Layer / Group / Object\". When the first element is not a layer " +
+                "Name an object or a group, by its 'index' on the layer or by 'path' as " +
+                "reported by list_objects: \"Layer / Group / Object\". When the first element is not a layer " +
                 "name the path is taken relative to the active layer (or to 'layer').",
                 Schema.Required(
-                    ("path", Schema.Str("Object path, e.g. \"Layer / Group / Object\".")),
                     ("name", Schema.Str("New name to give the object.")))
-                    .WithOptional(("layer", Schema.Str("Layer the path starts from. Default: the active layer."))),
+                    .WithOptional(
+                        ("path", Schema.Str("Object path, e.g. \"Layer / Group / Object\".")),
+                        ("index", Schema.Integer("1-based index on the layer; the top one is 1.")),
+                        ("layer", Schema.Str("Layer the path or the index is counted from. Default: the active layer."))),
                 args =>
                 {
-                    var path = ToolArgs.String(args, "path");
+                    var index = ToolArgs.Int(args, "index", 0);
+                    var path = ToolArgs.String(args, "path", index > 0 ? "[" + index + "]" : null);
                     var name = ToolArgs.String(args, "name");
+                    if (path == null || index > 0 && args.ContainsKey("path"))
+                        throw new ToolArgumentException("Say which object: 'index' or 'path', one of them.");
 
                     return CorelBridge.Run<JsonValue>(() =>
                     {

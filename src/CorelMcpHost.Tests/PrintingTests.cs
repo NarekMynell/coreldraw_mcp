@@ -167,6 +167,29 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void A_picture_counts_wherever_it_lies_in_what_goes_out()
+        {
+            corel.Shape Large() => _fake.Shape(corel.cdrShapeType.cdrBitmapShape, 0, 0, 5000, 5000);
+            corel.Page Page(params corel.Shape[] shapes) => _fake.Page("Page 1", 210, 297, shapes);
+            string Dots(corel.Page page, corel.Page master = null)
+            {
+                _fake.Master = master ?? _fake.Page("Master Page", 9000, 9000); // no page's size, only that of new ones
+                Web(_settings, page);
+                return _dots;
+            }
+            Assert.Equal("200 200 406", Dots(Page(_fake.Rectangle(0, 0, 5000, 5000))));
+            foreach (var queries in new[] { true, false }) // some CorelDRAW may not know the question for its frames
+            {
+                _fake.Queries = queries;
+                Assert.Equal("20 20 20", Dots(Page(_fake.Rectangle(0, 0, 9, 9), _fake.Frame(Large()))));
+                Assert.Equal("20 20 20", Dots(Page(_fake.Group(_fake.Group(_fake.Frame(_fake.Group(_fake.Frame(Large()))))))));
+                Assert.Equal("20 20 20", Dots(Page(), _fake.Page("Master Page", 210, 297, _fake.Frame(Large()))));
+            }
+            // What isn't printed isn't in the file.
+            Assert.Equal("200 200 406", Dots(_fake.Page("Page 1", 210, 297, false, Large())));
+        }
+
+        [Fact]
         public void One_that_takes_no_coarser_pictures_gives_the_coarsest_it_does()
         {
             var fine = 300;
@@ -181,8 +204,12 @@ namespace CorelMcpHost.Tests
 
         private void Web(corel.PDFVBASettings settings, double width, double height, double picture)
         {
-            var page = _fake.Page("Page 1", width, height, _fake.Rectangle(0, 0, 90000, 90000),
-                _fake.Shape(corel.cdrShapeType.cdrBitmapShape, 0, 0, picture, picture));
+            Web(settings, _fake.Page("Page 1", width, height, _fake.Rectangle(0, 0, 90000, 90000),
+                _fake.Shape(corel.cdrShapeType.cdrBitmapShape, 0, 0, picture, picture)));
+        }
+
+        private void Web(corel.PDFVBASettings settings, corel.Page page)
+        {
             _fake.Open.Clear();
             _fake.Open.Add(Document(settings, ("get_Pages", _ => _fake.Make<corel.Pages>("pages",
                 ("get_Count", __ => 1), ("get_Item", __ => page)))));

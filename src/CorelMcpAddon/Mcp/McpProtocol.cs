@@ -215,6 +215,7 @@ namespace CorelMcp.Mcp
             {
                 // Serialise tool execution: CorelDRAW is single-threaded and document edits
                 // must not interleave.
+                tool.Check(arguments);
                 JsonValue result;
                 lock (_executionGate)
                 {
@@ -276,7 +277,7 @@ namespace CorelMcp.Mcp
 
             string text = payload == null
                 ? "null"
-                : (payload.Type == JsonType.String ? payload.AsString() : payload.ToString(CompactResults ? JsonFormatting.Compact : JsonFormatting.Indented));
+                : (payload.Type == JsonType.String ? payload.AsString() : CompactResults ? BriefJson.Of(payload) : payload.ToString(JsonFormatting.Indented));
 
             var content = new JsonArray
             {

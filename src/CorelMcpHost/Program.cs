@@ -85,7 +85,9 @@ namespace CorelMcp.Host
             var registry = ToolCatalog.Build();
             WorkingUnit.Follow(registry);
             DxfExport.Follow(registry);
+            PdfExport.Follow(registry);
             WholeExport.Follow(registry);
+            OnPage.Follow(registry);
             Fonts.Watch(registry);
             AtWork.Follow(registry);
             ToolListing.Shape(registry);

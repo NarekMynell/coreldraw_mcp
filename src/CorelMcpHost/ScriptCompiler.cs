@@ -41,18 +41,35 @@ namespace CorelMcp.Host
         private static int _count;
 
         /// <summary>
-        /// The code as a method to call. Throws <see cref="ToolArgumentException"/> with the compiler's errors, each at
-        /// its line of the code.
+        /// The code as a method to call. Names written in another case than they have are put right and told of. Throws
+        /// <see cref="ToolArgumentException"/> with the compiler's errors, each at its line of the code.
         /// </summary>
         public static Func<ScriptScope, object> Compile(string code)
         {
             if (string.IsNullOrWhiteSpace(code)) throw new ToolArgumentException("'code' is empty.");
 
+            var made = Try(code);
+            var names = new List<string>();
+            while (made.Method == null && made.Compilation != null)
+            {
+                // One put right may bring the next to light: a member's type is known only once its owner's is.
+                var better = ScriptCase.Mend(code, made.Errors, made.Compilation, names);
+                if (better == null) break;
+                code = better;
+                made = Try(code);
+            }
+            if (names.Count > 0)
+                Notes.Add("C# tells capital letters from small ones, and these were put right: " + string.Join(", ", names) + ".");
+            if (made.Method == null) throw Refused(made.Errors, made.Compilation);
+            return made.Method;
+        }
+
+        private static Attempt Try(string code)
+        {
             if (!SyntaxFactory.ParseExpression(code, 0, Parsing, true).ContainsDiagnostics)
             {
                 var value = new Attempt(Wrap("return (", code, ");"));
-                if (value.Method != null) return value.Method;
-                if (!value.Errors.Any(error => NoValue.Contains(error.Id))) throw Refused(value.Errors, value.Compilation);
+                if (value.Method != null || !value.Errors.Any(error => NoValue.Contains(error.Id))) return value;
                 code += "\n;"; // a call that returns nothing: a statement
             }
 
@@ -68,13 +85,13 @@ namespace CorelMcp.Host
                     errors.Clear();
                 }
             }
-            if (errors.Count > 0) throw Refused(errors, null);
+            if (errors.Count > 0) return new Attempt(errors);
 
             var marked = new Attempt(Wrap(tree, true));
-            if (marked.Method != null) return marked.Method;
+            if (marked.Method != null) return marked;
             // The marks move columns: the code as it was written says where its errors are.
             var written = new Attempt(Wrap(tree, false));
-            throw Refused(written.Method == null ? written.Errors : marked.Errors, written.Compilation);
+            return written.Method == null ? written : marked;
         }
 
         /// <summary>Compile something small ahead of time: the first compilation loads the compiler.</summary>
@@ -92,11 +109,17 @@ namespace CorelMcp.Host
 
         private sealed class Attempt
         {
+            /// <summary>Null when it isn't C# at all.</summary>
             public readonly CSharpCompilation Compilation;
             public readonly List<Diagnostic> Errors;
 
             /// <summary>Null when it did not compile.</summary>
             public readonly Func<ScriptScope, object> Method;
+
+            public Attempt(List<Diagnostic> errors)
+            {
+                Errors = errors;
+            }
 
             public Attempt(string source)
             {

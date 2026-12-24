@@ -79,16 +79,17 @@ namespace CorelMcpHost.Tests
         /// <summary>The layers of its page; the first holds <see cref="Shapes"/>.</summary>
         public corel.Layer[] Layers;
 
+        /// <summary>The master page of every document.</summary>
+        public corel.Page Master;
+
         /// <summary>What importing a file into that layer does, and what a new range of shapes is.</summary>
         public Action<string> Imports = _ => { };
         public Func<List<corel.Shape>, corel.ShapeRange> Ranges;
 
         public FakeCorel(bool open = true)
         {
-            var shapes = Make<corel.Shapes>("shapes",
-                ("get_Count", _ => Shapes.Count),
-                ("get_Item", given => Shapes[Convert.ToInt32(given[0]) - 1]),
-                ("GetEnumerator", _ => ((IEnumerable)Shapes).GetEnumerator()));
+            var shapes = Holding(Shapes);
+            Master = Page("Master Page", 210, 297);
             var layer = Make<corel.Layer>("layer",
                 ("get_Name", _ => "Layer 1"),
                 ("get_Shapes", _ => shapes), ("get_Visible", _ => true), ("get_Printable", _ => true),
@@ -105,8 +106,7 @@ namespace CorelMcpHost.Tests
             var page = Make<corel.Page>("page",
                 ("get_Name", _ => "Page 1"), ("get_Index", _ => 1), ("get_SizeWidth", _ => 210.0),
                 ("get_SizeHeight", _ => 297.0), ("get_Shapes", _ => shapes), ("get_ActiveLayer", _ => layer),
-                ("get_Layers", _ => layers), ("get_BoundingBox", _ => area),
-                ("FindShapes", given => Of(Shapes, (corel.cdrShapeType)given[1])));
+                ("get_Layers", _ => layers), ("get_BoundingBox", _ => area));
             var pages = Make<corel.Pages>("pages", ("get_Count", _ => 1), ("get_Item", _ => page));
             Doc = Document("doc", "", "Untitled-1",
                 ("get_ActivePage", _ => page), ("get_ActiveLayer", _ => layer), ("get_Pages", _ => pages),
@@ -141,16 +141,53 @@ namespace CorelMcpHost.Tests
             }.Concat(answers).ToArray());
         }
 
-        private corel.ShapeRange Of(IEnumerable<corel.Shape> shapes, corel.cdrShapeType type)
+        /// <summary>Whether shapes are found by a query, as CorelDRAW finds its frames.</summary>
+        public bool Queries = true;
+
+        /// <summary>
+        /// What a layer, a group or a frame holds. It is looked through as CorelDRAW does it: into groups, not into frames.
+        /// </summary>
+        public corel.Shapes Holding(IList<corel.Shape> shapes)
         {
-            return Range(shapes.Where(one => one.Type == type).ToList());
+            IEnumerable<corel.Shape> Deep(IEnumerable<corel.Shape> among) => among.SelectMany(one =>
+                new[] { one }.Concat(one.Type == corel.cdrShapeType.cdrGroupShape ? Deep(one.Shapes.Cast<corel.Shape>()) : new corel.Shape[0]));
+            return Make<corel.Shapes>("shapes",
+                ("get_Count", _ => shapes.Count), ("get_Item", given => shapes[Convert.ToInt32(given[0]) - 1]),
+                ("GetEnumerator", _ => ((IEnumerable)shapes).GetEnumerator()),
+                ("FindShapes", given =>
+                {
+                    var (type, query) = ((corel.cdrShapeType)given[1], (string)given[3]);
+                    if (query != null && !(Queries && query == "!@com.powerclip.IsNull")) throw new ArgumentException("Syntax error");
+                    return Range(Deep(shapes).Where(one => (type == corel.cdrShapeType.cdrNoShape || one.Type == type) &&
+                                                           (query == null || one.PowerClip != null)).ToList());
+                }));
         }
 
         /// <summary>A page of this size, in the document's unit, and what is on it.</summary>
         public corel.Page Page(string name, double width, double height, params corel.Shape[] shapes)
         {
+            return Page(name, width, height, true, shapes);
+        }
+
+        /// <summary>One whose only layer may not go out with it.</summary>
+        public corel.Page Page(string name, double width, double height, bool printable, params corel.Shape[] shapes)
+        {
+            var layer = Make<corel.Layer>("layer", ("get_Printable", _ => printable), ("get_Shapes", _ => Holding(shapes)));
+            var layers = Make<corel.Layers>("layers", ("GetEnumerator", _ => ((IEnumerable)new[] { layer }).GetEnumerator()));
             return Make<corel.Page>("page", ("get_Name", _ => name), ("get_SizeWidth", _ => width),
-                ("get_SizeHeight", _ => height), ("FindShapes", given => Of(shapes, (corel.cdrShapeType)given[1])));
+                ("get_SizeHeight", _ => height), ("get_Layers", _ => layers), ("get_Shapes", _ => layer.Shapes));
+        }
+
+        /// <summary>A shape that shows of these what lies in it, or a group of them.</summary>
+        public corel.Shape Frame(params corel.Shape[] shapes)
+        {
+            var frame = Make<corel.PowerClip>("frame", ("get_Shapes", _ => Holding(shapes)));
+            return Rectangle(0, 0, 10, 10, ("get_PowerClip", _ => frame));
+        }
+
+        public corel.Shape Group(params corel.Shape[] shapes)
+        {
+            return Shape(corel.cdrShapeType.cdrGroupShape, 0, 0, 10, 10, null, ("get_Shapes", _ => Holding(shapes)));
         }
 
         private corel.Document First(corel.Document doc)
@@ -211,6 +248,7 @@ namespace CorelMcpHost.Tests
                 ("Close", _ => !dirty && Open.Remove(made)), // with changes it asks in a window, and nobody answers
                 ("get_Name", _ => name), ("get_FilePath", _ => folder),
                 ("get_FullFileName", _ => folder == "" ? "" : Path.Combine(folder, name)),
+                ("get_MasterPage", _ => Master),
                 ("get_Dirty", _ => dirty), ("set_Dirty", given => dirty = (bool)given[0]),
                 ("Save", _ =>
                 {

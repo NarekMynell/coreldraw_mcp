@@ -221,6 +221,14 @@ namespace CorelMcpHost.Tests
             Assert.Contains("Give a type", Api.Search("  "));
         }
 
+        [Fact]
+        public void One_step_further_is_looked_for_in_what_is_a_things_own()
+        {
+            Assert.Equal("Curve.SubPaths", Api.Inside("Shape", "subpaths").First());
+            Assert.Empty(Api.Inside("Shape", "ActiveDocument")); // everything leads to the program
+            Assert.Empty(Api.Inside("Layer", "Bottom")); // and to what it is in
+        }
+
         [Theory]
         [InlineData("Document", "PublishPDF", "PublishToPDF")]
         [InlineData("Shape", "Fil", "Fill")]

@@ -99,12 +99,12 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "list_shapes",
-                "List the shapes on the active layer in stacking order, 1-based from the top, with name, type, " +
+                "List the shapes on a layer in stacking order, 1-based from the top, with name, type, " +
                 "size and bottom-left corner.",
-                Schema.Object(new JsonObject()),
+                Schema.Object(new JsonObject { ["layer"] = Schema.Str("Which layer. Default: the active one.") }),
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
-                    var layer = RequireActiveLayer();
+                    var layer = ShapeTarget.ResolveLayer(args);
                     return new JsonObject
                     {
                         ["layer"] = layer.Name,
@@ -116,45 +116,28 @@ namespace CorelMcp.Tools
             registry.Define(
                 "get_shape_info",
                 "Get one shape's properties, selected by 1-based index or by name.",
-                Schema.Object(new JsonObject
-                {
-                    ["index"] = Schema.Integer("1-based shape index on the active layer."),
-                    ["name"] = Schema.Str("Shape name (used when index is omitted).")
-                }),
+                Schema.WithOne(),
                 args =>
                 {
                     int index = ToolArgs.Int(args, "index", 0);
-                    string name = ToolArgs.String(args, "name", null);
                     return CorelBridge.Run<JsonValue>(() =>
-                    {
-                        var layer = RequireActiveLayer();
-                        var shape = CorelJson.FindShape(layer, index, name);
-                        if (shape == null) throw new ToolArgumentException("Shape not found.");
-                        return CorelJson.ShapeToJson(shape, index > 0 ? index : -1);
-                    });
+                        CorelJson.ShapeToJson(ShapeTarget.ResolveOne(args), index > 0 ? index : -1));
                 });
 
             registry.Define(
                 "set_shape_position",
                 "Move a shape so that its bottom-left corner lies at x, y.",
-                Schema.Object(new JsonObject
-                {
-                    ["index"] = Schema.Integer("1-based index on the active layer."),
-                    ["name"] = Schema.Str("Shape name (used when index is omitted)."),
-                    ["x"] = Schema.Number("X of its left edge, in document units."),
-                    ["y"] = Schema.Number("Y of its bottom edge, in document units.")
-                }, "x", "y"),
+                Schema.Required(
+                    ("x", Schema.Number("X of its left edge, in document units.")),
+                    ("y", Schema.Number("Y of its bottom edge, in document units."))).WithOne(),
                 args =>
                 {
                     int index = ToolArgs.Int(args, "index", 0);
-                    string name = ToolArgs.String(args, "name", null);
                     double x = ToolArgs.Number(args, "x");
                     double y = ToolArgs.Number(args, "y");
                     return CorelBridge.Run<JsonValue>(() =>
                     {
-                        var layer = RequireActiveLayer();
-                        var shape = CorelJson.FindShape(layer, index, name);
-                        if (shape == null) throw new ToolArgumentException("Shape not found.");
+                        var shape = ShapeTarget.ResolveOne(args);
                         shape.SetPositionEx(corel.cdrReferencePoint.cdrBottomLeft, x, y);
                         return CorelJson.ShapeToJson(shape, index > 0 ? index : -1);
                     });
@@ -162,26 +145,21 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "delete_shape",
-                "Delete a shape from the active layer, selected by 1-based index or by name. To " +
+                "Delete the shapes the call names, never the mere selection. To " +
                 "regroup, reorder or move an existing object, use group_shapes, order_shape or " +
                 "move_shapes_to_layer instead: deleting and recreating it changes the artwork and " +
                 "loses anything the new shape does not reproduce.",
-                Schema.Object(new JsonObject
-                {
-                    ["index"] = Schema.Integer("1-based index on the active layer."),
-                    ["name"] = Schema.Str("Shape name (used when index is omitted).")
-                }),
+                Schema.WithTarget(),
                 args =>
                 {
-                    int index = ToolArgs.Int(args, "index", 0);
-                    string name = ToolArgs.String(args, "name", null);
+                    if (!ShapeTarget.IsNamed(args))
+                        throw new ToolArgumentException("Say which shapes: 'index', 'indices', 'name', 'type' or 'all'.");
                     return CorelBridge.Run<JsonValue>(() =>
                     {
-                        var layer = RequireActiveLayer();
-                        var shape = CorelJson.FindShape(layer, index, name);
-                        if (shape == null) throw new ToolArgumentException("Shape not found.");
-                        shape.Delete();
-                        return new JsonObject { ["deleted"] = true, ["remaining"] = layer.Shapes.Count };
+                        var layer = ShapeTarget.ResolveLayer(args);
+                        var shapes = ShapeTarget.Resolve(args);
+                        foreach (var shape in shapes) shape.Delete();
+                        return new JsonObject { ["deleted"] = shapes.Count, ["remaining"] = layer.Shapes.Count };
                     });
                 });
 

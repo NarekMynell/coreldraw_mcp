@@ -32,8 +32,8 @@ namespace CorelMcp.Tools
                 Description,
                 Schema.WithTarget(
                     ("range", Schema.Str(
-                        "'page' (default) renders the active page; 'selection' renders the shapes " +
-                        "matched by the selector, or the current selection when no selector is given.")),
+                        "'page' (the active one) or 'selection' (what is selected). Default: the shapes the call names, " +
+                        "all of a layer when it names only that, else the page.")),
                     ("maxSize", new JsonObject
                     {
                         ["type"] = "integer",
@@ -62,9 +62,7 @@ namespace CorelMcp.Tools
         {
             args = ToolArgs.Object(args);
 
-            var range = ToolArgs.String(args, "range", "page").Trim().ToLowerInvariant();
-            if (range != "page" && range != "selection")
-                throw new ToolArgumentException("'range' must be 'page' or 'selection'.");
+            var range = ExportTools.RangeOf(args, "page", "selection");
 
             var maxSize = ToolArgs.Int(args, "maxSize", 1200);
             if (maxSize < 200 || maxSize > 2400)
@@ -74,11 +72,6 @@ namespace CorelMcp.Tools
             if (format == "jpg") format = "jpeg";
             if (format != "png" && format != "jpeg")
                 throw new ToolArgumentException("'format' must be 'png' or 'jpeg'.");
-
-            var hasSelector = HasSelector(args);
-            if (range == "page" && hasSelector)
-                throw new ToolArgumentException(
-                    "A shape selector needs range:'selection'; with range:'page' the active page is rendered.");
 
             var group = ToolArgs.String(args, "group", null);
             if (range == "selection" && !string.IsNullOrEmpty(group))
@@ -94,23 +87,8 @@ namespace CorelMcp.Tools
                 MimeType = format == "png" ? "image/png" : "image/jpeg",
                 Inline = ToolArgs.Bool(args, "inline", true),
                 Refresh = ToolArgs.Bool(args, "refresh", false),
-                HasSelector = hasSelector
+                HasSelector = ShapeTarget.IsNamed(args)
             };
-        }
-
-        private static bool HasSelector(JsonObject args)
-        {
-            if (args == null) return false;
-            if (ToolArgs.Int(args, "index", 0) > 0) return true;
-
-            var indices = args["indices"] as JsonArray;
-            if (indices != null && indices.Count > 0) return true;
-
-            return !string.IsNullOrEmpty(ToolArgs.String(args, "name", null))
-                || !string.IsNullOrEmpty(ToolArgs.String(args, "type", null))
-                || ToolArgs.Bool(args, "all", false)
-                || !string.IsNullOrEmpty(ToolArgs.String(args, "layer", null))
-                || !string.IsNullOrEmpty(ToolArgs.String(args, "group", null));
         }
 
         private static JsonValue Execute(JsonObject args)
@@ -138,7 +116,7 @@ namespace CorelMcp.Tools
 
             if (options.Range == "selection")
             {
-                shapes = ShapeTarget.ResolveForSelection(args);
+                shapes = ShapeTarget.ResolveToShow(args);
                 var size = ExportTools.SelectionSizeMm(shapes, doc);
                 widthMm = size.widthMm;
                 heightMm = size.heightMm;
@@ -222,7 +200,7 @@ namespace CorelMcp.Tools
                 if (options.Range == "selection")
                 {
                     if (restoreSelection) previous = ShapeTarget.CaptureSelection(doc);
-                    ShapeTarget.ToRange(shapes).CreateSelection();
+                    ShapeTarget.Select(doc, shapes);
                 }
 
                 ExportTools.WriteRaster(

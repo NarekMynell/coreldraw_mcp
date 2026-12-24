@@ -44,8 +44,19 @@ namespace CorelMcpAddon.Tests
         [Fact]
         public void SelectorWithPageRangeIsRejected()
         {
-            var args = new JsonObject { ["name"] = "Title" };
+            var args = new JsonObject { ["name"] = "Title", ["range"] = "page" };
             Assert.Throws<ToolArgumentException>(() => PreviewTools.ParseOptions(args));
+        }
+
+        [Theory]
+        [InlineData("name")]
+        [InlineData("layer")]
+        [InlineData("type")]
+        public void A_selector_alone_is_what_is_looked_at(string argument)
+        {
+            var options = PreviewTools.ParseOptions(new JsonObject { [argument] = "text" });
+            Assert.Equal("selection", options.Range);
+            Assert.True(options.HasSelector);
         }
 
         [Fact]

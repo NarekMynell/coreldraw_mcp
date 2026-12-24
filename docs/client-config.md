@@ -157,7 +157,7 @@ Invoke-RestMethod $url -Method Post -ContentType 'application/json' -Body '{"jso
   `create_connector` (`straight`/`rightAngle`/`bspline`/`bezier`)
 - **text** — `create_text`, `create_paragraph_text`, `get_text`, `replace_text`,
   `convert_text_to_curves`, `convert_text_type`, `fit_text_to_path`, `place_text_inside`.
-  `get_text`, `replace_text` and the untargeted `convert_text_to_curves` cover **every page** of
+  `get_text`, `replace_text` and a `convert_text_to_curves` that chooses no shapes cover **every page** of
   the document, not just the active one, and the text inside groups and PowerClips.
 - **colour & fill** — `set_fill_color`, `set_fill_gradient`, `set_fill_pattern`,
   `set_fill_texture`, `set_fill_postscript`, `set_fill_none`,
@@ -180,7 +180,8 @@ Invoke-RestMethod $url -Method Post -ContentType 'application/json' -Body '{"jso
   `move_shapes_to_layer`, `delete_layer`
 - **layout** — `set_grid` (spacing, dot/line, snap), `add_guide`, `list_guides`, `delete_guides`
 - **export** — `export` (any format via `format`), plus the shortcuts `export_pdf`, `export_png`,
-  `export_svg`, `export_dxf`. All take `range: "page" | "all" | "selection"` (default `page`).
+  `export_svg`, `export_dxf`. They write the shapes the call names, all of a layer when it names only `layer`, else what
+  `range` says: `page` (default), `all` or `selection`. What was selected stays selected.
   Vector formats: `eps`, `ai`, `pdf`, `svg`, `svgz`, `dxf`, `plt`, `wmf`, `emf`. Raster formats:
   `png`, `jpg`, `tiff`, `gif`, `bmp`, `webp`, `psd`, `pcx`, `tga`. Raster export needs an
   explicit size (`dpi`, or `width`/`height`) and also takes `colors` (`rgb`, `cmyk`, `gray`, `bw`),
@@ -252,7 +253,10 @@ shape count.
 Every tool that takes the selector also accepts `indices`, so blending, grouping and boolean
 operations no longer need a prior `select_shapes`: `{"indices": [1,3]}` on `weld_shapes` is
 enough. `select_shapes` remains for when the user should see the highlight. `indices` wins over
-`index` for choosing shapes. `layer` and `group` only say where to look: alone they choose nothing.
+`index` for choosing shapes. `layer` and `group` only say where to look: alone they choose nothing,
+but for `preview` and the exports, where a layer alone is all that is on it.
+
+An argument a tool doesn't have is refused by its name, and nothing is done.
 
 `group_shapes` and `ungroup_shapes` restructure the objects that already exist: they move shapes
 into or out of a group without deleting or recreating anything, so their geometry, fill, outline

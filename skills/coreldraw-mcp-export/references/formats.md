@@ -7,7 +7,7 @@
 `pdf`, `svg`, `svgz`, `eps`, `ai`, `dxf`, `plt`, `wmf`, `emf`
 
 - No size argument is needed or used — vector output keeps the document geometry.
-- `range` still applies: `page` (active), `all`, `selection`.
+- What goes out is said as for every export: the shapes named, a `layer`, or `range`.
 - `dxf` is a CAD interchange format: it carries lines and curves, not fills or effects. Use it when
   the consumer is a laser cutter or a CAD tool, and tell the user what it drops.
 - `svg`/`svgz` are the portable choice for web and for re-import; text stays text unless converted
@@ -41,7 +41,8 @@ A size is mandatory: `dpi` between 18 and 1200, or `width`/`height` in pixels gi
 | `export_svg` | `export(format: "svg")` |
 | `export_dxf` | `export(format: "dxf")` |
 
-They take `path` and `range`. `export_png` still needs a size, `export_pdf` takes none. For anything
+They take `path` and what `export` takes for what goes out. `export_png` still needs a size and takes
+`colors` (`rgb`, `gray`, `bw`), `export_pdf` takes no size. For anything
 else — `jpg`, `tiff`, `eps`, `ai`, `webp`, `psd`, `plt`, `wmf`, `emf`, `gif`, `bmp`, `pcx`, `tga` —
 call `export` with `format`.
 

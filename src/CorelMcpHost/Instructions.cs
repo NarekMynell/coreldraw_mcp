@@ -24,7 +24,9 @@ namespace CorelMcp.Host
                 "- Text that is not Latin (Armenian, Cyrillic): `list_fonts` names the fonts that have its letters. " +
                 "CorelDRAW does not say when a font lacks them.\n" +
                 "- For cutting, everything must be a curve: text and effects are converted first, contours closed. " +
-                "`export_dxf` writes true size in millimetres.\n";
+                "`export_dxf` writes true size in millimetres.\n" +
+                "- `export_dxf` and `export_pdf` read the file back as a cutting table and a print shop do: it is done " +
+                "once `check` says `clean`. `check_dxf` and `check_pdf` do it to any other file.\n";
         }
     }
 }

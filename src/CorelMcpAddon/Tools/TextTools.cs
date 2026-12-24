@@ -235,42 +235,20 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "convert_text_to_curves",
-                "Convert text objects to curves (paths) across the document, on all pages.",
-                Schema.Object(new JsonObject
+                "Convert the chosen texts to curves (paths), inside groups and PowerClips too; with nothing chosen, " +
+                "every text of the document.",
+                Schema.WithTarget(),
+                args => CorelBridge.Run<JsonValue>(() =>
                 {
-                    ["index"] = Schema.Integer("Convert only the shape at this 1-based index on the active layer."),
-                    ["name"] = Schema.Str("Convert only the shape with this name.")
-                }),
-                args =>
-                {
-                    int index = ToolArgs.Int(args, "index", 0);
-                    string name = ToolArgs.String(args, "name", null);
-                    return CorelBridge.Run<JsonValue>(() =>
-                    {
-                        int converted = 0;
-                        if (index > 0 || !string.IsNullOrEmpty(name))
-                        {
-                            var layer = ShapeTools.RequireActiveLayer();
-                            var shape = CorelJson.FindShape(layer, index, name);
-                            if (shape == null) throw new ToolArgumentException("Shape not found.");
-                            if (shape.Type != corel.cdrShapeType.cdrTextShape)
-                                throw new ToolArgumentException("Shape is not a text object.");
-                            shape.ConvertToCurves();
-                            converted = 1;
-                        }
-                        else
-                        {
-                            var doc = DocumentTools.RequireActiveDocument();
-                            foreach (var shape in EnumerateDocumentTexts(doc))
-                            {
-                                shape.ConvertToCurves();
-                                converted++;
-                            }
-                        }
-                        Log.Info("Converted " + converted + " text object(s) to curves.");
-                        return new JsonObject { ["converted"] = converted };
-                    });
-                });
+                    var texts = new System.Collections.Generic.List<corel.Shape>();
+                    if (ShapeTarget.IsNamed(args)) AddTexts(ShapeTarget.Resolve(args), texts);
+                    else texts = EnumerateDocumentTexts(DocumentTools.RequireActiveDocument());
+                    if (texts.Count == 0 && ShapeTarget.IsNamed(args))
+                        throw new ToolArgumentException("There is no text among the chosen shapes.");
+                    foreach (var shape in texts) shape.ConvertToCurves();
+                    Log.Info("Converted " + texts.Count + " text object(s) to curves.");
+                    return new JsonObject { ["converted"] = texts.Count };
+                }));
         }
 
         /// <summary>Map the "alignment" argument to a cdrAlignment.</summary>
@@ -302,7 +280,7 @@ namespace CorelMcp.Tools
         }
 
         /// <summary>
-        /// Snapshot every shape of every page. Document.SelectableShapes only tracks the ACTIVE
+        /// Snapshot every shape of every page, the master page's too. Document.SelectableShapes only tracks the ACTIVE
         /// page, so document-wide editing has to walk the pages explicitly. Unlike
         /// SelectableShapes this also picks up locked and hidden shapes.
         /// </summary>
@@ -319,6 +297,7 @@ namespace CorelMcp.Tools
                 if (current == null) continue;
                 list.AddRange(EnumerateShapes(current.Shapes));
             }
+            list.AddRange(EnumerateShapes(CorelJson.Safe(() => document.MasterPage?.Shapes)));
             return list;
         }
 

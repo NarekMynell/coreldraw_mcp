@@ -39,8 +39,12 @@ namespace CorelMcp.Host
 
         private static string Near(string type, string name)
         {
-            var names = ApiIndex.Installed.Value.Near(type == null ? null : ApiIndex.Short(type), name);
-            return names.Length == 0 ? "" : " (near: " + string.Join(", ", names) + ")";
+            var api = ApiIndex.Installed.Value;
+            if (type != null) type = ApiIndex.Short(type);
+            var names = api.Near(type, name);
+            var inside = type == null ? new string[0] : api.Inside(type, name);
+            return (inside.Length == 0 ? "" : " (it has " + string.Join(", ", inside) + ")") +
+                   (names.Length == 0 ? "" : " (near: " + string.Join(", ", names) + ")");
         }
 
         private static string Signature(Diagnostic error, CSharpCompilation compilation)

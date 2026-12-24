@@ -111,8 +111,52 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void A_constant_with_a_slip_gets_its_name()
         {
-            Assert.Contains("near: cdrPDF", Refused("return cdrPdf;"));
+            Assert.Contains("near: cdrPDF", Refused("return cdrPDFF;"));
             Assert.Contains("go as numbers, this one is 3", Refused("dynamic f = null; f.Units = dxfMillimeters;"));
+        }
+
+        [Theory]
+        // one name, a type's, a named argument's, one of a call that may be of nothing, one of a type's own
+        [InlineData("return page.name;", "Name for name")]
+        [InlineData("shape one = layer.CreateRectangle2(0, 0, 1, 1); return page.Name;", "Shape for shape")]
+        [InlineData("layer.CreateRectangle2(X: 0, Y: 0, width: 1, Height: 1); return page.Name;", "x for X, y for Y, Width for width")]
+        [InlineData("return page?.name;", "Name for name")]
+        [InlineData("var all = new list<int> { 1 }; return page.Name;", "List for list")]
+        [InlineData("return layer.Shapes.cast<Shape>().Count() == 0 ? page.Name : null;", "Cast for cast")]
+        [InlineData("return cdrpdf == cdrPDF ? page.Name : null;", "cdrPDF for cdrpdf")]
+        // each is known only once the one before is right, and each is told once
+        [InlineData("return Doc.activepage.NAME;", "doc for Doc, ActivePage for activepage, Name for NAME")]
+        [InlineData("page.name.ToString();\nreturn page.name;", "Name for name")]
+        public void A_name_in_other_letters_is_put_right_and_told(string code, string told)
+        {
+            Assert.Equal("Page 1", Run(code)["result"].AsString());
+            Assert.Equal("C# tells capital letters from small ones, and these were put right: " + told + ".", Assert.Single(Notes.Take()));
+        }
+
+        [Fact]
+        public void What_only_looks_like_a_name_stays_as_it_was_written()
+        {
+            Assert.Equal("page.name", Run("/* page.name */ return \"page.name\";")["result"].AsString());
+            Assert.Empty(Notes.Take());
+            Assert.Equal("page.name Page 1", Run("return \"page.name \" + page.name;")["result"].AsString());
+            Notes.Take();
+        }
+
+        [Theory]
+        [InlineData("var ab = 1; var aB = 2; return AB;", "'AB' does not exist")] // either could be meant
+        [InlineData("return shape;", "'shape' does not exist")] // a type is no value
+        [InlineData("return page.name.Lenght;", "line 1, column 18")] // the rest is still wrong, and stands where it stood
+        public void Where_that_does_not_mend_it_nothing_runs(string code, string said)
+        {
+            Assert.Contains(said, Refused(code));
+            Notes.Take();
+        }
+
+        [Fact]
+        public void A_name_one_step_further_is_told()
+        {
+            Assert.Contains("(it has Curve.SubPaths", Refused("Shape one = null; return one.SubPaths.Count;"));
+            Assert.DoesNotContain("it has", Refused("Shape one = null; return one.Subpathes;"));
         }
 
         [Fact]

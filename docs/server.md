@@ -7,8 +7,9 @@ needed, no port is opened, and code that goes wrong stops in the server and not 
 It adds what the add-on can't do from inside:
 
 - **`run_code`**: C# against CorelDRAW's whole object model, in one call and one undo step. It compiles in about 10 ms
-  once warm. A mistake is answered with its line and the names or the signature that were meant. Code that runs past its
-  time limit, or that the client takes back, is stopped.
+  once warm. A name that is wrong only by its capital letters (`Subpaths`) is put right and told of, since a CorelDRAW
+  macro doesn't tell them apart; any other mistake is answered with its line and the names or the signature that were
+  meant. Code that runs past its time limit, or that the client takes back, is stopped.
 - **`search_api`**: the object model of the CorelDRAW installed here, offline: signatures, Corel's line about each member,
   constants, and the options of the export filters.
 - **`list_fonts`**: the installed fonts that have every letter of a text. CorelDRAW says nothing when a font lacks
@@ -23,21 +24,32 @@ It adds what the add-on can't do from inside:
   says it: `size`, `pieces`, `holes`, and `cutLayers`, whose names must be there. A file whose version could name its unit
   and doesn't is no clean one until `size` or the drawing itself proves its scale; R12 and R14 can't name one, and that is
   only noted. **`check_dxf`** does it to any DXF, with no CorelDRAW.
+- **`export_pdf` for a print shop**: every PDF is read back as a shop does before it takes a job (`check` in the answer):
+  its pages' size and bleed against the drawing's and the call's, what reaches the cut line and doesn't go on into the
+  bleed, and how near to it the rest comes, colours by kind and named inks by name, fonts that aren't in it, the coarsest
+  picture and the thinnest line as they are printed, the most ink, white that would print nothing, a part that breaks
+  off, the PDF/X standard it says it keeps. **`check_pdf`** does it to any PDF, with no CorelDRAW, against the `size`, `bleed`, `colors` and `dpi`
+  the call says. It reads the file itself, whatever it is packed with, and judges by the box round each thing: a round or
+  slanted one may lie farther from the cut line than it says.
+- **`page`** on `preview`, every export, `list_layers`, `list_objects` and `list_shapes`: a page by its number or name,
+  looked at or written in one call; the active one stays it.
 - **A CorelDRAW of its own** (`--background`): on a Windows desktop no screen shows. It never takes the focus, and it is
   never the one a person or another session works in: should Windows hand that one over, the call refuses it.
 - **Dialogs never hold a call for good.** In a CorelDRAW nobody sees they are closed as Cancel would and the answer says
   so: Windows' own and the ones CorelDRAW draws itself, with its main window shown or not. One that only shows how far a
   work is stays while CorelDRAW works. In a person's own, the answer says what the dialog asks. A CorelDRAW nobody sees
-  that won't let a dialog go, or answers nothing at all until the time limit, is ended. What CorelDRAW asks as it starts is
-  a person's to answer, and it is ended there unanswered; a window they have seen, and that comes at the next start all
-  the same, is closed then (`CORELDRAW_MCP_NOTICES`).
+  that won't let a dialog go, or answers nothing at all until the time limit, is ended.
+- **What it asks as it starts is a person's to answer**: a Cancel may cost them something, the backup of a drawing among
+  it. A CorelDRAW nobody sees is ended there unanswered, and the answer says what it asked. Only a message with one button
+  leaves nothing to decide: it is let go on, once a start, and its words are told.
 - **Corel's own window is read, not guessed at.** Its sign-in, its terms, a licence that has ended and mere word of a
-  licence come in windows that look alike to Windows. Where the page in it only says that the licence has days left, or
-  that a sign-in may wait, CorelDRAW is let go on by the button there that does no more, and the answer says so. All the
-  rest is a person's, seen before or not.
+  licence come in windows that look alike to Windows. Where the page in it, by Corel's own list of its pages, only says
+  that the licence has days left, or that a sign-in may wait, CorelDRAW is let go on by the button there that does no
+  more, and the answer says so. All the rest is a person's.
 - **A broken link is made anew.** When CorelDRAW was closed, the next call starts one and says so. When only the link to
   it broke, the answer says that CorelDRAW stands, and the next call links to the same one, with all that is open in it;
-  only one that nobody sees and that hangs, or lets nobody in, is ended. One it attaches to is set right first, unless
+  only one that nobody sees and that hangs, or lets nobody in, is ended. The server's own end links to it anew too, for
+  what isn't saved. One it attaches to is set right first, unless
   another session's code or batch runs in it: a step an earlier session left open is closed, and the screen it had
   switched off is drawn again.
 - **What an answer says was done was done.** That a save was refused or broke off (a full disk) CorelDRAW says only in a
@@ -87,7 +99,6 @@ Environment variables; a switch is off at `0`, `false`, `no` or `off`.
 | `CORELDRAW_MCP_BACKGROUND` | off | Says that this desktop is one no screen shows (`--background` sets it) |
 | `CORELDRAW_MCP_OWNER` | off | On such a desktop, ends its CorelDRAW with the server (`--background` sets it) |
 | `CORELDRAW_MCP_UNSAVED` | `%LOCALAPPDATA%\CorelMcp\unsaved` | Where what is not saved goes then, as `save_documents` puts it (below) |
-| `CORELDRAW_MCP_NOTICES` | none | The words of windows that stopped CorelDRAW as it started in the background (`asks`, below) and that a person has seen since, a line each. One that comes all the same, whatever numbers are in it, is closed as Cancel would, once a start; Corel's own never is |
 | `CORELDRAW_MCP_KEEPER` | off | Adds the tools of a program that keeps a CorelDRAW for its sessions (below) |
 
 `coreldraw-mcp call TOOL [JSON]` runs one tool from a command line, `--version` names the build.
@@ -98,9 +109,9 @@ With `CORELDRAW_MCP_KEEPER` on, four more tools, not meant for a model:
 
 | Tool | What it does |
 |---|---|
-| `start_coreldraw` | Attaches to the CorelDRAW on this desktop, or starts one; answers with its process, and with the `notices` it closed as that started, if any |
+| `start_coreldraw` | Attaches to the CorelDRAW on this desktop, or starts one; answers with its process, and with what that told as it started (`notices`: the days its licence has left, any message with one button), for a person to hear of |
 | `save_documents` `{folder}` | Saves every changed document into the folder: into its own `.cdr` when that is there, any other as a new one. So a file from elsewhere or from a read-only folder stays as it was, and the changes of one that can't be written aren't lost. `{saved, new: [{of, file}], failed}`: `new` names each new file and the one it came from, if any |
-| `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi, fewer where a page or a picture is so large that a phone couldn't hold it (a 6 x 3 m banner: 23). The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
+| `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi, fewer where a page or a picture, one in a frame or on the master page too, is so large that a phone couldn't hold it (a 6 x 3 m banner: 23). The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
 | `end_coreldraw` | Closes its documents and ends it; what isn't saved by then is lost (`{lost}`). Ended and not quit, it never writes its settings over those of the CorelDRAW a person works in |
 
 A failure only a person can help carries `"_meta": {"kind": "needs_person", "why", "asks"}`: `why` is `sign_in` (Corel's
@@ -121,7 +132,16 @@ versions merge:
 - `gray` is 0 (black) to 100 (white): CorelDRAW counts to 255. A colour is read in its own model and converted for the
   rest; a spot colour has its name.
 - What a tool sets has a name of its own (`patternIndex`, `fill`, `symbol`, `from`), for the selector's names chose the
-  shapes with it. `layer` or `group` alone is refused, where it took whatever was selected.
+  shapes with it. `layer` or `group` alone is refused, where it took whatever was selected; to look or export, a layer
+  alone is all that is on it.
+- An argument a tool doesn't have is refused by its name before anything is done, in a batch before its first step: it was
+  passed over, and `layers` for `layer` exported the whole page.
+- Shapes a call names are what is shown or exported, without `range` too (the page was), and what was selected is so again
+  afterwards. What CorelDRAW leaves out of a selection, locked or hidden, is a failure and no smaller file.
+- `list_shapes`, `get_shape_info`, `set_shape_position` and `delete_shape` know every layer, and `delete_shape` more than
+  one shape; it never takes the selection for them. `set_object_name` takes an index too.
+- What belongs to the whole document is the master page's as well: its texts are found, replaced and made curves.
+- Numbers in answers end at a millionth: CorelDRAW counts in inches, and one came as 22.535590277777779.
 - An import that brings nothing in, a file that isn't there and one that doesn't open are failures.
 - `save_document_as` with `version` writes a copy for an older CorelDRAW, checked by the version the file itself names;
   a document whose file is an older version's says so before and after it is saved.
@@ -141,12 +161,14 @@ of the compiler is one change in three places: `build.ps1` (its version and hash
 
 On CorelDRAW 2024 (25.2.1) alone: the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW
 started with `--background` has all its windows on the hidden desktop, and that one which stops at its sign-in is ended
-and told of in 11 s. Each of the 42 pages Corel keeps on a PC for that window was shown in a stand-in's: the six that
-only tell of days left, and the sign-in where it may wait, are passed, no other is. For 2025 and 2026 it is built the
+and told of in 11 s. Every page Corel keeps on a PC for that window, a subscription's and a trial's, was shown in a
+stand-in's: those that only tell of days left, and the sign-in where it may wait, are passed, no other is. For 2025 and 2026 it is built the
 same way, against their own interop, and was never tried.
 `list_fonts` agrees with the letter tables in the font files themselves (425 fonts, 19 of them with every Armenian
 letter, in 0.3 s with the server's start). How a whole file ends was read off real ones: the 185 drawings and templates
-that come with CorelDRAW, and 939 SVG files it had exported (6 of them in UTF-16).
+that come with CorelDRAW, and 939 SVG files it had exported (6 of them in UTF-16). What `check_pdf` says of 13 PDFs that
+CorelDRAW had made (versions 12 to 2020) was held against MuPDF: the same pages, sizes and coarsest pictures, and every
+thing on them where MuPDF has it.
 
 Not tried live yet, for the CorelDRAW at hand was not signed in: drawing, pictures, exports (the DXF's options among
 them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own. To look at first: which windows

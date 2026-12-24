@@ -69,7 +69,7 @@ namespace CorelMcp.Tools
                 "doesn't name is as in the document's own PDF settings, which stay as they are.",
                 Schema.Required(("path", Schema.Str("Destination .pdf file path.")))
                       .WithTarget(
-                          ("range", Schema.Str("'page' (default), 'all' or 'selection'.")),
+                          ("range", Schema.Str(RangeHelp)),
                           ("colors", Schema.Str("native (each as it is drawn), rgb, cmyk or gray.")),
                           ("bleed", Schema.Number(
                               "How far round the page the PDF goes on, in document units; what is drawn there fills it. " +
@@ -95,7 +95,7 @@ namespace CorelMcp.Tools
                     ("path", Schema.Str("Full path of the file to write; must stay inside AllowedRoots when that is set.")),
                     ("format", Schema.Str("File format without the leading dot, e.g. eps, pdf, svg, dxf, png, jpg.")))
                       .WithTarget(
-                          ("range", Schema.Str("'page' (default), 'all' or 'selection'.")),
+                          ("range", Schema.Str(RangeHelp)),
                           ("dpi", Schema.Integer("Raster resolution in dots per inch.")),
                           ("width", Schema.Integer("Output width in pixels; overrides 'dpi'.")),
                           ("height", Schema.Integer("Output height in pixels; overrides 'dpi'.")),
@@ -125,10 +125,9 @@ namespace CorelMcp.Tools
                         if (format == "pdf") return PublishPdf(args, path);
 
                         var doc = DocumentTools.RequireActiveDocument();
-                        var range = ResolveRange(args, out var selection);
-                        return entry.raster
+                        return Ranged(args, doc, (range, selection) => entry.raster
                             ? ExportRaster(args, path, format, entry.filter, doc, range, selection)
-                            : ExportVector(doc, path, format, entry.filter, range);
+                            : ExportVector(doc, path, format, entry.filter, range));
                     });
                 });
 
@@ -138,10 +137,11 @@ namespace CorelMcp.Tools
                 "Needs an explicit size: pass 'dpi', or 'width'/'height'.",
                 Schema.Required(("path", Schema.Str("Destination .png file path.")))
                       .WithTarget(
-                          ("range", Schema.Str("'page' (default), 'all' or 'selection'.")),
+                          ("range", Schema.Str(RangeHelp)),
                           ("dpi", Schema.Integer("Raster resolution in dots per inch.")),
                           ("width", Schema.Integer("Output width in pixels; overrides 'dpi'.")),
                           ("height", Schema.Integer("Output height in pixels; overrides 'dpi'.")),
+                          ("colors", Schema.Str("rgb (default), gray or bw (black and white, no grey between).")),
                           ("transparent", Schema.Bool("Transparent background (alpha). Default false.")),
                           ("antiAliasing", Schema.Str("none, normal (default) or supersampling.")),
                           ("dithered", Schema.Bool("Dither the output. Default false.")),
@@ -154,8 +154,8 @@ namespace CorelMcp.Tools
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var doc = DocumentTools.RequireActiveDocument();
-                        var range = ResolveRange(args, out var selection);
-                        return ExportRaster(args, path, "png", corel.cdrFilter.cdrPNG, doc, range, selection);
+                        return Ranged(args, doc, (range, selection) =>
+                            ExportRaster(args, path, "png", corel.cdrFilter.cdrPNG, doc, range, selection));
                     });
                 });
 
@@ -163,14 +163,14 @@ namespace CorelMcp.Tools
                 "export_svg",
                 "Export the active page (or the chosen shapes) to an SVG file.",
                 Schema.Required(("path", Schema.Str("Destination .svg file path.")))
-                      .WithTarget(("range", Schema.Str("'page' (default), 'all' or 'selection'."))),
+                      .WithTarget(("range", Schema.Str(RangeHelp))),
                 args => VectorShortcut(args, "svg", corel.cdrFilter.cdrSVG));
 
             registry.Define(
                 "export_dxf",
                 "Export the active page (or the chosen shapes) to a DXF file (for laser cutting / CAD).",
                 Schema.Required(("path", Schema.Str("Destination .dxf file path.")))
-                      .WithTarget(("range", Schema.Str("'page' (default), 'all' or 'selection'."))),
+                      .WithTarget(("range", Schema.Str(RangeHelp))),
                 args => VectorShortcut(args, "dxf", corel.cdrFilter.cdrDXF));
         }
 
@@ -180,8 +180,7 @@ namespace CorelMcp.Tools
             return CorelBridge.Run<JsonValue>(() =>
             {
                 var doc = DocumentTools.RequireActiveDocument();
-                var range = ResolveRange(args, out _);
-                return ExportVector(doc, path, format, filter, range);
+                return Ranged(args, doc, (range, _) => ExportVector(doc, path, format, filter, range));
             });
         }
 
@@ -200,14 +199,11 @@ namespace CorelMcp.Tools
         private static JsonValue PublishPdf(JsonObject args, string path)
         {
             var doc = DocumentTools.RequireActiveDocument();
-            var range = ResolveRange(args, out var selection);
             // Publishing to PDF ignores the active page unless PublishRange is set explicitly:
             // left alone, CorelDRAW quietly publishes the whole document. cdrExportRange and
             // pdfExportRange share their numeric values (whole 0 / page 1 / selection 2).
-            var publish = selection != null
-                ? corel.pdfExportRange.pdfSelection
-                : (corel.pdfExportRange)(int)range;
-            return Publish(doc, path, publish, PdfOptions(args, doc));
+            return Ranged(args, doc, (range, _) =>
+                Publish(doc, path, (corel.pdfExportRange)(int)range, PdfOptions(args, doc)));
         }
 
         /// <summary>The PDF settings a call names.</summary>
@@ -351,33 +347,52 @@ namespace CorelMcp.Tools
                         : "Export produced no file at '" + full + "' (tried Export, ExportEx and ExportBitmap).");
         }
 
+        internal const string RangeHelp =
+            "'page' (the active one), 'all' (every page) or 'selection' (what is selected). Default: the shapes the call " +
+            "names, all of a layer when it names only that, else the page.";
+
         /// <summary>
-        /// Resolve the export range from the "range" argument. "page" (the default) exports the
-        /// active page, "all" every page; "selection" resolves the chosen shapes (via the standard
-        /// selector, or the current CorelDRAW selection), makes them the selection and returns
-        /// <c>cdrSelection</c> — <paramref name="selection"/> is then the resolved shapes.
+        /// What a call wants: what its "range" says; without one the shapes it names, else the page. One that names
+        /// shapes and another range too asks for two things, and gets neither.
+        /// </summary>
+        internal static string RangeOf(JsonObject args, params string[] known)
+        {
+            var named = ShapeTarget.IsNamed(args);
+            var value = ToolArgs.String(args, "range", named ? "selection" : "page").Trim().ToLowerInvariant();
+            if (!known.Contains(value))
+                throw new ToolArgumentException("'range' must be '" + string.Join("', '", known.Take(known.Length - 1)) +
+                                                "' or '" + known.Last() + "'.");
+            if (named && value != "selection")
+                throw new ToolArgumentException(
+                    "'range' is '" + value + "', and the call names shapes or a layer too. Leave 'range' out for these " +
+                    "alone, or leave them out for all of it.");
+            return value;
+        }
+
+        /// <summary>
+        /// Run an export of what the call wants: the active page, every page, or the chosen shapes (by the standard
+        /// selector, or the current selection), which it is given too. Shapes the call names are the selection while it
+        /// runs; what was selected is so again afterwards, for an export only looks at the drawing.
         /// Runs on the CorelDRAW thread.
         /// </summary>
-        internal static corel.cdrExportRange ResolveRange(JsonObject args, out List<corel.Shape> selection)
+        internal static T Ranged<T>(JsonObject args, corel.Document doc,
+            Func<corel.cdrExportRange, List<corel.Shape>, T> export)
         {
-            var value = ToolArgs.String(args, "range", "page").Trim().ToLowerInvariant();
-            if (value == "page")
-            {
-                selection = null;
-                return corel.cdrExportRange.cdrCurrentPage;
-            }
-            if (value == "all")
-            {
-                selection = null;
-                return corel.cdrExportRange.cdrAllPages;
-            }
-            if (value != "selection")
-                throw new ToolArgumentException("'range' must be 'page', 'all' or 'selection'.");
+            var value = RangeOf(args, "page", "all", "selection");
+            if (value == "page") return export(corel.cdrExportRange.cdrCurrentPage, null);
+            if (value == "all") return export(corel.cdrExportRange.cdrAllPages, null);
 
-            var shapes = ShapeTarget.ResolveForSelection(args);
-            ShapeTarget.ToRange(shapes).CreateSelection();
-            selection = shapes;
-            return corel.cdrExportRange.cdrSelection;
+            var shapes = ShapeTarget.ResolveToShow(args);
+            var before = ShapeTarget.IsNamed(args) ? ShapeTarget.CaptureSelection(doc) : null;
+            try
+            {
+                ShapeTarget.Select(doc, shapes);
+                return export(corel.cdrExportRange.cdrSelection, shapes);
+            }
+            finally
+            {
+                if (before != null) ShapeTarget.RestoreSelection(doc, before);
+            }
         }
 
         /// <summary>Bounding-box width and height of the shapes, converted to millimetres.</summary>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using CorelMcp.Json;
 using CorelMcp.Corel;
 using corel = Corel.Interop.VGCore;
@@ -60,6 +61,14 @@ namespace CorelMcp.Tools
             }
 
             return ResolveIn(layer.Shapes, "layer '" + layer.Name + "'", index, name, type);
+        }
+
+        /// <summary>The one shape a call names, by its index or its name; of several with that name, the top one.</summary>
+        internal static corel.Shape ResolveOne(JsonObject args)
+        {
+            if (ToolArgs.Int(args, "index", 0) <= 0 && string.IsNullOrEmpty(ToolArgs.String(args, "name", null)))
+                throw new ToolArgumentException("Say which shape: 'index' or 'name'.");
+            return Resolve(args)[0];
         }
 
         /// <summary>
@@ -145,6 +154,64 @@ namespace CorelMcp.Tools
                     "Objects inside group '" + group + "' cannot be put into a CorelDRAW selection. " +
                     "Ungroup it first, or address the group itself.");
             return Resolve(args);
+        }
+
+        /// <summary>Whether a call names shapes, or a place where they are, by any argument of the selector.</summary>
+        internal static bool IsNamed(JsonObject args)
+        {
+            return IsChosen(args)
+                || !string.IsNullOrEmpty(ToolArgs.String(args, "layer", null))
+                || !string.IsNullOrEmpty(ToolArgs.String(args, "group", null));
+        }
+
+        /// <summary>Whether it says which shapes there.</summary>
+        private static bool IsChosen(JsonObject args)
+        {
+            var indices = args?["indices"];
+            return indices != null && indices.Type != JsonType.Null
+                || ToolArgs.Int(args, "index", 0) > 0
+                || !string.IsNullOrEmpty(ToolArgs.String(args, "name", null))
+                || !string.IsNullOrEmpty(ToolArgs.String(args, "type", null))
+                || ToolArgs.Bool(args, "all", false);
+        }
+
+        /// <summary>
+        /// The shapes a picture or an export is of. A layer alone means all that is on it: nothing there is changed, so
+        /// the call needn't say "all" too.
+        /// </summary>
+        internal static List<corel.Shape> ResolveToShow(JsonObject args)
+        {
+            if (IsNamed(args) && !IsChosen(args))
+            {
+                var whole = new JsonObject { ["all"] = true };
+                foreach (var one in args.Keys)
+                    if (one != "all") whole[one] = args[one];
+                args = whole;
+            }
+            return ResolveForSelection(args);
+        }
+
+        /// <summary>
+        /// Make these the selection. CorelDRAW leaves out what is locked or hidden and says nothing of it: "the
+        /// selection" would then be written without them.
+        /// </summary>
+        internal static void Select(corel.Document doc, List<corel.Shape> shapes)
+        {
+            ToRange(shapes).CreateSelection();
+            var held = CorelJson.SafeInt(() => doc.SelectionRange.Count);
+            if (held == null || held >= shapes.Count) return;
+            var closed = shapes.Count(IsClosed);
+            if (held > 0 && closed == 0) return; // an effect goes with the shape it is on
+            throw new InvalidOperationException(
+                "CorelDRAW selects " + held + " of the " + shapes.Count + " shapes, and nothing else would go out" +
+                (closed == 0 ? "." : ": " + closed + " of them " + (closed == 1 ? "is" : "are") + " locked or hidden, or " +
+                 "on a layer that is (list_layers). Unlock them first: set_locked, set_layer."));
+        }
+
+        private static bool IsClosed(corel.Shape shape)
+        {
+            return CorelJson.Safe(() => shape.Locked || !shape.Visible || !shape.Layer.Editable || !shape.Layer.Visible
+                ? "closed" : null) != null;
         }
 
         /// <summary>The layer a tool call targets: "layer" when given, otherwise the active one.</summary>
@@ -414,19 +481,15 @@ namespace CorelMcp.Tools
         }
 
         /// <summary>
-        /// Copy of <paramref name="args"/> with the value of <paramref name="key"/> exposed
-        /// under "color", so a tool can read a differently named colour argument.
+        /// The colour a tool calls by its own name <paramref name="key"/>, for <see cref="ResolveColor"/>: hex, or
+        /// "C,M,Y,K" as a print shop mixes it.
         /// </summary>
         public static JsonObject WithColor(JsonObject args, string key)
         {
-            var copy = new JsonObject();
-            foreach (var name in args.Keys) copy[name] = args[name];
-
-            var value = args[key];
-            if (value == null || value.Type == JsonType.Null)
+            var said = ToolArgs.String(args, key, null);
+            if (string.IsNullOrWhiteSpace(said))
                 throw new ToolArgumentException("Missing colour argument '" + key + "'.");
-            copy["color"] = value;
-            return copy;
+            return new JsonObject { [said.Contains(",") ? "cmyk" : "color"] = said };
         }
 
         /// <summary>Apply an action to every resolved shape and report how many were changed.</summary>

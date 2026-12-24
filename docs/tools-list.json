@@ -111,9 +111,9 @@
     {
       "name": "convert_text_to_curves",
       "required": [],
-      "optional": ["index", "name"],
-      "selector": false,
-      "description": "Convert text objects to curves (paths) across the document, on all pages."
+      "optional": [],
+      "selector": true,
+      "description": "Convert the chosen texts to curves (paths), inside groups and PowerClips too; with nothing chosen, every text of the document."
     },
     {
       "name": "convert_text_type",
@@ -251,9 +251,9 @@
     {
       "name": "delete_shape",
       "required": [],
-      "optional": ["index", "name"],
-      "selector": false,
-      "description": "Delete a shape from the active layer, selected by 1-based index or by name. To regroup, reorder or move an existing object, use group_shapes, order_shape or move_shapes_to_layer instead: deleting and recreating it changes the artwork and loses anything the new shape does not reproduce."
+      "optional": [],
+      "selector": true,
+      "description": "Delete the shapes the call names, never the mere selection. To regroup, reorder or move an existing object, use group_shapes, order_shape or move_shapes_to_layer instead: deleting and recreating it changes the artwork and loses anything the new shape does not reproduce."
     },
     {
       "name": "distort_shape",
@@ -307,7 +307,7 @@
     {
       "name": "export_png",
       "required": ["path"],
-      "optional": ["range", "dpi", "width", "height", "transparent", "antiAliasing", "dithered", "colorProfile", "maintainLayers", "compression"],
+      "optional": ["range", "dpi", "width", "height", "colors", "transparent", "antiAliasing", "dithered", "colorProfile", "maintainLayers", "compression"],
       "selector": true,
       "description": "Export the active page (or the chosen shapes) to a PNG file. Needs an explicit size: pass 'dpi', or 'width'/'height'."
     },
@@ -391,7 +391,7 @@
     {
       "name": "get_shape_info",
       "required": [],
-      "optional": ["index", "name"],
+      "optional": ["index", "name", "layer", "group"],
       "selector": false,
       "description": "Get one shape's properties, selected by 1-based index or by name."
     },
@@ -475,9 +475,9 @@
     {
       "name": "list_shapes",
       "required": [],
-      "optional": [],
+      "optional": ["layer"],
       "selector": false,
-      "description": "List the shapes on the active layer in stacking order, 1-based from the top, with name, type, size and bottom-left corner."
+      "description": "List the shapes on a layer in stacking order, 1-based from the top, with name, type, size and bottom-left corner."
     },
     {
       "name": "move_shape",
@@ -691,10 +691,10 @@
     },
     {
       "name": "set_object_name",
-      "required": ["path", "name"],
-      "optional": ["layer"],
+      "required": ["name"],
+      "optional": ["path", "index", "layer"],
       "selector": false,
-      "description": "Give a name to an object or a group. Address it by 'path' as reported by list_objects: \"Layer / Group / Object\". When the first element is not a layer name the path is taken relative to the active layer (or to 'layer')."
+      "description": "Name an object or a group, by its 'index' on the layer or by 'path' as reported by list_objects: \"Layer / Group / Object\". When the first element is not a layer name the path is taken relative to the active layer (or to 'layer')."
     },
     {
       "name": "set_outline_arrow",
@@ -741,7 +741,7 @@
     {
       "name": "set_shape_position",
       "required": ["x", "y"],
-      "optional": ["index", "name"],
+      "optional": ["index", "name", "layer", "group"],
       "selector": false,
       "description": "Move a shape so that its bottom-left corner lies at x, y."
     },
