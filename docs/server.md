@@ -96,7 +96,7 @@ With `CORELDRAW_MCP_KEEPER` on, four more tools, not meant for a model:
 |---|---|
 | `start_coreldraw` | Attaches to the CorelDRAW on this desktop, or starts one; answers with its process, and with the `notices` it closed as that started, if any |
 | `save_documents` `{folder}` | Saves every changed document into the folder: into its own `.cdr` when that is there, any other as a new one. So a file from elsewhere or from a read-only folder stays as it was, and the changes of one that can't be written aren't lost. `{saved, new: [{of, file}], failed}`: `new` names each new file and the one it came from, if any |
-| `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi, fewer on a page so large that a phone couldn't hold them (a 6 x 3 m banner: 23). The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
+| `export_web_pdf` `{path, document?}` | One PDF for a screen: every page, RGB, text as curves, pictures at 200 dpi, fewer where a page or a picture is so large that a phone couldn't hold it (a 6 x 3 m banner: 23). The document and its own PDF settings stay as they were. `{document, pdf, pages: [{name, width, height}]}` |
 | `end_coreldraw` | Closes its documents and ends it; what isn't saved by then is lost (`{lost}`). Ended and not quit, it never writes its settings over those of the CorelDRAW a person works in |
 
 A failure only a person can help carries `"_meta": {"kind": "needs_person", "why", "asks"}`: `why` is `sign_in` (Corel's
@@ -121,7 +121,8 @@ versions merge:
 - An import that brings nothing in, a file that isn't there and one that doesn't open are failures.
 - `save_document_as` with `version` writes a copy for an older CorelDRAW, checked by the version the file itself names;
   a document whose file is an older version's says so before and after it is saved.
-- `export_pdf` takes a print shop's settings and refuses to publish without one of them; `export` takes `colors`.
+- `export_pdf` takes a print shop's settings and refuses to publish without one of them, and the document's own are what
+  they were afterwards, those that changed along with another too; `export` takes `colors`.
 
 ```powershell
 dotnet build src/CorelMcpHost/CorelMcpHost.csproj -c Release -p:CorelDrawVersion=25

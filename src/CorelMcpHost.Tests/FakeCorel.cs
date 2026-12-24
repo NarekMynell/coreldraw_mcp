@@ -105,7 +105,8 @@ namespace CorelMcpHost.Tests
             var page = Make<corel.Page>("page",
                 ("get_Name", _ => "Page 1"), ("get_Index", _ => 1), ("get_SizeWidth", _ => 210.0),
                 ("get_SizeHeight", _ => 297.0), ("get_Shapes", _ => shapes), ("get_ActiveLayer", _ => layer),
-                ("get_Layers", _ => layers), ("get_BoundingBox", _ => area));
+                ("get_Layers", _ => layers), ("get_BoundingBox", _ => area),
+                ("FindShapes", given => Of(Shapes, (corel.cdrShapeType)given[1])));
             var pages = Make<corel.Pages>("pages", ("get_Count", _ => 1), ("get_Item", _ => page));
             Doc = Document("doc", "", "Untitled-1",
                 ("get_ActivePage", _ => page), ("get_ActiveLayer", _ => layer), ("get_Pages", _ => pages),
@@ -138,6 +139,18 @@ namespace CorelMcpHost.Tests
                 ("get_SizeWidth", _ => shapes.Max(one => one.RightX) - shapes.Min(one => one.LeftX)),
                 ("get_SizeHeight", _ => shapes.Max(one => one.TopY) - shapes.Min(one => one.BottomY))
             }.Concat(answers).ToArray());
+        }
+
+        private corel.ShapeRange Of(IEnumerable<corel.Shape> shapes, corel.cdrShapeType type)
+        {
+            return Range(shapes.Where(one => one.Type == type).ToList());
+        }
+
+        /// <summary>A page of this size, in the document's unit, and what is on it.</summary>
+        public corel.Page Page(string name, double width, double height, params corel.Shape[] shapes)
+        {
+            return Make<corel.Page>("page", ("get_Name", _ => name), ("get_SizeWidth", _ => width),
+                ("get_SizeHeight", _ => height), ("FindShapes", given => Of(shapes, (corel.cdrShapeType)given[1])));
         }
 
         private corel.Document First(corel.Document doc)

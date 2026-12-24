@@ -21,6 +21,7 @@ namespace CorelMcpHost.Tests
         private readonly corel.PDFVBASettings _settings;
         private corel.cdrUnit _unit = corel.cdrUnit.cdrMillimeter;
         private string _published;
+        private string _dots;
 
         public PrintingTests(CorelThread thread)
         {
@@ -92,6 +93,33 @@ namespace CorelMcpHost.Tests
             Assert.False(settings.CropMarks);
         }
 
+        [Fact]
+        public void What_a_standard_changes_along_is_set_back_too()
+        {
+            // Setting one sets others, there and back.
+            var version = corel.pdfVersion.pdfVersion13;
+            var colors = corel.pdfColorMode.pdfRGB;
+            var fonts = false;
+            void Changes()
+            {
+                colors = corel.pdfColorMode.pdfCMYK;
+                fonts = true;
+            }
+            _fake.Open.Clear();
+            _fake.Open.Add(Document(Settings(
+                ("get_pdfVersion", _ => version),
+                ("set_pdfVersion", given => { version = (corel.pdfVersion)given[0]; Changes(); return null; }),
+                ("get_ColorMode", _ => colors), ("set_ColorMode", given => colors = (corel.pdfColorMode)given[0]),
+                ("get_EmbedFonts", _ => fonts), ("set_EmbedFonts", given => fonts = (bool)given[0]),
+                ("get_Startup", _ => throw new InvalidOperationException("no answer")))));
+
+            Publish(("standard", "x1a"));
+
+            Assert.Contains("pdfCMYK", _published);
+            Assert.Contains("pdfVersionPDFX1a", _published);
+            Assert.Equal((corel.pdfVersion.pdfVersion13, corel.pdfColorMode.pdfRGB, false), (version, colors, fonts));
+        }
+
         [Theory]
         [InlineData("colors", "pantone", "'colors' must be one of native, rgb, cmyk, gray.")]
         [InlineData("standard", "a1", "'standard' must be one of x1a, x3, x4.")]
@@ -128,20 +156,37 @@ namespace CorelMcpHost.Tests
         // ------------------------------------------------------------ the web's PDF
 
         [Theory]
-        [InlineData(210, 297, 200, 406)] // A4
-        [InlineData(6000, 3000, 23, 23)] // a banner: 16 megapixels in all
-        [InlineData(20000, 6000, 18, 18)]
-        public void The_webs_pictures_are_as_fine_as_a_phone_can_hold(double width, double height, int dots, int mono)
+        [InlineData(210, 297, 200, "200 200 406")] // A4, with a picture on it
+        [InlineData(6000, 3000, 2000, "23 23 23")] // a banner: 16 megapixels in all
+        [InlineData(20000, 6000, 2000, "9 9 9")] // a whole facade
+        [InlineData(210, 297, 5000, "20 20 20")] // a picture that goes on far beyond its page
+        public void The_webs_pictures_are_as_fine_as_a_phone_can_hold(double width, double height, double picture, string dots)
         {
-            var page = _fake.Make<corel.Page>("page", ("get_SizeWidth", _ => width), ("get_SizeHeight", _ => height));
+            Web(_settings, width, height, picture);
+            Assert.Equal(dots, _dots);
+        }
+
+        [Fact]
+        public void One_that_takes_no_coarser_pictures_gives_the_coarsest_it_does()
+        {
+            var fine = 300;
+            Web(Settings(("get_ColorResolution", _ => fine), ("set_ColorResolution", given =>
+            {
+                if ((int)given[0] < 18) throw new ArgumentException("out of range");
+                return fine = (int)given[0];
+            })), 20000, 6000, 2000);
+            Assert.Equal("18 9 9", _dots);
+            Assert.Equal(300, fine);
+        }
+
+        private void Web(corel.PDFVBASettings settings, double width, double height, double picture)
+        {
+            var page = _fake.Page("Page 1", width, height, _fake.Rectangle(0, 0, 90000, 90000),
+                _fake.Shape(corel.cdrShapeType.cdrBitmapShape, 0, 0, picture, picture));
             _fake.Open.Clear();
-            _fake.Open.Add(Document(_settings, ("get_Pages", _ => _fake.Make<corel.Pages>("pages",
+            _fake.Open.Add(Document(settings, ("get_Pages", _ => _fake.Make<corel.Pages>("pages",
                 ("get_Count", __ => 1), ("get_Item", __ => page)))));
-
             WebPdf.Write(_fake.App, null, Path.Combine(_folder, "web.pdf"));
-
-            Assert.Contains("pdf.set_ColorResolution(" + dots + ")", _fake.Calls);
-            Assert.Contains("pdf.set_MonoResolution(" + mono + ")", _fake.Calls);
         }
 
         private void Publish(params (string name, JsonValue value)[] given)
@@ -177,7 +222,11 @@ namespace CorelMcpHost.Tests
         {
             object Write(object[] given)
             {
-                if (given.Length == 1) _published = Now();
+                if (given.Length == 1)
+                {
+                    _published = Now();
+                    _dots = settings.ColorResolution + " " + settings.GrayResolution + " " + settings.MonoResolution;
+                }
                 File.WriteAllBytes((string)given[0], _fake.Writes((string)given[0]));
                 return null;
             }

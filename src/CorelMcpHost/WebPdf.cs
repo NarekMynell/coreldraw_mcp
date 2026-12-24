@@ -19,6 +19,9 @@ namespace CorelMcp.Host
         /// </summary>
         private const double MostDots = 16e6;
 
+        /// <summary>The coarsest CorelDRAW is known to take; a coarser one is tried over it.</summary>
+        private const int Coarse = 18;
+
         /// <summary>What it is written with, whatever is drawn; a setting this CorelDRAW lacks is left out.</summary>
         private static readonly (string name, object value)[] Settings =
         {
@@ -63,11 +66,11 @@ namespace CorelMcp.Host
             var folder = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
             var dots = Dots(doc);
-            var settings = Settings.Concat(new (string, object)[]
+            var settings = Settings.Concat(new[] { Math.Max(Coarse, dots), dots }.SelectMany(fine => new (string, object)[]
             {
-                ("ColorResolution", Math.Min(200, dots)), ("GrayResolution", Math.Min(200, dots)),
-                ("MonoResolution", Math.Min(600, dots))
-            });
+                ("ColorResolution", Math.Min(200, fine)), ("GrayResolution", Math.Min(200, fine)),
+                ("MonoResolution", Math.Min(600, fine))
+            }));
             WholeExport.Make(path, "pdf", () => ExportTools.WithDocumentPreserved(doc,
                 () => PdfSettings.With(doc, settings, false, () => ExportTools.PublishAll(doc, path))));
             var pages = new JsonArray();
@@ -84,17 +87,21 @@ namespace CorelMcp.Host
             return new JsonObject { ["document"] = doc.FullFileName, ["pdf"] = path, ["pages"] = pages };
         }
 
-        /// <summary>How many dots an inch a picture as large as the largest page may have.</summary>
+        /// <summary>How many dots an inch the largest may have, a page or a picture that goes on beyond its own.</summary>
         private static int Dots(corel.Document doc)
         {
+            double Inches(double width, double height) =>
+                Units.ToMillimeters(width, doc) / Units.MmPerInch * Units.ToMillimeters(height, doc) / Units.MmPerInch;
             var largest = 0.0;
             for (var i = 1; i <= doc.Pages.Count; i++)
             {
                 var page = doc.Pages[i];
-                largest = Math.Max(largest, Units.ToMillimeters(page.SizeWidth, doc) / Units.MmPerInch *
-                                            Units.ToMillimeters(page.SizeHeight, doc) / Units.MmPerInch);
+                largest = Math.Max(largest, Inches(page.SizeWidth, page.SizeHeight));
+                var pictures = page.FindShapes(null, corel.cdrShapeType.cdrBitmapShape, true);
+                for (var at = 1; at <= pictures.Count; at++)
+                    largest = Math.Max(largest, Inches(pictures[at].SizeWidth, pictures[at].SizeHeight));
             }
-            return largest <= 0 ? 200 : Math.Max(18, (int)Math.Sqrt(MostDots / largest));
+            return largest <= 0 ? 200 : Math.Max(1, (int)Math.Sqrt(MostDots / largest));
         }
     }
 }

@@ -147,9 +147,8 @@ namespace CorelMcpHost.Tests
             settings.Author = "Somebody";
             settings.PublishRange = corel.pdfExportRange.pdfSelection;
             var seen = "";
-            var pages = _fake.Make<corel.Pages>("pages", ("get_Count", _ => 2), ("get_Item", given =>
-                _fake.Make<corel.Page>("page", ("get_Name", _ => "Page " + given[0]), ("get_SizeWidth", _ => 210.0),
-                    ("get_SizeHeight", _ => 297.0004))));
+            var pages = _fake.Make<corel.Pages>("pages", ("get_Count", _ => 2),
+                ("get_Item", given => _fake.Page("Page " + given[0], 210, 297.0004)));
             _fake.Open.Add(_fake.Document("other", @"C:\work", "other.cdr"));
             _fake.Open.Add(_fake.Document("sign", @"C:\work", "sign.cdr", ("get_PDFSettings", _ => settings),
                 ("get_Pages", _ => pages), ("PublishToPDF", given =>
