@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using CorelMcp.Json;
 using CorelMcp.Mcp;
@@ -27,9 +28,9 @@ namespace CorelMcp.Host
     /// <summary>
     /// Looks, while a call is under way, whether CorelDRAW waits at a dialog. In a CorelDRAW nobody sees it is closed as
     /// Cancel would, and the call's answer says so; one that won't close ends it. One that comes before that CorelDRAW
-    /// answers at all (its sign-in, what became of a drawing after a crash) is a person's to answer and never closed: that
-    /// CorelDRAW ends, and the caller is told. Two kinds are none: one that a person has seen, and that comes all the same
-    /// at the next start (<see cref="HostSettings.Notices"/>), and Corel's word of a licence that it goes on with
+    /// answers at all (its sign-in, what becomes of a drawing after a crash) is a person's to answer and never closed: that
+    /// CorelDRAW ends, and the caller is told. Only what leaves nothing to decide is let go on then, and told: a message
+    /// with one button (<see cref="Dialog.Tells"/>), and Corel's word of a licence that it goes on with
     /// (<see cref="CorelPage"/>). In a CorelDRAW a person works in a dialog is theirs too, and after a while the call says
     /// what it waits for. A window that only shows how far a work is waits for nobody (<see cref="Effort"/>), and a
     /// CorelDRAW nobody sees that holds a call past its time is ended whatever it does.
@@ -54,7 +55,7 @@ namespace CorelMcp.Host
         private Effort _effort;
         private Stopwatch _refuses;
 
-        /// <summary>What was closed of the notices since the call began.</summary>
+        /// <summary>What was let go on of what CorelDRAW told as it started, since the call began.</summary>
         private readonly HashSet<string> _passed = new HashSet<string>();
 
         public DialogWatch(CorelConnection connection, HostSettings settings)
@@ -139,20 +140,9 @@ namespace CorelMcp.Host
             if (_stands.Elapsed < (_settings.Background ? Unseen : Seen)) return null;
             var corels = starting && CorelConnection.IsCorels(dialog);
             if (corels) CorelConnection.Read(dialog);
-            var said = HostSettings.Plain(dialog.Text);
-            // One that comes again in the same start is a question after all.
-            var passes = starting && !_passed.Contains(said);
-            var notice = passes && !corels && _settings.Notices.Contains(said);
-            if (_settings.Background && passes && corels && dialog.Page.WayOn != null)
-            {
-                _passed.Add(said);
-                Notes.Add("CorelDRAW showed \"" + dialog.Text + "\" as it started. It goes on without an answer, so it was let " +
-                          "go on; tell the person whose CorelDRAW it is.");
-                dialog.Page.GoOn(dialog.Handle);
-                Watch(dialog);
-                return null;
-            }
-            if (_settings.Background && starting && !notice && _stands.Elapsed < AtStart) return null;
+            var tells = !starting ? null : !corels ? dialog.Tells : dialog.Page.WayOn != null ? dialog.Text : null;
+            if (tells != null && _passed.Contains(Plain(tells))) tells = null; // one that comes again waits for somebody
+            if (_settings.Background && starting && tells == null && _stands.Elapsed < AtStart) return null;
             if (!dialog.Asks && !corels && _effort != null && _effort.Goes())
             {
                 _refuses = null; // it was at work since: whatever it refused was no question
@@ -169,13 +159,14 @@ namespace CorelMcp.Host
                     Why = "dialog", Asks = dialog.Text
                 };
             }
-            if (notice)
+            if (tells != null)
             {
-                _passed.Add(said);
-                _connection.Notices = _connection.Notices.Concat(new[] { dialog.Text }).ToArray();
-                Notes.Add("CorelDRAW showed \"" + dialog.Text + "\" as it started; a person has seen that before, so it " +
-                          "was closed as Cancel would.");
-                NativeWindows.Dismiss(dialog);
+                _passed.Add(Plain(tells));
+                _connection.Told = _connection.Told.Concat(new[] { tells }).ToArray();
+                Notes.Add("CorelDRAW showed \"" + tells + "\" as it started. There is nothing to decide in it, so it was let go " +
+                          "on; tell the person whose CorelDRAW it is.");
+                if (corels) dialog.Page.GoOn(dialog.Handle);
+                else NativeWindows.Dismiss(dialog);
                 Watch(dialog);
                 return null;
             }
@@ -196,6 +187,12 @@ namespace CorelMcp.Host
             NativeWindows.Dismiss(dialog);
             Watch(dialog);
             return null;
+        }
+
+        /// <summary>A window's words by which it is known again, whatever numbers are in them.</summary>
+        private static string Plain(string text)
+        {
+            return Regex.Replace(text, "[0-9]+", "0");
         }
     }
 }

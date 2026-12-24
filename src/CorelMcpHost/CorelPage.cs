@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 
@@ -20,9 +21,12 @@ namespace CorelMcp.Host
         /// <summary>How long CorelDRAW may take to offer its page, and then to tell of it.</summary>
         internal static TimeSpan Patience = TimeSpan.FromSeconds(3);
 
+        /// <summary>The name Corel's list has for the pages of a sign-in that may wait.</summary>
+        private const string SignIn = "subscription_welcome_page";
+
         /// <summary>
-        /// The buttons of a sign-in that may wait: Skip, and Continue where there is no connection. "Agree" under Corel's
-        /// terms lets CorelDRAW go on too, and is a person's to press.
+        /// The buttons of such a sign-in: Skip, and Continue where there is no connection. On another page they may stand for
+        /// a yes, as "Agree" under Corel's terms does, which lets CorelDRAW go on too: that is a person's to press.
         /// </summary>
         private static readonly string[] Waits = { "pcubtnskip", "pcubtncont" };
 
@@ -45,10 +49,21 @@ namespace CorelMcp.Host
             return Ask(window, Read) ?? new CorelPage();
         }
 
-        /// <summary>Press the way on.</summary>
+        /// <summary>
+        /// Press the way on, if the page still shows what was read of it: one that has changed since, and one that tells of
+        /// itself only when nobody waits for it any more, is left alone.
+        /// </summary>
         public void GoOn(IntPtr window)
         {
-            Ask(window, container => Call(Element(container, WayOn), "click"));
+            var pressed = 0;
+            Ask(window, container =>
+            {
+                var now = Read(container);
+                if (now.WayOn == WayOn && now.Words == Words && Interlocked.CompareExchange(ref pressed, 1, 0) == 0)
+                    Press(container, WayOn);
+                return now;
+            });
+            Interlocked.CompareExchange(ref pressed, 2, 0);
         }
 
         private static CorelPage Read(object container)
@@ -57,9 +72,7 @@ namespace CorelMcp.Host
             var frame = Element(container, "Content");
             if (frame == null || !Regex.IsMatch(Text(container, "URL"), @"[\\/]Workflow[\\/]container\.htm$",
                     RegexOptions.IgnoreCase)) return page;
-            Func<string, bool> leadsOn = id => LeadsOn(Element(container, id));
-            page.WayOn = Waits.FirstOrDefault(leadsOn) ??
-                         Lasts.FirstOrDefault(id => leadsOn(id) && HasDaysLeft(Text(frame, "src")));
+            page.WayOn = WaysOn(Listed(Text(frame, "src"))).FirstOrDefault(id => LeadsOn(Element(container, id)));
             try
             {
                 page.Words = Said(Get(frame, "contentDocument"));
@@ -80,22 +93,37 @@ namespace CorelMcp.Host
         }
 
         /// <summary>
-        /// Whether Corel shows this page only while the licence has days left: its list beside the pages says when each is
-        /// shown.
+        /// The buttons that would let CorelDRAW go on from a page, by what Corel's list says of it: its name, and that it is
+        /// shown only while the licence has days left. None from any other, one the list doesn't know among them.
         /// </summary>
-        private static bool HasDaysLeft(string source)
+        private static string[] WaysOn(XmlElement listed)
+        {
+            if (listed == null) return new string[0];
+            if (listed.Attributes.OfType<XmlAttribute>().Any(one => one.LocalName == "name" && one.Value == SignIn)) return Waits;
+            var least = Regex.Match(listed.GetAttribute("visibility"), @"@trialdaysleft\s*\)?\s*>(=?)\s*(-?\d+)");
+            return least.Success && int.Parse(least.Groups[2].Value) + (least.Groups[1].Length == 0 ? 1 : 0) > 0
+                ? Lasts : new string[0];
+        }
+
+        /// <summary>What Corel's list of its pages, a file beside them, says of this one; null when it doesn't have it.</summary>
+        private static XmlElement Listed(string source)
         {
             var body = new Uri(source.Split('?')[0]).LocalPath;
             var pages = Path.GetDirectoryName(Path.GetDirectoryName(body));
             var list = new XmlDocument { XmlResolver = null };
-            using (var reader = XmlReader.Create(Path.Combine(pages, "WorkflowMessages.xml"),
-                       new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null })) list.Load(reader);
+            try
+            {
+                using (var reader = XmlReader.Create(Path.Combine(pages, "WorkflowMessages.xml"),
+                           new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null })) list.Load(reader);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is XmlException)
+            {
+                Log.Warn("Corel's list of its pages is not to be read: " + ex.Message);
+                return null;
+            }
             var id = Path.GetFileName(Path.GetDirectoryName(body));
-            var shown = list.GetElementsByTagName("*").OfType<XmlElement>()
+            return list.GetElementsByTagName("*").OfType<XmlElement>()
                 .FirstOrDefault(one => one.LocalName == "workflowmessage" && one.GetAttribute("id") == id);
-            var least = Regex.Match(shown == null ? "" : shown.GetAttribute("visibility"),
-                @"@trialdaysleft\s*\)?\s*>(=?)\s*(-?\d+)");
-            return least.Success && int.Parse(least.Groups[2].Value) + (least.Groups[1].Length == 0 ? 1 : 0) > 0;
         }
 
         /// <summary>The headings and paragraphs in sight.</summary>
@@ -121,7 +149,7 @@ namespace CorelMcp.Host
         /// What this gives of the page in a window; null when it gives nothing. All but the first question to the window is
         /// asked on a thread of its own, whose the page is then: a CorelDRAW that hangs meanwhile holds nobody up.
         /// </summary>
-        private static T Ask<T>(IntPtr window, Func<object, T> ask) where T : class
+        internal static T Ask<T>(IntPtr window, Func<object, T> ask) where T : class
         {
             try
             {
@@ -135,6 +163,11 @@ namespace CorelMcp.Host
                 Log.Warn("Corel's window gave no page: " + ex.GetBaseException().Message);
             }
             return null;
+        }
+
+        internal static object Press(object document, string id)
+        {
+            return Call(Element(document, id), "click");
         }
 
         private static object Element(object document, string id)

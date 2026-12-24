@@ -88,6 +88,91 @@ namespace CorelMcpHost.Tests
             Assert.Equal(7, answer);
         }
 
+        [Theory]
+        [InlineData(Ok, "The disk is nearly full", null, 0, "CorelDRAW 2024: The disk is nearly full")]
+        [InlineData(OkCancel, "Go on without it?", null, 0, null)]
+        [InlineData(YesNo, "Would you like to open it?", null, 0, null)]
+        [InlineData(Ok, "", null, 0, null)] // whatever it says, it is drawn: Windows knows its title alone
+        [InlineData(Ok, "Whose is it?", "Edit", 0, null)]
+        [InlineData(Ok, "There are news", "Button", 3, null)] // a box to tick
+        public void A_dialog_only_tells_something_when_it_leaves_nothing_to_choose(uint kind, string words, string besides,
+            int style, string tells)
+        {
+            _desktop.On(() => MessageBox(IntPtr.Zero, words, "CorelDRAW 2024", kind));
+            _desktop.From(() =>
+            {
+                var watch = Stopwatch.StartNew();
+                Dialog dialog;
+                while ((dialog = NativeWindows.DialogOf(Process.GetCurrentProcess().Id)) == null &&
+                       watch.Elapsed.TotalSeconds < 5) Thread.Sleep(20);
+                if (besides != null)
+                {
+                    Assert.NotNull(dialog.Tells);
+                    Assert.NotEqual(IntPtr.Zero, CreateWindowEx(0, besides, "", 0x50000000 | style, 0, 0, 20, 20, dialog.Handle,
+                        IntPtr.Zero, IntPtr.Zero, IntPtr.Zero));
+                    dialog = NativeWindows.DialogOf(Process.GetCurrentProcess().Id);
+                }
+                NativeWindows.Dismiss(dialog);
+                Assert.Equal(tells, dialog.Tells);
+                return true;
+            });
+        }
+
+        [Fact]
+        public void One_whose_only_button_can_t_be_pressed_yet_tells_nothing()
+        {
+            _desktop.On(() => MessageBox(IntPtr.Zero, "It goes in 5 seconds", "CorelDRAW 2024", Ok));
+            _desktop.From(() =>
+            {
+                var pid = Process.GetCurrentProcess().Id;
+                var watch = Stopwatch.StartNew();
+                Dialog dialog;
+                while ((dialog = NativeWindows.DialogOf(pid)) == null && watch.Elapsed.TotalSeconds < 5) Thread.Sleep(20);
+                var button = GetDlgItem(dialog.Handle, 2); // as Windows numbers the only one of a message
+                EnableWindow(button, false);
+                Assert.Null(NativeWindows.DialogOf(pid).Tells);
+                EnableWindow(button, true);
+                Assert.NotNull(NativeWindows.DialogOf(pid).Tells);
+                NativeWindows.Dismiss(dialog);
+                return true;
+            });
+        }
+
+        [Fact]
+        public void One_whose_program_answers_nothing_is_told_by_its_title()
+        {
+            using (var program = new StandIn(
+                "var form = new Form { Text = \"Licence\", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false }; " +
+                "for (var n = 0; n < 40; n++) form.Controls.Add(new Label { Text = \"Line \" + n }); " +
+                "form.Shown += (s, e) => { System.IO.File.WriteAllText(Application.ExecutablePath + \".busy\", \"\"); " +
+                "System.Threading.Thread.Sleep(30000); }; Application.Run(form);"))
+            using (var process = program.Start(_desktop))
+            {
+                var watch = Stopwatch.StartNew();
+                while (!File.Exists(program.File + ".busy") && watch.Elapsed.TotalSeconds < 20) Thread.Sleep(20);
+                watch.Restart();
+                Assert.Equal("Licence", _desktop.From(() => NativeWindows.QuestionAtStart(process.Id)).Text);
+                Assert.True(watch.Elapsed.TotalSeconds < 4, "each of its windows was waited for: " + watch.Elapsed);
+            }
+        }
+
+        [Fact]
+        public void A_message_whose_program_answers_nothing_tells_nothing()
+        {
+            using (var program = new StandIn(
+                "var timer = new System.Windows.Forms.Timer { Interval = 300 }; timer.Tick += (s, e) => { timer.Stop(); " +
+                "System.IO.File.WriteAllText(Application.ExecutablePath + \".busy\", \"\"); System.Threading.Thread.Sleep(30000); }; " +
+                "timer.Start(); MessageBox.Show(\"Your licence ends in 3 days.\", \"Licence\");"))
+            using (var process = program.Start(_desktop))
+            {
+                var watch = Stopwatch.StartNew();
+                while (!File.Exists(program.File + ".busy") && watch.Elapsed.TotalSeconds < 20) Thread.Sleep(20);
+                var dialog = _desktop.From(() => NativeWindows.QuestionAtStart(process.Id));
+                Assert.Equal("Licence", dialog.Text);
+                Assert.Null(dialog.Tells);
+            }
+        }
+
         [Fact]
         public void No_dialog_is_none()
         {
@@ -96,9 +181,16 @@ namespace CorelMcpHost.Tests
             Assert.Null(dialog);
         }
 
+        /// <summary>
+        /// What CorelDRAW 2024 asks after a crash, in the words of its own files: it never says which drawing it means, so
+        /// one such question can't be told from another. A Cancel gives the drawing up.
+        /// </summary>
+        private const string Recovery = "MessageBox.Show(\"CorelDRAW has found an Auto-Backup file on the hard disk.\\nWould " +
+            "you like to open it?\", \"File Recovery\", MessageBoxButtons.OKCancel);";
+
         [Theory]
         [InlineData("MessageBox.Show(\"Sign in or buy\", \"CorelDRAW Graphics Suite\");", "Sign in or buy", "sign_in", "sign in there")]
-        [InlineData("MessageBox.Show(\"Recover plate.cdr?\", \"File Recovery\");", "Recover plate.cdr?", "question", "the answer is theirs")]
+        [InlineData(Recovery, "found an Auto-Backup file", "question", "the answer is theirs")]
         [InlineData("Application.Run(new Form { Text = \"Licence\", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false });",
             "Licence", "question", "the answer is theirs")]
         public void One_that_asks_as_it_starts_is_ended_unanswered_and_told_of(string does, string asks, string why, string told)
@@ -146,55 +238,68 @@ namespace CorelMcpHost.Tests
             }
         }
 
-        private const string Shown = "System.IO.File.Exists(Application.ExecutablePath + \".shown\") ? 11 : 12";
-        private const string Trial = "var days = " + Shown + "; System.IO.File.WriteAllText(Application.ExecutablePath + " +
-                                     "\".shown\", \"\"); MessageBox.Show(days + \" days left\", \"Trial\"); ";
+        private const string Opens = "System.IO.File.WriteAllText(Application.ExecutablePath + \".open\", \"\"); " +
+                                     "Application.Run(new Form());";
 
-        [Theory]
-        [InlineData(Trial, null)] // it tells of something at every start, and another number each day
-        [InlineData(Trial + "MessageBox.Show(\"10 days left\", \"Trial\"); ", "question")] // closed, it comes again
-        [InlineData("MessageBox.Show(\"Sign in or buy\", \"CorelDRAW Graphics Suite\"); ", "sign_in")] // never closed
-        public void One_a_person_has_seen_that_comes_again_at_the_next_start_is_closed_once(string does, string why)
+        [Fact]
+        public void What_only_tells_something_as_it_starts_is_let_go_on_and_told()
         {
-            using (var program = new StandIn(does + "System.IO.File.WriteAllText(Application.ExecutablePath + " +
-                                             "\".open\", \"\"); Application.Run(new Form());"))
+            using (var program = new StandIn("MessageBox.Show(\"12 days left\", \"Trial\"); " +
+                                             "MessageBox.Show(\"3 letters\", \"News\"); " + Opens))
             {
                 Notes.Take();
-                var asked = Started(program, null, out _)["_meta"]["asks"].AsString();
+                var answer = program.Started(_desktop, new HostSettings { Background = true }, out var connection);
 
-                var again = Started(program, asked, out var connection);
-
-                Assert.Equal(why, again["_meta"] == null ? null : again["_meta"]["why"].AsString());
-                Assert.Equal(why == null, program.Runs);
-                Assert.Equal(why == "sign_in" ? new string[0] : new[] { asked.Replace("12", "11") }, connection.Notices);
-                if (why == null) Assert.Contains("a person has seen that before", again["content"][1]["text"].AsString());
+                Assert.Null(answer["_meta"]);
+                Assert.True(program.Runs);
+                Assert.Equal(new[] { "Trial: 12 days left", "News: 3 letters" }, connection.Told);
+                var told = ((JsonArray)answer["content"]).Skip(1).Select(part => part["text"].AsString()).ToArray();
+                Assert.Equal(2, told.Length);
+                Assert.Contains("\"Trial: 12 days left\"", told[0]);
+                Assert.Contains("tell the person whose CorelDRAW it is", told[0]);
             }
         }
 
         [Fact]
-        public void Each_that_a_person_has_seen_is_closed_and_told_at_every_start()
+        public void What_was_let_go_on_at_one_start_is_let_go_on_at_the_next()
         {
-            using (var program = new StandIn(Trial + "MessageBox.Show(\"3 letters\", \"News\"); System.IO.File.WriteAllText(" +
-                                             "Application.ExecutablePath + \".open\", \"\"); Application.Run(new Form());"))
+            using (var program = new StandIn("MessageBox.Show(\"12 days left\", \"Trial\"); " + Opens))
             {
                 Notes.Take();
-                var first = Started(program, null, out _)["_meta"]["asks"].AsString();
-                var second = Started(program, first, out _)["_meta"]["asks"].AsString();
-                Assert.Contains("3 letters", second);
-
-                Assert.Null(Started(program, first + "\n" + second, out var connection, 2)["_meta"]);
-
+                var answer = program.Started(_desktop, new HostSettings { Background = true }, out var connection, starts: 2);
+                Assert.Null(answer["_meta"]);
+                Assert.Equal(2, connection.Told.Length);
                 Assert.True(program.Runs);
-                first = first.Replace("12", "11");
-                Assert.Equal(new[] { first, second, first, second }, connection.Notices);
             }
         }
 
-        /// <summary>What a call that starts it where nobody sees it is answered with, with what a person has seen before.</summary>
-        private JsonValue Started(StandIn program, string notices, out CorelConnection connection, int starts = 1)
+        [Fact]
+        public void One_that_comes_again_though_it_was_let_go_on_waits_for_a_person()
         {
-            return program.Started(_desktop, HostSettings.From(name => name == "CORELDRAW_MCP_BACKGROUND" ? "1"
-                : name == "CORELDRAW_MCP_NOTICES" ? notices : null), out connection, starts);
+            using (var program = new StandIn("for (var left = 12; ; left--) MessageBox.Show(left + \" days left\", \"Trial\");"))
+            {
+                Notes.Take();
+                var answer = program.Started(_desktop, new HostSettings { Background = true }, out var connection);
+
+                Assert.Equal("question", answer["_meta"]["why"].AsString());
+                Assert.Contains("11 days left", answer["_meta"]["asks"].AsString());
+                Assert.Equal(new[] { "Trial: 12 days left" }, connection.Told);
+                Assert.False(program.Runs);
+            }
+        }
+
+        [Fact]
+        public void In_a_persons_own_a_message_is_theirs_to_read()
+        {
+            using (var program = new StandIn("MessageBox.Show(\"12 days left\", \"Trial\"); " + Opens))
+            {
+                Notes.Take();
+                var answer = program.Started(_desktop, new HostSettings(), out var connection);
+                Assert.Equal("dialog", answer["_meta"]["why"].AsString());
+                Assert.Empty(connection.Told);
+                Assert.True(program.Runs);
+                Assert.False(File.Exists(program.File + ".open")); // it stands as it stood
+            }
         }
 
         private static JsonRpcRequest Calls(string tool)
@@ -436,6 +541,10 @@ namespace CorelMcpHost.Tests
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int MessageBox(IntPtr owner, string text, string title, uint kind);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr CreateWindowEx(int more, string kind, string title, int style, int x, int y, int width,
+            int height, IntPtr parent, IntPtr id, IntPtr program, IntPtr with);
 
         [DllImport("user32.dll")]
         private static extern IntPtr GetDlgItem(IntPtr dialog, int id);

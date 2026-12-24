@@ -111,15 +111,20 @@ namespace CorelMcpHost.Tests
                 ("get_ActiveDocument", _ => now() ? throw new COMException("no", code) : (object)null));
         }
 
-        /// <summary>A connection to this program, which the server started, whose link breaks when it is told to.</summary>
         private CorelConnection Linked(bool background, StandIn program, Func<bool> broken)
+        {
+            return Linked(new HostSettings { Background = background }, program, broken);
+        }
+
+        /// <summary>A connection to this program, which the server started, whose link breaks when it is told to.</summary>
+        private CorelConnection Linked(HostSettings settings, StandIn program, Func<bool> broken, bool saysItsWindow = true)
         {
             var process = program.Start(_desktop);
             var window = StandIn.MainOn(_desktop).ToInt32();
-            var connection = Connection(background);
+            var connection = new CorelConnection(settings);
             _desktop.From(() =>
             {
-                connection.Hold(Failing(Disconnected, broken, window), process, true);
+                connection.Hold(Failing(Disconnected, broken, saysItsWindow ? window : 0), process, true);
                 return true;
             });
             var pid = connection.Pid;
@@ -128,17 +133,27 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
-        public void What_was_closed_as_it_started_is_told()
+        public void What_it_told_as_it_started_is_known_for_as_long_as_it_is_there()
         {
             using (var program = StandIn.WithMain(""))
             {
-                var (before, connection) = (HostContext.Connection, Linked(true, program, () => false));
+                var broken = false;
+                var (before, connection) = (HostContext.Connection, Linked(true, program, () => broken));
                 HostContext.Connection = connection;
                 try
                 {
                     Assert.Null(ServerTools.Status(new ToolRegistry())["notices"]);
-                    connection.Notices = new[] { "Trial: 11 days left" };
+                    connection.Told = new[] { "Trial: 11 days left" };
                     Assert.Equal("Trial: 11 days left", ServerTools.Status(new ToolRegistry())["notices"][0].AsString());
+
+                    broken = true;
+                    Call(connection); // over a new link
+                    Assert.Single(connection.Told);
+
+                    program.End();
+                    connection.Attach = () => connection.Hold(_fake.App, null, true); // the next one
+                    Call(connection);
+                    Assert.Empty(connection.Told);
                 }
                 finally { HostContext.Connection = before; }
             }
@@ -242,21 +257,83 @@ namespace CorelMcpHost.Tests
             }
         }
 
+        /// <summary>A call during which the link breaks, while the program stands.</summary>
+        private void Break(CorelConnection connection, Action breaks)
+        {
+            Assert.Throws<InvalidOperationException>(() => Call(connection, () =>
+            {
+                breaks();
+                throw new COMException("The object invoked has disconnected", Disconnected);
+            }));
+        }
+
+        [Theory]
+        [InlineData(true)] // in a call
+        [InlineData(false)] // since the last one
+        public void One_whose_link_broke_ends_with_its_server_and_what_is_not_saved_is_kept(bool known)
+        {
+            var folder = Path.Combine(Path.GetTempPath(), "CorelMcpTests-" + Guid.NewGuid().ToString("N"));
+            _fake.Open.Add(_fake.Changed("draft", "", "Untitled-1"));
+            using (var program = StandIn.WithMain(""))
+            {
+                var broken = false;
+                var connection = Linked(new HostSettings { Background = true, Unsaved = folder }, program, () => broken);
+                if (known) Break(connection, () => broken = true);
+                broken = true;
+
+                _desktop.From(() => { connection.Leave(); return true; });
+
+                Assert.Equal("Untitled-1.cdr", Path.GetFileName(Assert.Single(Directory.GetFiles(folder))));
+                Assert.False(program.Runs);
+                Assert.Equal(0, connection.Pid);
+            }
+            Directory.Delete(folder, true);
+        }
+
         [Fact]
-        public void One_whose_link_broke_ends_with_its_server_all_the_same()
+        public void One_that_lets_nobody_in_ends_with_its_server_all_the_same()
         {
             using (var program = StandIn.WithMain(""))
             {
                 var broken = false;
                 var connection = Linked(true, program, () => broken);
-                Assert.Throws<InvalidOperationException>(() => Call(connection, () =>
-                {
-                    broken = true;
-                    throw new COMException("The object invoked has disconnected", Disconnected);
-                }));
-                connection.Leave();
+                Break(connection, () => broken = true);
+                connection.Attach = () => throw new InvalidOperationException("CorelDRAW does not answer");
+                _desktop.From(() => { connection.Leave(); return true; });
                 Assert.False(program.Runs);
                 Assert.Equal(0, connection.Pid);
+            }
+        }
+
+        [Fact]
+        public void One_that_ended_after_its_link_broke_is_gone_before_the_next_one_starts()
+        {
+            using (var program = StandIn.WithMain(""))
+            {
+                var broken = false;
+                var connection = Linked(true, program, () => broken);
+                Break(connection, () => broken = true);
+                Assert.NotEqual(0, connection.Pid);
+                program.End();
+                var pid = -1;
+                connection.Attach = () => { pid = connection.Pid; connection.Hold(_fake.App, null, true); };
+
+                Assert.Equal(5, Call(connection));
+
+                Assert.Equal(0, pid); // what the next one asks as it starts is asked at a start
+                Assert.Contains("was closed or ended since the last call", Assert.Single(Notes.Take()));
+            }
+        }
+
+        [Fact]
+        public void One_that_does_not_say_which_window_is_its_own_is_not_taken_for_one_that_hangs()
+        {
+            using (var program = StandIn.WithMain(""))
+            {
+                var connection = Linked(new HostSettings { Background = true }, program, () => true, saysItsWindow: false);
+                Assert.Equal(5, Call(connection));
+                Assert.Contains("had broken and was made anew", Assert.Single(Notes.Take()));
+                Assert.True(program.Runs);
             }
         }
 

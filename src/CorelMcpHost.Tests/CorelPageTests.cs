@@ -1,6 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using CorelMcp.Host;
 using CorelMcp.Json;
 using Xunit;
@@ -15,6 +18,7 @@ namespace CorelMcpHost.Tests
     public sealed class CorelPageTests : IDisposable
     {
         private const string On = "pcucmd://continue";
+        private const string SignIn = "subscription_welcome_page";
         private const string DaysLeft = "number(@trialdaysleft) &gt;= 1 and number(@trialdaysleft) &lt;= 15";
         private const string NoneLeft = "number(@trialdaysleft) &gt;= -9999 and number(@trialdaysleft) &lt;= 0";
 
@@ -32,9 +36,9 @@ namespace CorelMcpHost.Tests
             _desktop.Dispose();
         }
 
-        /// <summary>One that shows this page as it starts.</summary>
+        /// <summary>One that shows this page as it starts, which Corel's list has under this number and name.</summary>
         private static StandIn Showing(string buttons, string shownWhen, string page = @"Workflow\container.htm", bool stays = false,
-            string listed = "7")
+            string listed = "7", string name = "trial_page", string more = "")
         {
             var program = StandIn.AtPage(page, stays);
             var folder = Path.GetDirectoryName(program.File);
@@ -44,13 +48,13 @@ namespace CorelMcpHost.Tests
             File.WriteAllText(container,
                 "<!DOCTYPE html><html><head><meta http-equiv='X-UA-Compatible' content='IE=11'></head><body>" +
                 "<iframe id='Content' src='" + Path.Combine(pages, @"7\body.htm") + "?lang=en&serial=1'></iframe>" +
-                "<div id='ButtonBar'>" + buttons + "</div></body></html>");
+                "<div id='ButtonBar'>" + buttons + "</div>" + more + "</body></html>");
             File.WriteAllText(Path.Combine(pages, @"7\body.htm"),
                 "<!DOCTYPE html><html><body><h1>Your  licence</h1><div><p>It has 12 days.</p></div>" +
                 "<p style='display:none'>PageDimension</p></body></html>");
             File.WriteAllText(Path.Combine(pages, "WorkflowMessages.xml"),
                 "<w:workflowmessages xmlns:w='urn:w'><w:workflowmessage id='6' visibility='" + NoneLeft + "'/>" +
-                "<w:workflowmessage id='" + listed + "' visibility='" + shownWhen + "'/></w:workflowmessages>");
+                "<w:workflowmessage w:name='" + name + "' id='" + listed + "' visibility='" + shownWhen + "'/></w:workflowmessages>");
             return program;
         }
 
@@ -70,11 +74,12 @@ namespace CorelMcpHost.Tests
         [Theory]
         [InlineData("pcubtnclose", On, DaysLeft)] // a subscription that ends soon
         [InlineData("pcubtnactivatelater", "pcucmd://Continue", "number(@trialdaysleft)&lt;=30 and number(@trialdaysleft)&gt;0")]
-        [InlineData("pcubtnskip", "pcucmd://Continue", "/systeminfo[@online=&quot;true&quot;]")] // a sign-in that may wait
-        [InlineData("pcubtncont", "pcucmd://Continue", "")]
-        public void Word_of_a_licence_that_CorelDRAW_goes_on_with_is_passed_and_told(string id, string leads, string shownWhen)
+        [InlineData("pcubtnskip", "pcucmd://Continue", "/systeminfo[@online=&quot;true&quot;]", SignIn)] // it may wait
+        [InlineData("pcubtncont", "pcucmd://Continue", "", SignIn)]
+        public void Word_of_a_licence_that_CorelDRAW_goes_on_with_is_passed_and_told(string id, string leads, string shownWhen,
+            string name = "trial_page")
         {
-            using (var program = Showing(Cancel + Button(id, leads), shownWhen))
+            using (var program = Showing(Cancel + Button(id, leads), shownWhen, name: name))
             {
                 var answer = Started(program);
 
@@ -93,17 +98,22 @@ namespace CorelMcpHost.Tests
         [InlineData("pcubtnclose", On, "string-length(@activationcode) &gt; 0", "")] // a code to be written down
         [InlineData("pcubtnclose", "pcucmd://Cancel?confirm=no", DaysLeft, "")]
         [InlineData("pcubtnaccept", On, DaysLeft, "")] // a yes to its terms
-        [InlineData("pcubtnskip", On, "", "style='display:none'")]
-        [InlineData("pcubtnskip", On, "", "disabled")]
-        public void Whatever_else_Corel_asks_there_is_a_persons_to_answer(string id, string leads, string shownWhen, string more)
+        [InlineData("pcubtnskip", On, "", "style='display:none'", SignIn)]
+        [InlineData("pcubtnskip", On, "", "disabled", SignIn)]
+        [InlineData("pcubtncont", On, "", "", "terms_page")] // it may be a yes to something
+        [InlineData("pcubtnskip", On, DaysLeft, "", "terms_page")]
+        public void Whatever_else_Corel_asks_there_is_a_persons_to_answer(string id, string leads, string shownWhen, string more,
+            string name = "trial_page")
         {
-            using (var program = Showing(Cancel + Button(id, leads, more), shownWhen))
+            using (var program = Showing(Cancel + Button(id, leads, more), shownWhen, name: name))
             {
                 var answer = Started(program);
 
                 Assert.Equal("sign_in", answer["_meta"]["why"].AsString());
                 Assert.Equal("CorelDRAW Graphics Suite: Your licence It has 12 days.", answer["_meta"]["asks"].AsString());
                 Assert.Contains("see to its licence", answer["content"][0]["text"].AsString());
+                Assert.Single((JsonArray)answer["content"]);
+                Assert.Empty(Notes.Take()); // not told as something that was passed
                 Assert.Equal("", program.Led);
                 Assert.False(program.Runs);
             }
@@ -121,6 +131,90 @@ namespace CorelMcpHost.Tests
             {
                 Assert.Equal("sign_in", Started(unlisted)["_meta"]["why"].AsString());
                 Assert.Equal("", unlisted.Led);
+            }
+            using (var alone = Showing(Button("pcubtnclose", On), DaysLeft))
+            {
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(alone.File), @"Workflow\WorkflowMessages.xml"), "<cut");
+                var asked = Started(alone)["_meta"];
+                Assert.Equal("sign_in", asked["why"].AsString());
+                Assert.Contains("It has 12 days.", asked["asks"].AsString());
+                Assert.Equal("", alone.Led);
+            }
+        }
+
+        /// <summary>The window of one that shows this as it starts, once its page can be read, and the page.</summary>
+        private (IntPtr window, CorelPage page) Read(StandIn program)
+        {
+            BackgroundDesk.Start(_desktop.Name, "\"" + program.File + "\"");
+            return _desktop.From(() =>
+            {
+                for (var watch = Stopwatch.StartNew(); watch.Elapsed.TotalSeconds < 15; Thread.Sleep(20))
+                {
+                    var dialog = NativeWindows.ProgramsHere(CorelConnection.Program).Select(NativeWindows.QuestionAtStart)
+                        .FirstOrDefault(one => one != null);
+                    var page = dialog == null ? null : CorelPage.In(dialog.Handle);
+                    if (page != null && page.WayOn != null) return (dialog.Handle, page);
+                }
+                throw new InvalidOperationException("no page");
+            });
+        }
+
+        [Theory]
+        [InlineData("var bar = document.getElementById('ButtonBar'); bar.innerHTML = bar.innerHTML.replace('continue', 'purchase')")]
+        [InlineData("document.getElementById('Content').contentDocument.body.innerHTML = '<p>Our terms have changed.</p>'")]
+        public void A_page_that_has_changed_since_it_was_read_is_left_alone(string changes)
+        {
+            using (var program = Showing(Button("pcubtnclose", On), DaysLeft, stays: true, more:
+                       "<div id='changes' onclick=\"" + changes + "\">.</div>"))
+            {
+                var (window, page) = Read(program);
+                _desktop.From(() => { CorelPage.Ask(window, shown => CorelPage.Press(shown, "changes")); return true; });
+
+                _desktop.From(() => { page.GoOn(window); return true; });
+
+                Thread.Sleep(300);
+                Assert.Equal("", program.Led);
+            }
+        }
+
+        [Fact]
+        public void One_that_answers_when_nobody_waits_any_more_is_not_pressed()
+        {
+            using (var program = Showing(Button("pcubtnclose", On), DaysLeft, stays: true, more:
+                       "<div id='busy' onclick=\"for (var until = Date.now() + 3000; Date.now() < until;) { }\">.</div>"))
+            {
+                var (window, page) = Read(program);
+                CorelPage.Patience = TimeSpan.FromSeconds(1);
+                var busy = _desktop.On(() => CorelPage.Ask(window, shown => CorelPage.Press(shown, "busy")));
+                Thread.Sleep(300);
+                _desktop.From(() => { page.GoOn(window); return true; });
+                Assert.True(busy.Join(10000));
+                Thread.Sleep(4000); // it has come to itself since
+                Assert.Equal("", program.Led);
+
+                CorelPage.Patience = TimeSpan.FromSeconds(20);
+                _desktop.From(() => { page.GoOn(window); return true; });
+                Thread.Sleep(300);
+                Assert.Equal("continue", program.Led);
+            }
+        }
+
+        [Fact]
+        public void One_that_tells_of_itself_only_when_nobody_waits_any_more_is_not_pressed()
+        {
+            using (var program = Showing(Button("pcubtnclose", On), DaysLeft, stays: true))
+            using (var gate = new ManualResetEventSlim())
+            using (var before = new CountdownEvent(300))
+            {
+                var (window, page) = Read(program);
+                // Its turn to be asked comes after all these, which end only when nobody waits for it any more.
+                for (var i = 0; i < before.InitialCount; i++) Task.Run(() => { gate.Wait(20000); before.Signal(); });
+                CorelPage.Patience = TimeSpan.FromMilliseconds(500);
+                _desktop.From(() => { page.GoOn(window); return true; });
+                gate.Set();
+                Assert.True(before.Wait(20000));
+                Thread.Sleep(1000); // it has been asked since
+                Assert.Equal("", program.Led);
             }
         }
 

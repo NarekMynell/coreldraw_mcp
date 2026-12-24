@@ -29,6 +29,12 @@ namespace CorelMcp.Host
         /// </summary>
         public bool Asks;
 
+        /// <summary>
+        /// What it says, where it only tells something: a message of Windows' own with one button, and nothing else to choose
+        /// from or to fill in. Null for any other window: closed, it might cost somebody something.
+        /// </summary>
+        public string Tells;
+
         /// <summary>What Corel's own window shows as CorelDRAW starts; null for any other, and until it is asked for.</summary>
         public CorelPage Page;
     }
@@ -48,6 +54,7 @@ namespace CorelMcp.Host
         private const int Style = -16;
         private const int Caption = 0x00C00000;
         private const int Sizing = 0x00040000 | 0x00010000; // a frame to drag, a box to fill the screen
+        private const int ButtonKind = 0x0F;
 
         /// <summary>The class of Windows' own dialogs.</summary>
         internal const string WindowsDialog = "#32770";
@@ -117,7 +124,8 @@ namespace CorelMcp.Host
                 {
                     Handle = window, Pid = pid, Title = TitleOf(window), Kind = kind,
                     Text = text.Length > 0 ? text : "a window without words (" + kind + ")",
-                    Asks = kind == WindowsDialog && Questions.Any(button => Offers(window, button))
+                    Asks = kind == WindowsDialog && Questions.Any(button => Offers(window, button)),
+                    Tells = kind == WindowsDialog ? MessageOf(window) : null
                 };
                 return false;
             });
@@ -184,6 +192,27 @@ namespace CorelMcp.Host
         }
 
         /// <summary>
+        /// What a dialog of Windows' own says that only tells something (<see cref="Dialog.Tells"/>); null when it offers a
+        /// choice, holds anything but words and that one button, or says nothing Windows can read.
+        /// </summary>
+        private static string MessageOf(IntPtr dialog)
+        {
+            var words = new List<string>();
+            var buttons = 0;
+            var more = false;
+            EnumChildWindows(dialog, (child, _) =>
+            {
+                if (!IsWindowVisible(child)) return true;
+                var kind = KindOf(child);
+                if (kind == "Button" && (GetWindowLong(child, Style) & ButtonKind) <= 1 && IsWindowEnabled(child)) buttons++;
+                // What can't be read, now or ever, may ask anything.
+                else if (kind != "Static" || !Say(child, words)) more = true;
+                return !more;
+            }, IntPtr.Zero);
+            return more || buttons != 1 || words.Count == 0 ? null : TitleOf(dialog) + ": " + string.Join(" ", words);
+        }
+
+        /// <summary>
         /// Whether a program takes what is sent to this window of its own: one that hangs, or that a fault has stopped,
         /// does not.
         /// </summary>
@@ -244,23 +273,30 @@ namespace CorelMcp.Host
             return TitleOf(window).Length > 0;
         }
 
+        /// <summary>What a window says, its title first: that is known even of a program too busy to tell the rest.</summary>
         private static string TextOf(IntPtr window)
         {
             var words = new List<string>();
-            Say(window, words);
-            EnumChildWindows(window, (child, _) => { Say(child, words); return true; }, IntPtr.Zero);
+            Add(TitleOf(window), words);
+            if (Say(window, words)) EnumChildWindows(window, (child, _) => Say(child, words), IntPtr.Zero);
             var text = string.Join(" ", words);
             return text.Length > 600 ? text.Substring(0, 600) + "..." : text;
         }
 
-        private static void Say(IntPtr window, List<string> words)
+        /// <summary>Add a window's own words; false when its program answers nothing now, and needn't be asked for more.</summary>
+        private static bool Say(IntPtr window, List<string> words)
         {
             var text = new StringBuilder(512);
             IntPtr length;
-            // A program that hangs doesn't answer: never wait for it.
-            if (SendMessageTimeout(window, WmGetText, new IntPtr(text.Capacity), text, AbortIfHung, 200, out length)
-                == IntPtr.Zero) return;
-            var said = string.Join(" ", text.ToString().Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+            if (SendMessageTimeout(window, WmGetText, new IntPtr(text.Capacity), text, AbortIfHung, 1000, out length)
+                == IntPtr.Zero) return !IsWindow(window);
+            Add(text.ToString(), words);
+            return true;
+        }
+
+        private static void Add(string text, List<string> words)
+        {
+            var said = string.Join(" ", text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
             if (said.Length > 0 && !words.Contains(said)) words.Add(said);
         }
 

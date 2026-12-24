@@ -64,9 +64,9 @@ namespace CorelMcp.Host
         internal Action Attach;
 
         /// <summary>
-        /// What the windows said that were closed as this CorelDRAW started (<see cref="HostSettings.Notices"/>).
+        /// What this CorelDRAW told as it started, in windows nobody saw that were let go on: a person should hear of it.
         /// </summary>
-        public volatile string[] Notices = new string[0];
+        public volatile string[] Told = new string[0];
 
         public CorelConnection(HostSettings settings)
         {
@@ -83,12 +83,22 @@ namespace CorelMcp.Host
         /// <summary>Before each call: attached to a CorelDRAW that answers, with its document in millimetres.</summary>
         private void Ensure()
         {
-            if (_app != null && !Answers() && !Stands())
+            if (IsOver())
+            {
+                Drop();
                 Notes.Add("CorelDRAW was closed or ended since the last call; what was not saved is lost.");
+            }
             if (_app != null) return;
-            if (_pid == 0) Attach();
+            if (_pid == 0) Begin();
             else AttachAnew();
             WorkingUnit.Apply(_app);
+        }
+
+        /// <summary>Attach to one, or start one: what the one before told is over.</summary>
+        private void Begin()
+        {
+            Told = new string[0];
+            Attach();
         }
 
         /// <summary>
@@ -108,7 +118,7 @@ namespace CorelMcp.Host
                 EndHere("lets nobody in any more: " + ex.Message);
                 Drop();
                 Notes.Add("CorelDRAW let nobody in any more, so it was ended; nobody sees it, and what was not saved is lost.");
-                Attach();
+                Begin();
                 return;
             }
             if (_pid == pid) _started = started;
@@ -116,6 +126,15 @@ namespace CorelMcp.Host
                 ? "The link to CorelDRAW had broken and was made anew: see what is open in it before you go on."
                 : "The link to CorelDRAW had broken, and this is another one: what was open in the first can't be reached " +
                   "from here any more.");
+        }
+
+        /// <summary>
+        /// Whether the CorelDRAW the calls went to is there no more. One that is there and can't be called has lost its link,
+        /// now or in an earlier call, and has to be asked for a new one.
+        /// </summary>
+        private bool IsOver()
+        {
+            return _app != null ? !Answers() && !Stands() : _pid != 0 && !Runs();
         }
 
         /// <summary>Whether it is there; its active document is in the working unit from here on.</summary>
@@ -150,7 +169,7 @@ namespace CorelMcp.Host
             if (_process != null)
                 Try("What became of CorelDRAW is not known",
                     () => stands = !_process.WaitForExit((int)EndPatience.TotalMilliseconds));
-            if (stands && _settings.Background && !NativeWindows.Listens(_main))
+            if (stands && _settings.Background && _main != IntPtr.Zero && !NativeWindows.Listens(_main))
             {
                 EndHere("answers no more");
                 stands = false;
@@ -195,7 +214,6 @@ namespace CorelMcp.Host
 
             var asked = DateTime.Now;
             _abandoned = null;
-            Notices = new string[0];
             var app = InTurn(() => Create(type), StartPatience);
             var process = OnThisDesktop(app, ProcessOf(app));
             var started = process != null && process.StartTime >= asked.AddSeconds(-1);
@@ -581,9 +599,16 @@ namespace CorelMcp.Host
             doc.Close();
         }
 
-        /// <summary>The server ends, and the CorelDRAW that is its own with it: what is not saved goes into a folder.</summary>
+        /// <summary>
+        /// The server ends, and the CorelDRAW that is its own with it: what is not saved goes into a folder, over a new link
+        /// where the one before broke.
+        /// </summary>
         public void Leave()
         {
+            Try("What is not saved can't be reached", () =>
+            {
+                if (!IsOver() && _app == null && _pid != 0) Attach();
+            });
             if (_app != null) try
             {
                 var kept = Unsaved.Save(_app, _settings.Unsaved);
