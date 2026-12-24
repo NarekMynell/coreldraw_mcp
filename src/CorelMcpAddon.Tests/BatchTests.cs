@@ -80,6 +80,13 @@ namespace CorelMcpAddon.Tests
         }
 
         [Fact]
+        public void Parse_ArgumentGivenAsNull_IsNotGiven()
+        {
+            var parsed = BatchExecutor.Parse(Batch(Op("echo", new JsonObject { ["value"] = JsonValue.Null })), Registry());
+            Assert.Empty(parsed.Operations[0].Arguments.Keys);
+        }
+
+        [Fact]
         public void Parse_NestedBatch_Throws()
         {
             var error = Assert.Throws<ToolArgumentException>(() =>

@@ -23,7 +23,8 @@ namespace CorelMcp.Tools
         /// <summary>
         /// Refuse what the tool would pass over: an argument it doesn't have, an index below the first, a name without a
         /// letter, a list where one thing is asked for. 'layers' for 'layer' would export the whole page and 'index': 0 colour
-        /// whatever is selected, and the answer would say that all went well.
+        /// whatever is selected, and the answer would say that all went well. What is given as null isn't given, and is taken
+        /// out: 'visible': null must not show a layer.
         /// </summary>
         public void Check(JsonObject args)
         {
@@ -37,7 +38,8 @@ namespace CorelMcp.Tools
             // An object whose fields the schema doesn't name (a batch's 'arguments') is looked at by whoever takes it.
             if (where.Length > 0 && !schema.ContainsKey("properties")) return null;
             var known = schema["properties"] as JsonObject ?? new JsonObject();
-            var said = given.Keys.Where(one => given[one].Type != JsonType.Null).ToArray();
+            foreach (var none in given.Keys.Where(one => given[one].Type == JsonType.Null).ToArray()) given.Remove(none);
+            var said = given.Keys.ToArray();
             var strange = said.Where(one => !known.ContainsKey(one)).ToArray();
             if (strange.Length > 0)
                 return "'" + Name + "' has no argument '" + string.Join("', '", strange) + "'" + where + "; it takes " +

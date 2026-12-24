@@ -158,7 +158,26 @@ namespace CorelMcpAddon.Tests
         [InlineData("{'index':'first','name':3,'steps':'all','points':[7]}", null)] // of another kind: the tool says what it takes
         public void What_a_tool_would_pass_over_is_refused(string arguments, string refused)
         {
-            var tool = new ToolDescriptor
+            var tool = Many();
+            var given = JsonObject.Parse(arguments.Replace('\'', '"'));
+            if (refused == null) tool.Check(given);
+            else Assert.Equal(refused + " Nothing was done.", Assert.Throws<ToolArgumentException>(() => tool.Check(given)).Message);
+        }
+
+        [Fact]
+        public void What_is_given_as_null_is_not_given()
+        {
+            var given = JsonObject.Parse(
+                "{\"index\":null,\"name\":\"a\",\"steps\":[{\"at\":1,\"name\":null}],\"points\":[{\"x\":1,\"y\":2,\"c1x\":null}],\"free\":{\"any\":null}}");
+            Many().Check(given);
+            Assert.Equal("{\"name\":\"a\",\"steps\":[{\"at\":1}],\"points\":[{\"x\":1,\"y\":2}],\"free\":{\"any\":null}}",
+                given.ToString().Replace(" ", ""));
+        }
+
+        /// <summary>A tool that takes something of every kind.</summary>
+        private static ToolDescriptor Many()
+        {
+            return new ToolDescriptor
             {
                 Name = "many",
                 InputSchema = Schema.Object(new JsonObject
@@ -175,9 +194,6 @@ namespace CorelMcpAddon.Tests
                     }
                 })
             };
-            var given = JsonObject.Parse(arguments.Replace('\'', '"'));
-            if (refused == null) tool.Check(given);
-            else Assert.Equal(refused + " Nothing was done.", Assert.Throws<ToolArgumentException>(() => tool.Check(given)).Message);
         }
 
         [Fact]
