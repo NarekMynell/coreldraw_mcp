@@ -4,7 +4,8 @@
 # ///
 """
 What check_pdf makes of the PDFs in a folder, against what MuPDF does: that it always answers, how many pages there are and
-how large, and which files it calls broken though MuPDF shows them without a word.
+how large, which files it calls broken though MuPDF shows them without a word, and what is drawn on them: the kinds of their
+colours and their inks by name, how thin the thinnest line is, and how coarse the coarsest picture.
 
     uv run checks/pdfs.py FOLDER NAME       the receipt is docs/proofs/pdfs-NAME.json
 
@@ -21,6 +22,7 @@ import sys
 import time
 
 import pymupdf
+import seen
 from common import Server, receipt, side_by_side
 
 # Broken, though MuPDF doesn't say so: each was looked at by hand.
@@ -31,11 +33,15 @@ KNOWN = {
     "issue17492.pdf": "it writes in a font that isn't in it",
     "issue21570.pdf": "it has a word without its numbers",
 }
+# Drawn otherwise by MuPDF: looked at by hand too.
+OTHERWISE = {
+    "transfer_maps.pdf": "a pattern that names no colour begins in black, as its page does; MuPDF takes the colour set just before",
+    "vertical.pdf": "its lines lie on the very edge of the page, where nobody prints",
+}
 ENDLESS = {"tiling-pattern-tiny-steps-large.pdf"}  # MuPDF doesn't come to an end with these
 FAULTS = ("it is broken", "its table of contents", "the data of a picture is damaged", "can't be read: it is damaged")
-
-pymupdf.TOOLS.mupdf_display_errors(False)
-pymupdf.TOOLS.mupdf_display_warnings(False)
+THIN = 0.0885  # a filled shape no thicker than a hairline counts as a line, which MuPDF has no word for
+PATIENCE = 15  # s, for what is drawn in one file
 
 
 def mupdf(path):
@@ -60,6 +66,53 @@ def mupdf(path):
             return len(document), sizes, bool(pymupdf.TOOLS.mupdf_warnings()) or path.name in ENDLESS
     except (RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase):
         return None
+
+
+def drawn(path):
+    """Everything MuPDF is told to draw in a file that is printed; None: it says that something is wrong, or takes too long."""
+    pymupdf.TOOLS.reset_mupdf_warnings()
+    began, all_of_it = time.time(), []
+    with pymupdf.open(str(path)) as document:
+        document.xref_set_key(document.pdf_catalog(), "AcroForm", "null")  # else it draws the fields anew
+        by_hand = False
+        for number in range(len(document)):
+            page, looks = document[number], []
+            by_hand |= any(font[2] == "Type3" for font in page.get_fonts())
+            for note, *_ in page.annot_xrefs():
+                flags = document.xref_get_key(note, "F")[1]
+                if document.xref_get_key(note, "AP")[0] != "null" and flags.isdigit() and int(flags) & 6 == 4:
+                    looks.append(f"{note} 0 R")  # it is printed, and has a look that MuPDF needn't make up
+            document.xref_set_key(page.xref, "Annots", f"[{' '.join(looks)}]")
+            all_of_it += [one for one in seen.things(document.reload_page(page)) if one.is_there]
+            if time.time() - began > PATIENCE:
+                return None
+    return None if pymupdf.TOOLS.mupdf_warnings() else (all_of_it, by_hand)
+
+
+def facts(answer, all_of_it, by_hand):
+    """What is said of the colours, lines and pictures in a file, where it isn't so."""
+    wrong = []
+    told = set(answer.get("colors", {}))
+    kinds = {kind for one in all_of_it if not one.is_white and (one.what != "text" or not by_hand) for kind in one.kinds}
+    if kinds - told or not by_hand and told - kinds:  # letters that are drawings have colours MuPDF doesn't tell of
+        wrong.append(f"colours {sorted(told)}, for MuPDF {sorted(kinds)}")
+
+    lines = [one for one in all_of_it if one.what == "line" and one.kinds <= set(seen.KINDS)]
+    thinnest = min((one.width for one in lines if not one.is_white), default=None)
+    width = answer.get("thinnestLineMm")
+    if thinnest is not None and (width is None or width > thinnest * 1.01 + 0.0015) and not by_hand:
+        wrong.append(f"the thinnest line {width} mm, for MuPDF {thinnest:.3f}")
+    elif width is not None and width > THIN and not any(abs(one.width - width) <= width * 0.01 + 0.0015 for one in lines):
+        wrong.append(f"the thinnest line {width} mm, for MuPDF there is none")
+
+    pictures = [
+        one for one in all_of_it if one.dots > 4 and min(one.seen[2] - one.seen[0], one.seen[3] - one.seen[1]) * seen.MM > 1
+    ]
+    coarsest = min((one.dpi for one in pictures if not one.is_white), default=None)
+    dpi = answer.get("lowestDpi")
+    if (dpi is None) != (coarsest is None) or dpi is not None and abs(dpi - coarsest) > 1:
+        wrong.append(f"the coarsest picture {dpi} dpi, for MuPDF {coarsest and round(coarsest, 1)}")
+    return wrong
 
 
 def looked_at(server, path, sums):
@@ -87,6 +140,10 @@ def looked_at(server, path, sums):
     sums["silent"] += [path.name] if broken and not spoken else []
     if broken and not spoken and path.name not in KNOWN:
         wrong.append(f"{path.name}: {broken}, and MuPDF says nothing")
+    if not broken and not spoken and path.name not in OTHERWISE and (what := drawn(path)):
+        sums["drawn"] += 1
+        sums["things"] += len(what[0])
+        wrong += [f"{path.name}: {one}" for one in facts(answer, *what)]
     return wrong
 
 
@@ -113,9 +170,14 @@ def main():
             refused=dict(refused),
             called_broken=sum(part["broken"] for part in parts),
             broken_though_mupdf_is_silent={name: KNOWN.get(name) for name in silent},
+            held_to_what_is_drawn=sum(part["drawn"] for part in parts),
+            things=sum(part["things"] for part in parts),
         )
     part, of = int(sys.argv[2]), int(sys.argv[3])
-    sums, wrong = {"slowest": 0, "refused": collections.Counter(), "pages": 0, "broken": 0, "silent": []}, []
+    sums, wrong = (
+        {"slowest": 0, "refused": collections.Counter(), "pages": 0, "broken": 0, "silent": [], "drawn": 0, "things": 0},
+        [],
+    )
     with Server() as server:
         for path in files[part::of]:
             wrong += looked_at(server, path, sums)

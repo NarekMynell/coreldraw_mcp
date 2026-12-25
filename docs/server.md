@@ -215,11 +215,12 @@ names) as a client does, takes a minute or two, and leaves its numbers, and what
 | `contours.py` | What `check_dxf` finds too thin in random plates, or touching, and their sizes and metres of cut, to shapely |
 | `drawings.py` | How large and how long it makes random lines, arcs, ellipses, splines of every kind and blocks in blocks, in every version and unit, to ezdxf and scipy |
 | `edges.py` | What `check_pdf` says of the cut line of random pages, to how MuPDF and PDFium draw them |
+| `facts.py` | What it tells of random pages besides the cut line, to MuPDF: colours and inks, the thinnest line, the coarsest picture and missing fonts of things that are hidden, cut off, white, in patterns or in drawings of their own; white that overprints and is lost; how much ink comes together, and where |
 | `patterns.py` | What it says of random pages full of stripes, bricks, confetti and ten more: nothing bad of one that goes on through the bleed, and every side of one that is cut off at the line or within the bleed |
 | `photos.py` | What it says of photos up to the cut line: nothing bad of a bleed made of the photo itself (turned over, drawn out, blurred, half as fine, packed anew), and each side whose bleed is plainly something else |
 | `pictures.py` | What it says of the data of random pictures in every packing: whole, cut off, a few bytes changed |
 | `locks.py` | What it says of random pages that qpdf has locked in each of the seven ways, to what it says of them open |
-| `pdfs.py` | What it makes of other people's PDFs, to MuPDF: 7 that CorelDRAW 12 to 2026 had made, 6 of Word's, a scanner's and ReportLab's, 1,134 of Mozilla's pdf.js |
+| `pdfs.py` | What it makes of other people's PDFs, their colours, thinnest lines and coarsest pictures too, to MuPDF: 7 that CorelDRAW 12 to 2026 had made, 6 of Word's, a scanner's and ReportLab's, 1,134 of Mozilla's pdf.js |
 | `harm.py` | Small PDFs and DXFs that say very much: each is looked through or given up in the time a call may take and in its room, and at once when the call is taken back |
 
 On CorelDRAW 2024 (25.2.1) alone: the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW
