@@ -302,10 +302,11 @@ namespace CorelMcp.Host
             double Turned(Spot way, Spot next) => way.X * next.X + way.Y * next.Y > 0 ? way.X * next.Y - way.Y * next.X : 1;
         }
 
-        /// <summary>Where the straight pieces of a bend meet, by the place of its first handle.</summary>
+        /// <summary>Where the straight pieces of a bend meet, by the place of its first handle; none: it is as good as a straight line.</summary>
         private IEnumerable<Spot> Pieces(int handle)
         {
             Spot from = _spots[handle - 1], one = _spots[handle], two = _spots[handle + 1], to = _spots[handle + 2];
+            if (IsOn(from, to, one) && IsOn(from, to, two)) return new Spot[0];
             var bent = Math.Max(Bent(from, one, two), Bent(one, two, to));
             var pieces = Math.Max(1, Math.Min(MostPieces, (int)Math.Ceiling(Math.Sqrt(0.75 * bent / Off))));
             _looking.GoOn(pieces);
@@ -332,6 +333,14 @@ namespace CorelMcp.Host
             {
                 (At, End, Way, Size) = (at, at, PdfPath.Way(from, to), 0);
             }
+        }
+
+        /// <summary>Whether a handle lies on the way from one end to the other: with both there the bend is none, wherever on it they are.</summary>
+        private static bool IsOn(Spot from, Spot to, Spot handle)
+        {
+            double x = to.X - from.X, y = to.Y - from.Y, far = from.To(to);
+            double along = (handle.X - from.X) * x + (handle.Y - from.Y) * y, aside = (handle.X - from.X) * y - (handle.Y - from.Y) * x;
+            return far > 0 && Math.Abs(aside) <= Off * far && along >= -Off * far && along <= (far + Off) * far;
         }
 
         private const int LegSize = 64;
@@ -513,13 +522,37 @@ namespace CorelMcp.Host
         public readonly bool Odd;
 
         /// <summary>For whoever looks along the page's sides: what it lets through there, each side found once.</summary>
-        public readonly List<(double from, double to)>[][] Known = new List<(double from, double to)>[4][];
+        public readonly PdfLet[] Known = new PdfLet[4];
 
         public PdfClip(PdfClip outer, PdfPath path, bool odd)
         {
             Outer = outer;
             Path = path;
             Odd = odd;
+        }
+    }
+
+    /// <summary>What a clip, and all it is in, lets through along the lines beside a side of the page.</summary>
+    internal sealed class PdfLet
+    {
+        /// <summary>The stretches of each line; and where the clip's own bends pass between that and the next one.</summary>
+        public List<(double from, double to)>[] On, Bends;
+
+        /// <summary>From where to where along the side there is anything that is seen through it.</summary>
+        private double _from = double.MaxValue, _to = double.MinValue;
+
+        /// <summary>Something more is seen through it. Returns whether nothing was, or not so far.</summary>
+        public bool Show(double from, double to)
+        {
+            if (from >= _from && to <= _to) return false;
+            (_from, _to) = (Math.Min(_from, from), Math.Max(_to, to));
+            return true;
+        }
+
+        /// <summary>Where a bend of it passes between a line and the next, and there is something to be cut off.</summary>
+        public IEnumerable<(double from, double to)> Passing(int line)
+        {
+            return Bends[line].Where(one => one.to > _from && one.from < _to).Select(one => (Math.Max(one.from, _from), Math.Min(one.to, _to)));
         }
     }
 }

@@ -196,6 +196,9 @@ namespace CorelMcpHost.Tests
             Assert.Equal("ends", Cut(Card("1 0 0 0 k 0 10 m 0 30 l 0.08 30.78 l 0.3 31.53 l 0.67 32.22 l 1.17 32.83 l 1.78 33.33 l 2.47 33.7 l " +
                                           "3.22 33.92 l 4 34 l 20 34 l 20 10 l h f")));
             Assert.Equal("ends left from 5 to 15 mm; left from 25 to 40 mm", Cut(Card("1 0 0 0 k 0 5 m 0 15 l 6 18 6 22 0 25 c 0 40 l 20 40 l 20 5 l h f")));
+            // A side drawn as a bend that is none, as curves programs make of rectangles are.
+            foreach (var side in new[] { "0 26 0 20 0 14", "0 30 0 14 0 14", "0 15 0 29 0 14" })
+                Assert.Equal("ends left from 14 to 30 mm", Cut(Card("1 0 0 0 k 0 14 m 40 14 l 40 30 l 0 30 l " + side + " c f")));
             // Points on a straight side make no bend of it, one a hair aside neither.
             Assert.Equal("ends", Cut(Card("1 0 0 0 k 0 10 m 0 13 l 0 16 l 0.002 19 l 0 22 l 0 25 l 0 28 l 0 30 l 20 30 l 20 10 l h f")));
             // What a pen adds round its corner or its end is no bend on the side of the line itself: a frame may cut it off there.
@@ -210,6 +213,9 @@ namespace CorelMcpHost.Tests
         public void What_goes_only_some_way_into_the_bleed_is_told()
         {
             string Told(string drawing, PdfPlan plan = null, string boxes = null) => Cut(Card("1 0 0 0 k " + drawing, boxes: boxes), plan);
+            // One edge, that something crosses: the short part of it is as wrong as the long one.
+            Assert.Equal("short 2.5 to 2.7 mm bottom from 0 to 40 mm; 2.7 mm bottom from 43 to 50 mm",
+                Told("-4 -2.4 m 94 -3.05 l 94 30 l -4 30 l f 0 0 0 1 k 40 -3 3 10 re f 50 -3 43 10 re f"));
             Assert.Equal(Short + "1 mm left from 10 to 30 mm", All(Look(Card("1 0 0 0 k -1 10 20 20 re f"))));
             // What goes farthest is what a cut that is off meets, whatever ends before it.
             Assert.Equal("short 2 mm", Told("-2 10 20 20 re f 0 15 10 5 re f"));
@@ -230,6 +236,11 @@ namespace CorelMcpHost.Tests
             // Where something is seen again farther out nobody meets paper.
             Assert.Equal("", Told("-1 10 20 20 re f -3 10 1.5 20 re f"));
             Assert.Equal("short 1 mm left from 10 to 20 mm", Told("-1 10 20 20 re f -3 20 1.5 10 re f"));
+            // A line farther out is no more of it, and a thin white one across it no end. What little goes on parts no edge.
+            Assert.Equal("short 1 mm", Told("-1 10 20 20 re f 0 0 0 1 k -2.3 5 0.3 40 re f"));
+            Assert.Equal("", Told("-2.9 10 30 20 re f 0 0 0 0 k -1.3 5 0.2 40 re f"));
+            Assert.Equal("short 2.5 mm", Told("-2.5 10 30 20 re f 0 0 0 0 k -1.3 5 0.2 40 re f"));
+            Assert.Equal("short 1 mm", Told("-1 10 20 20 re f -2.5 19 20 0.8 re f"));
         }
 
         /// <summary>Things as large as that, so far from one to the next; those of every second row are moved by so much.</summary>
@@ -447,6 +458,10 @@ namespace CorelMcpHost.Tests
             Assert.Equal("ends left from 18 to 30 mm", Cut(Card("1 0 0 0 k " + In(20) + In(8) + "0 -28 90 50 re f Q Q")));
             Assert.Equal("ends left from 18 to 22 mm", Cut(Card("1 0 0 0 k " + In(20) + In(8) + "0 -28 90 22 re f Q Q")));
             Assert.Equal("ends left from 5 to 38 mm", Cut(Card("1 0 0 0 k " + In(28) + "0 -28 90 50 re f Q 0 5 20 14 re f"))); // out of it again
+            // Where nothing lies in it its bends are nobody's: what ends there isn't one of them.
+            string Beside(double low) => Cut(Card("1 0 0 0 k 0 10 20 20 re f q 1 0 0 1 20 20 cm " + Round(20) + "W n -20 " + low + " 40 3 re f Q"));
+            Assert.Equal("ends", Beside(-20));
+            Assert.Equal("ends left from 10 to 19 mm; left from 21 to 30 mm", Beside(-1.5));
         }
 
         [Fact]

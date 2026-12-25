@@ -44,9 +44,10 @@ It adds what the add-on can't do from inside:
 - **What that check doesn't see.** Pictures packed as fax, JBIG2 or JPEG 2000 aren't opened, and the answer says so, as it
   does where nobody can tell whether the bleed looks like what is inside. A page that is one picture is looked at in
   squares of 8 dots: where its ground ends at the cut is told from 10 mm on, and in a very coarse one it may go untold.
-  Nothing is said of a bit that changed in a JPEG (the format has no sum of its own to tell by), nor of a gradient that
-  fades to white at the cut: one that goes on is taken as one colour. A straight end shorter than 20 mm goes untold where
-  a curve passes within a hair of it. How near text comes is told by the box round it.
+  Nothing is said of a bit that changed in a JPEG (the format has no sum of its own to tell by), nor of a step from one
+  colour to another inside one gradient. Of a gradient that is a mesh, or whose colours a small program in the file works
+  out, it knows where it ends, not what it looks like. A straight end shorter than 20 mm goes untold where a curve passes
+  within a hair of it. How near text comes is told by the box round it.
 - **A look through a file holds nothing up**, whatever is in the file. It ends with the call it is for, after 120 s (or
   sooner, when a call may take less) and once it needs more than 1 GB of memory; one that doesn't end by itself is ended
   from outside. With what the last clearing left over, the server held 1.5 GB at most, and a second later 0.3 GB.

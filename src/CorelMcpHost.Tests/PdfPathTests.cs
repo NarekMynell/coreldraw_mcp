@@ -150,6 +150,23 @@ namespace CorelMcpHost.Tests
             Assert.Equal("-1 -1 11 11; 29 29 31 31", Boxes(dotted, new PdfPen { Width = 2, Cap = 1, Limit = 10 }));
         }
 
+        [Theory]
+        [InlineData("3 0 7 0 10 0 c", false)]
+        [InlineData("0 0 10 0 10 0 c", false)]
+        [InlineData("9 0 1 0 10 0 c", false)]
+        [InlineData("3 0.04 7 -0.04 10 0 c", false)]
+        [InlineData("3 1 7 0 10 0 c", true)]
+        [InlineData("3 0 7 1 10 0 c", true)]
+        [InlineData("-3 0 7 0 10 0 c", true)] // out behind where it begins, and back
+        [InlineData("3 0 13 0 10 0 c", true)]
+        [InlineData("3 0 7 0 0 0 c", true)]
+        public void A_bend_with_its_handles_on_the_way_is_a_straight_line(string said, bool isBent)
+        {
+            var contour = Drawn("0 0 m " + said + " 10 10 l h").Contours().Single();
+            Assert.Equal(isBent, contour.Bent != null);
+            if (!isBent) Assert.Equal(4, contour.Spots.Length); // where it begins, its two corners, and there again
+        }
+
         [Fact]
         public void One_of_many_contours_is_gone_through_no_longer_than_there_is_time()
         {

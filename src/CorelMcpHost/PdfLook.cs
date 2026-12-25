@@ -7,12 +7,15 @@ namespace CorelMcp.Host
     {
         /// <summary>From here on, of 1, a colour is white; and how different two may be, their three numbers together, and be one.</summary>
         private const float White = 0.98f;
-        private const double Same = 0.2, SameRough = 0.35, SameAsPaper = 0.06, SameAsPaperRough = 0.2, SameThings = 0.01;
+        private const double Same = 0.2, SameRough = 0.35, SameAsPaper = 0.06, SameAsPaperRough = 0.2, SameThings = 0.01, Near = 0.02;
 
         public static readonly PdfLook Paper = new PdfLook { R = 1, G = 1, B = 1, _r = 1, _g = 1, _b = 1, Cover = 1, Part = 1 };
 
         /// <summary>Where nothing lies yet of what is put together by itself.</summary>
         public static readonly PdfLook Nothing;
+
+        /// <summary>A colour nobody can tell.</summary>
+        public static readonly PdfLook Unknown = Of(PdfInk.Unknown, null);
 
         /// <summary>The colour in three numbers, and what these are of (<see cref="PdfInk.Look"/>); not numbers: nobody can tell.</summary>
         public string Name;
@@ -37,18 +40,25 @@ namespace CorelMcp.Host
         /// <summary>It counts only where nothing else is; it may be that it isn't there at all.</summary>
         public bool Shy, Unsure;
 
-        /// <summary>What a thing looks like by itself; a picture: one whose colour nobody can tell.</summary>
-        public static PdfLook Of(PdfMark mark, int number)
+        /// <summary>What a colour looks like.</summary>
+        public static PdfLook Of(PdfInk ink, double[] parts)
         {
             var look = Paper;
-            if (!mark.IsBare)
-            {
-                var own = mark.Ink.Look(mark.Parts, out look.Name);
-                look.R = float.NaN;
-                if (own != null) (look.R, look.G, look.B) = ((float)own[0], (float)own[1], (float)own[2]);
-                (look._r, look._g, look._b) = own == null || mark.Photo != null ? (Alone(number, 0), Alone(number, 1), Alone(number, 2))
-                    : look.Name == null ? (look.R, look.G, look.B) : (look.Tinted(0), look.Tinted(1), look.Tinted(2));
-            }
+            if (ink.IsBare(parts)) return look;
+            var own = ink.Look(parts, out look.Name);
+            look.R = float.NaN;
+            if (own == null) return look;
+            (look.R, look.G, look.B) = ((float)own[0], (float)own[1], (float)own[2]);
+            (look._r, look._g, look._b) = look.Name == null ? (look.R, look.G, look.B) : (look.Tinted(0), look.Tinted(1), look.Tinted(2));
+            return look;
+        }
+
+        /// <summary>What a thing looks like by itself; a picture or a shade: one whose colour nobody can tell.</summary>
+        public static PdfLook Of(PdfMark mark, int number)
+        {
+            var look = Of(mark.Ink, mark.Parts);
+            if (!mark.IsBare && (!look.IsKnown || mark.Photo != null))
+                (look._r, look._g, look._b) = (Alone(number, 0), Alone(number, 1), Alone(number, 2));
             look.Cover = (float)mark.Cover;
             look.Darkens = mark.Darkens;
             look.Unsure = mark.Unsure;
@@ -133,6 +143,22 @@ namespace CorelMcp.Host
                 (Mixed(_r, under._r, covers, under.Cover), Mixed(_g, under._g, covers, under.Cover), Mixed(_b, under._b, covers, under.Cover));
             seen.Rough |= Rough;
             return seen;
+        }
+
+        /// <summary>The same thing where it has that colour.</summary>
+        public PdfLook In(PdfLook colour)
+        {
+            var look = this;
+            (look.Name, look.R, look.G, look.B) = (colour.Name, colour.R, colour.G, colour.B);
+            return look;
+        }
+
+        /// <summary>Whether two colours are so near that one can stand for both; null: there is nothing.</summary>
+        public static bool AreNear(PdfLook? one, PdfLook? other)
+        {
+            if (!(one is PdfLook a && other is PdfLook b)) return one == null && other == null;
+            return a.Name == b.Name && (a.IsKnown && b.IsKnown ? Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) <= Near
+                : a.IsKnown == b.IsKnown);
         }
 
         /// <summary>Whether the same things lie there, whatever they look like.</summary>

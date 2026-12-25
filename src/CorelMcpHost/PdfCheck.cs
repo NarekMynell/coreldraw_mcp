@@ -431,7 +431,7 @@ namespace CorelMcp.Host
                     _check._ink = mark.Parts.Sum() * 100;
                     _check._inkAt = What(mark, here[0]);
                 }
-                if (mark.Photo?.Inks != null && mark.Photo.MostInk > Math.Max(MostInk, _check._ink)) Inky(mark, here[0]);
+                if ((mark.Photo?.Inks != null ? mark.Photo.MostInk : mark.Shade?.MostInk) > Math.Max(MostInk, _check._ink)) Inky(mark, here[0]);
                 if (ink.Kind != "spot") Thin(mark, here[0]);
                 if (mark.What == "picture")
                 {
@@ -473,19 +473,28 @@ namespace CorelMcp.Host
                 }
             }
 
-            /// <summary>Where of what is seen of a picture there is the most ink.</summary>
+            /// <summary>Where of what is seen of a picture or a gradient there is the most ink.</summary>
             private void Inky(PdfMark mark, Box seen)
             {
-                var inks = mark.Photo.Inks;
-                for (var i = 0; i < inks.Means.Length; i++)
+                void Is(double ink, Spot at)
                 {
-                    if (inks.Means[i] * 2 <= _check._ink) continue;
-                    var place = inks.Middle(i);
-                    var at = mark.At.On(place.X, place.Y);
-                    if (!seen.Has(at)) continue;
-                    _check._ink = inks.Means[i] * 2;
-                    _check._inkAt = "picture " + At(new Box { X0 = at.X, Y0 = at.Y, X1 = at.X, Y1 = at.Y });
+                    if (ink <= _check._ink || !seen.Has(at)) return;
+                    _check._ink = ink;
+                    _check._inkAt = mark.What + " " + At(new Box { X0 = at.X, Y0 = at.Y, X1 = at.X, Y1 = at.Y });
                 }
+                if (mark.IsTile) Is(mark.Photo?.MostInk ?? mark.Shade.MostInk, seen.Middle); // it is there somewhere
+                else if (mark.Shade != null)
+                {
+                    var (ink, at) = mark.Shade.Most(mark.At, seen);
+                    Is(ink, at);
+                }
+                else
+                    for (var i = 0; i < mark.Photo.Inks.Means.Length; i++)
+                    {
+                        if (mark.Photo.Inks.Means[i] * 2 <= _check._ink) continue;
+                        var place = mark.Photo.Inks.Middle(i);
+                        Is(mark.Photo.Inks.Means[i] * 2, mark.At.On(place.X, place.Y));
+                    }
             }
 
             /// <summary>How near it comes to the cut line from inside; what goes on past that is meant to.</summary>

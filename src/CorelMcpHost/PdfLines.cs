@@ -84,6 +84,10 @@ namespace CorelMcp.Host
         /// <summary>An outline runs along a line when it goes so many times as far that way as across it.</summary>
         private const double Flat = 5;
 
+        /// <summary>A gradient's colour is asked for so often, mm, but not more than so many times along a stretch.</summary>
+        private const double Often = 0.5;
+        private const int MostAsked = 512;
+
         private readonly PdfSide _side;
         private readonly Looking _looking;
 
@@ -101,6 +105,9 @@ namespace CorelMcp.Host
         private readonly List<(double from, double to)>[] _bends;
         private readonly List<(double from, double to, int kind, double begins)>[] _straight;
 
+        /// <summary>What the clips let through, whose bends count too.</summary>
+        private readonly List<PdfLet> _lets = new List<PdfLet>();
+
         /// <summary>How far past the cut the farthest thing of each kind reaches.</summary>
         private readonly Dictionary<int, double> _farthest = new Dictionary<int, double>();
         private int _marks;
@@ -111,8 +118,14 @@ namespace CorelMcp.Host
             _looking = looking;
             _laid = side.Depths.Select(_ => new List<PdfSpan>()).ToArray();
             _most = side.Depths.Select(_ => MostLaid).ToArray();
-            _bends = side.Depths.Skip(1).Select(_ => new List<(double, double)>()).ToArray();
+            _bends = Gaps();
             _straight = side.Depths.Skip(1).Select(_ => new List<(double, double, int, double)>()).ToArray();
+        }
+
+        /// <summary>A row of stretches for each line and the next one.</summary>
+        private List<(double from, double to)>[] Gaps()
+        {
+            return _side.Depths.Skip(1).Select(_ => new List<(double, double)>()).ToArray();
         }
 
         // ------------------------------------------------------------ what is painted
@@ -124,8 +137,9 @@ namespace CorelMcp.Host
             var depths = _side.Depths;
             var on = mark.Photo == null ? null : depths.Select(_ => new List<(double, double)>()).ToArray();
             var frame = _side.To.On(mark.Frame);
-            var spans = Through(mark.Outline(), mark.Odd, mark.Photo == null ? frame.Y1 : double.NaN);
-            var let = Let(mark.Clip);
+            var spans = Through(mark.Outline(), mark.Odd, _bends, mark.Photo == null ? frame.Y1 : double.NaN);
+            var let = Let(mark.Clip)?.On;
+            double first = double.MaxValue, last = double.MinValue;
             End(frame.Y0);
             End(frame.Y1);
             for (var line = 0; line < depths.Length; line++)
@@ -135,11 +149,15 @@ namespace CorelMcp.Host
                 {
                     double a = Math.Max(0, Math.Max(from, frame.X0)), b = Math.Min(_side.Long, Math.Min(to, frame.X1));
                     if (!(b > a)) continue; // nor when they are no numbers
+                    (first, last) = (Math.Min(first, a), Math.Max(last, b));
                     on?[line].Add((a, b));
-                    if (mark.Photo == null) Lay(mark, line, a, b, look);
-                    else Photo(mark, look, line, a, b);
+                    if (mark.Photo != null) Photo(mark, look, line, a, b);
+                    else if (mark.Shade != null) Shade(mark, look, line, a, b);
+                    else Lay(mark, line, a, b, look);
                 }
             }
+            // What is seen through a clip is seen through those that this is in.
+            for (var clip = mark.Clip; clip != null && first < last && clip.Known[_side.Number].Show(first, last);) clip = clip.Outer;
             return (look, on);
         }
 
@@ -153,12 +171,41 @@ namespace CorelMcp.Host
             _most[line] = MostLaid + 2 * _laid[line].Count;
         }
 
+        /// <summary>Where a place on a line is in a picture's own square or a gradient's own space; null: that has no height or no width.</summary>
+        private Spot? Place(PdfMark mark, int line, double along)
+        {
+            return _side.To.Back(new Spot(along, _side.Depths[line])) is Spot page ? mark.At.Back(page) : null;
+        }
+
+        /// <summary>A gradient is laid in pieces, each as long as it goes on in one colour; where it is bare there is none.</summary>
+        private void Shade(PdfMark mark, PdfLook look, int line, double from, double to)
+        {
+            if (!(Place(mark, line, from) is Spot first && Place(mark, line, to) is Spot last)) return;
+            PdfLook? At(double far) => mark.Shade.At(new Spot(first.X + (last.X - first.X) * far, first.Y + (last.Y - first.Y) * far));
+            var steps = (int)Math.Max(1, Math.Min(MostAsked, Math.Ceiling((to - from) / Often)));
+            double begun = 0;
+            var now = At(0.5 / steps);
+            for (var i = 1; i <= steps; i++)
+            {
+                _looking.GoOn();
+                var next = i < steps ? At((i + 0.5) / steps) : null;
+                double end = (double)i / steps;
+                if (i < steps)
+                {
+                    if (PdfLook.AreNear(now, next)) continue;
+                    // Where it turns into another is found to a hair.
+                    for (var part = 0.25 / steps; part * (to - from) > Crack / 4; part /= 2) end += PdfLook.AreNear(now, At(end)) ? part : -part;
+                }
+                if (now is PdfLook colour) Lay(mark, line, from + (to - from) * begun, from + (to - from) * end, look.In(At((begun + end) / 2) ?? colour));
+                (begun, now) = (end, next);
+            }
+        }
+
         /// <summary>A picture is laid square by square, each as it looks there.</summary>
         private void Photo(PdfMark mark, PdfLook look, int line, double from, double to)
         {
-            Spot? Place(double along) => _side.To.Back(new Spot(along, _side.Depths[line])) is Spot page ? mark.At.Back(page) : null;
             var photo = mark.Photo;
-            if (!(Place(from) is Spot first && Place(to) is Spot last))
+            if (!(Place(mark, line, from) is Spot first && Place(mark, line, to) is Spot last))
             {
                 look.Unsure = true; // it has no height or no width
                 Lay(mark, line, from, to, look);
@@ -192,9 +239,9 @@ namespace CorelMcp.Host
 
         /// <summary>
         /// Which stretches of each line lie in those contours; null: none. Where they run along the lines is kept when they are
-        /// those of things, that are seen no farther out than so much.
+        /// those of things, that are seen no farther out than so much; and where bends pass always.
         /// </summary>
-        private List<(double from, double to)>[] Through(List<PdfContour> contours, bool odd, double seen = double.NaN)
+        private List<(double from, double to)>[] Through(List<PdfContour> contours, bool odd, List<(double from, double to)>[] bends, double seen = double.NaN)
         {
             var depths = _side.Depths;
             List<double>[] out_ = new List<double>[depths.Length], in_ = new List<double>[depths.Length];
@@ -222,7 +269,7 @@ namespace CorelMcp.Host
                         var isBent = contour.Bent != null && contour.Bent[i];
                         if (isBent || !double.IsNaN(seen) && Math.Abs(here.X - before.X) > Flat * (high - low))
                             foreach (var (line, from, to) in Between(before, here))
-                                if (isBent) Bend(_bends[line], from, to);
+                                if (isBent) Bend(bends[line], from, to);
                                 else along.Add((line, from, to));
                     }
                     before = here;
@@ -292,7 +339,7 @@ namespace CorelMcp.Host
         }
 
         /// <summary>What a clip lets through on each line, and those it is in; null: all.</summary>
-        private List<(double from, double to)>[] Let(PdfClip clip)
+        private PdfLet Let(PdfClip clip)
         {
             var ahead = new Stack<PdfClip>();
             for (; clip != null && clip.Known[_side.Number] == null; clip = clip.Outer) ahead.Push(clip);
@@ -300,13 +347,14 @@ namespace CorelMcp.Host
             while (ahead.Count > 0)
             {
                 clip = ahead.Pop();
-                var own = Through(clip.Path.Contours(), clip.Odd);
-                for (var line = 0; line < own.Length; line++)
+                var own = new PdfLet { Bends = Gaps() };
+                own.On = Through(clip.Path.Contours(), clip.Odd, own.Bends);
+                for (var line = 0; line < own.On.Length; line++)
                 {
-                    own[line] = own[line] ?? new List<(double, double)>();
-                    if (let != null) own[line] = Shared(own[line], let[line]);
+                    own.On[line] = own.On[line] ?? new List<(double, double)>();
+                    if (let != null) own.On[line] = Shared(own.On[line], let.On[line]);
                 }
-                let = clip.Known[_side.Number] = own;
+                _lets.Add(let = clip.Known[_side.Number] = own);
             }
             return let;
         }
@@ -336,7 +384,7 @@ namespace CorelMcp.Host
         /// <summary>Where bends pass between a line and the next, one stretch after another.</summary>
         public List<(double from, double to)> Bends(int line)
         {
-            return Whole(_bends[line]);
+            return Whole(_bends[line].Concat(_lets.SelectMany(let => let.Passing(line))));
         }
 
         /// <summary>The same of the straight outlines that run along there, of those that are asked for by their kind and where they begin.</summary>

@@ -306,11 +306,14 @@ namespace CorelMcp.Host
             public double From, To, Past;
             public bool IsEnd;
             public int Pattern;
+
+            /// <summary>Most of what follows as far as the bleed goes is paper: whatever else lies there is no more of this.</summary>
+            public bool IsLast;
         }
 
         /// <summary>
         /// The stretches where something breaks off between two lines: there where paper follows, the farthest out of these, and
-        /// where no pattern does. Or only where paper follows.
+        /// where no pattern does. Or only where paper follows, the first after which there is no more than a thing or two.
         /// </summary>
         private IEnumerable<Break> Broken(List<PdfSpan>[] seen, int first, int last, double aslant, bool ends = false)
         {
@@ -333,11 +336,13 @@ namespace CorelMcp.Host
                     foreach (var (a, b, isBent) in Parted(from, to, bends))
                         foreach (var (c, d, isSure) in Parted(a, b, sure))
                             foreach (var (e, f, isOne) in Parted(c, d, perhaps))
-                                (isBent ? touched : breaks).Add(new Break { From = e, To = f, Past = past, IsEnd = isEnd, Pattern = isSure ? 2 : isOne ? 1 : 0 });
+                                foreach (var (g, h, isLast) in ends ? Emptied(seen, line, e, f) : new[] { (e, f, false) })
+                                    (isBent ? touched : breaks).Add(new Break
+                                    { From = g, To = h, Past = past, IsEnd = isEnd, Pattern = isSure ? 2 : isOne ? 1 : 0, IsLast = isLast });
                 }
             }
             breaks.AddRange(Lasting(touched));
-            breaks = breaks.OrderBy(one => one.Pattern == 0).ThenBy(one => one.IsEnd).ToList();
+            breaks = breaks.OrderBy(one => one.Pattern == 0).ThenBy(one => one.IsEnd).ThenBy(one => one.IsLast ? 1000 - one.Past : one.Past).ToList();
             // Each in a colour that says which it is; none of them is the paper's.
             var laid = breaks.Select((one, i) => new PdfSpan { From = one.From, To = one.To, Look = new PdfLook { R = i, Cover = 1, Part = 1 } }).ToList();
             foreach (var span in _lines.Seen(laid))
@@ -347,6 +352,27 @@ namespace CorelMcp.Host
                 (one.From, one.To) = (span.From, span.To);
                 yield return one;
             }
+        }
+
+        /// <summary>A stretch in parts, and whether of the lines after that one at least half are bare in each.</summary>
+        private IEnumerable<(double from, double to, bool isEmpty)> Emptied(List<PdfSpan>[] seen, int line, double from, double to)
+        {
+            var parts = new List<(double from, double to, int bare)> { (from, to, 0) };
+            for (var next = line + 1; next < seen.Length; next++)
+            {
+                var finer = new List<(double from, double to, int bare)>();
+                foreach (var part in parts)
+                    foreach (var (a, b, look) in Along(seen[next], part.from, part.to))
+                    {
+                        _looking.GoOn();
+                        var bare = part.bare + (look.IsPaper ? 1 : 0);
+                        var last = finer.Count - 1;
+                        if (last >= 0 && finer[last].bare == bare) finer[last] = (finer[last].from, b, bare);
+                        else finer.Add((a, b, bare));
+                    }
+                parts = finer;
+            }
+            return parts.Select(part => (part.from, part.to, 2 * part.bare >= seen.Length - 1 - line));
         }
 
         /// <summary>
@@ -399,20 +425,23 @@ namespace CorelMcp.Host
         /// <summary>Stretches put together to the places they are told as.</summary>
         private sealed class Joined
         {
-            private readonly Dictionary<PdfTrouble, PdfPlace> _open = new Dictionary<PdfTrouble, PdfPlace>();
+            private readonly List<PdfPlace> _open = new List<PdfPlace>();
             public readonly List<PdfPlace> Places = new List<PdfPlace>();
 
-            /// <summary>One more; it goes on with the last of its kind when it is as far past the cut, but for so much.</summary>
+            /// <summary>One more; it goes on with one of its kind that ended just before and is as far past the cut, but for so much.</summary>
             public void Add(PdfTrouble kind, double from, double to, double past, double farther = double.MaxValue)
             {
-                if (_open.TryGetValue(kind, out var place) && from - place.To <= Between && Math.Abs(past - place.Last) <= farther)
+                _open.RemoveAll(one => from - one.To > Between);
+                var place = _open.Where(one => one.Kind == kind && Math.Abs(past - one.Last) <= farther).OrderBy(one => Math.Abs(past - one.Last)).FirstOrDefault();
+                if (place == null)
                 {
-                    place.To = to;
-                    place.Real += to - from;
-                    (place.Past, place.Most, place.Last) = (Math.Min(place.Past, past), Math.Max(place.Most, past), past);
-                    return;
+                    place = new PdfPlace { Kind = kind, From = from, Past = past, Most = past };
+                    _open.Add(place);
+                    Places.Add(place);
                 }
-                Places.Add(_open[kind] = new PdfPlace { Kind = kind, From = from, To = to, Past = past, Most = past, Last = past, Real = to - from });
+                place.To = to;
+                place.Real += to - from;
+                (place.Past, place.Most, place.Last) = (Math.Min(place.Past, past), Math.Max(place.Most, past), past);
             }
         }
 
@@ -459,7 +488,8 @@ namespace CorelMcp.Host
             bool IsStop(PdfPlace place) => place.Kind == PdfTrouble.Short || place.Kind == PdfTrouble.Stops;
             places.RemoveAll(place => IsStop(place) && place.Past >= _asked - Enough);
             var shorts = places.Where(place => place.Kind == PdfTrouble.Short).ToList();
-            foreach (var place in shorts.Where(one => !(one.Past < _enough - Enough) || shorts.Where(other => Math.Abs(other.Past - one.Past) <= Enough)
+            bool AreAsFar(PdfPlace one, PdfPlace other) => one.Past <= other.Most + Enough && other.Past <= one.Most + Enough;
+            foreach (var place in shorts.Where(one => !(one.Past < _enough - Enough) || shorts.Where(other => AreAsFar(one, other))
                          .Sum(other => other.Real) < LongShort - PdfLines.Crack).ToList()) place.Kind = PdfTrouble.Stops;
             return places.OrderBy(place => place.From).ToList();
         }

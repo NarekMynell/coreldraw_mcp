@@ -38,9 +38,14 @@ namespace CorelMcp.Host
         /// <summary>A line's thickness, points.</summary>
         public double Width;
 
-        /// <summary>A picture's dots an inch where it is coarsest, as large as it is printed; what it shows, and where.</summary>
+        /// <summary>A picture's dots an inch where it is coarsest, as large as it is printed; and what it shows.</summary>
         public double Dpi;
         public PdfPicture Photo;
+
+        /// <summary>The gradient it is filled with.</summary>
+        public PdfShade Shade;
+
+        /// <summary>Where on the page a picture's own square lies, or a gradient's own space.</summary>
         public Turn At;
 
         public PdfFont Font;
@@ -136,6 +141,8 @@ namespace CorelMcp.Host
         private readonly PdfInks _inks;
         private readonly PdfFonts _fonts;
         private readonly PdfPictures _pictures;
+        private readonly Dictionary<object, PdfShade> _shades = new Dictionary<object, PdfShade>();
+        private readonly Dictionary<object, PdfFunction> _functions = new Dictionary<object, PdfFunction>();
         private readonly Looking _looking;
         private readonly Dictionary<PdfStream, byte[]> _forms = new Dictionary<PdfStream, byte[]>();
         private Action<PdfMark> _each;
@@ -174,6 +181,9 @@ namespace CorelMcp.Host
             public PdfInk Fill = PdfInk.Gray, Line = PdfInk.Gray;
             public double[] FillParts = { 0 }, LineParts = { 0 };
             public PdfStream FillTile, LineTile;
+
+            /// <summary>The gradient at hand, and where its own space lies on the page.</summary>
+            public (PdfShade shade, Turn at) FillShade, LineShade;
             public PdfPen Pen = new PdfPen { Width = 1, Limit = 10 };
             public bool FillOver, LineOver;
             public int OverMode;
@@ -196,6 +206,23 @@ namespace CorelMcp.Host
             public State Copy()
             {
                 return (State)MemberwiseClone();
+            }
+
+            /// <summary>The same for what is a part of that: how all of that is laid is no matter of each part.</summary>
+            public State In(PdfGroup group)
+            {
+                var state = Copy();
+                state.Group = group;
+                (state.FillCover, state.LineCover) = (1, 1);
+                state.Masked = state.Darkens = state.Otherwise = false;
+                return state;
+            }
+
+            /// <summary>From here on only what lies in that is seen.</summary>
+            public void Narrow(PdfPath path, bool odd)
+            {
+                Frame = Cut(path.Whole, Frame) ?? Nowhere;
+                if (!path.IsBox) Clip = new PdfClip(Clip, path, odd);
             }
         }
 
@@ -250,7 +277,7 @@ namespace CorelMcp.Host
             var letters = new List<Box>();
             var path = new PdfPath(_looking);
             bool framed = false, odd = false;
-            Turn text = Turn.None, line = Turn.None;
+            Turn text = Turn.None, line = Turn.None, begun = state.At;
 
             double[] Last(int count)
             {
@@ -272,20 +299,10 @@ namespace CorelMcp.Host
                 return null;
             }
 
-            void Colour(bool fill, PdfInk ink, double[] mix, PdfStream tile = null)
+            void Colour(bool fill, PdfInk ink, double[] mix, PdfStream tile = null, (PdfShade, Turn) shade = default)
             {
-                if (fill)
-                {
-                    state.Fill = ink;
-                    state.FillParts = mix;
-                    state.FillTile = tile;
-                }
-                else
-                {
-                    state.Line = ink;
-                    state.LineParts = mix;
-                    state.LineTile = tile;
-                }
+                if (fill) (state.Fill, state.FillParts, state.FillTile, state.FillShade) = (ink, mix, tile, shade);
+                else (state.Line, state.LineParts, state.LineTile, state.LineShade) = (ink, mix, tile, shade);
             }
 
             void Mixed(bool fill)
@@ -299,8 +316,15 @@ namespace CorelMcp.Host
             {
                 var pattern = Resource("Pattern", "pattern", Named());
                 var ink = fill ? state.Fill : state.Line;
-                if (pattern is PdfStream tile) Colour(fill, ink, Last(Math.Max(1, ink.Parts)), tile);
-                else Colour(fill, pattern is PdfDict dict ? _inks.Of(_file.Get(_file.Part(dict, "Shading"), "ColorSpace"), resources) : PdfInk.Unknown, null);
+                if (pattern is PdfStream tile)
+                {
+                    Colour(fill, ink, Last(Math.Max(1, ink.Parts)), tile);
+                    return;
+                }
+                // Wherever it is used, it lies on what is drawn here as that lay when it began.
+                var shade = Shade(_file.Get(pattern as PdfDict, "Shading"), resources);
+                Colour(fill, shade?.Ink ?? PdfInk.Unknown, null, null,
+                    (shade, Turn.Of(_file.Numbers((pattern as PdfDict)?["Matrix"], 6)).Then(begun)));
             }
 
             void Paint(bool fill, bool stroke, bool apart = false)
@@ -327,11 +351,7 @@ namespace CorelMcp.Host
             void Leave()
             {
                 path.End();
-                if (framed)
-                {
-                    state.Frame = Cut(path.Whole, state.Frame) ?? Nowhere;
-                    if (!path.IsBox) state.Clip = new PdfClip(state.Clip, path, odd);
-                }
+                if (framed) state.Narrow(path, odd);
                 framed = false;
                 path = new PdfPath(_looking);
             }
@@ -510,12 +530,12 @@ namespace CorelMcp.Host
 
                     // pictures, and drawings in the drawing
                     case "sh":
-                        if (PdfFile.Dict(Resource("Shading", "shade", Named())) is PdfDict shade && !IsHidden())
+                        if (Shade(Resource("Shading", "shade", Named()), resources) is PdfShade shade && !IsHidden())
                         {
                             var all = state.Frame;
                             Emit(new PdfMark
                             {
-                                What = "shape", Ink = _inks.Of(shade["ColorSpace"], resources),
+                                What = "shape", Ink = shade.Ink, Shade = shade, At = state.At,
                                 Outline = () => new List<PdfContour> { new PdfContour(Turn.None.Corners(all)) }
                             }, new List<Box> { all }, state, true);
                         }
@@ -635,11 +655,19 @@ namespace CorelMcp.Host
         {
             if (IsHidden()) return;
             var tile = fill ? state.FillTile : state.LineTile;
-            var mark = new PdfMark
+            var (shade, at) = fill ? state.FillShade : state.LineShade;
+            PdfMark In(PdfInk ink, double[] parts) => new PdfMark
             {
-                What = tile == null ? what : "pattern", Ink = fill ? state.Fill : state.Line, Parts = fill ? state.FillParts : state.LineParts,
-                Width = width, Font = font, Outline = outline, Odd = odd
+                What = tile == null ? what : "pattern", Ink = ink, Parts = parts, Width = width, Font = font, Outline = outline, Odd = odd
             };
+            if (shade?.Under != null)
+            {
+                // What it leaves bare has a colour, and both are laid as one.
+                state = state.In(new PdfGroup(state.Group, fill ? state.FillCover : state.LineCover, state.Darkens, state.Masked || state.Otherwise));
+                Emit(In(shade.Ink, shade.Under), boxes, state, fill);
+            }
+            var mark = In(fill ? state.Fill : state.Line, fill ? state.FillParts : state.LineParts);
+            (mark.Shade, mark.At) = (shade, at);
             if (tile == null || _tiled != null)
             {
                 Emit(mark, boxes, state, fill);
@@ -658,9 +686,18 @@ namespace CorelMcp.Host
 
         private void Emit(PdfMark mark, List<Box> boxes, State state, bool fill)
         {
+            void Within(Box frame) => mark.Boxes = boxes.Select(box => Cut(box, frame)).Where(box => box != null).Select(box => box.Value).ToList();
             mark.IsTile = _tiled != null;
             mark.Whole = boxes;
-            mark.Boxes = _tiled ?? boxes.Select(box => Cut(box, state.Frame)).Where(box => box != null).Select(box => box.Value).ToList();
+            if (mark.IsTile) mark.Boxes = _tiled;
+            else Within(state.Frame);
+            if (mark.Boxes.Count > 0 && !mark.IsTile && mark.Shade != null)
+            {
+                // Where a gradient ends by itself there is nothing of what it fills.
+                state = state.Copy();
+                foreach (var (path, odd) in mark.Shade.Rooms(mark.At, state.Frame)) state.Narrow(path, odd);
+                Within(state.Frame);
+            }
             if (mark.Boxes.Count == 0) return;
             (mark.Ink, mark.Parts) = mark.Ink.Plain(mark.Parts);
             (mark.Frame, mark.Clip) = (state.Frame, state.Clip);
@@ -700,10 +737,8 @@ namespace CorelMcp.Host
             {
                 var room = new PdfPath(_looking);
                 room.Add(inner.At.Corners(Room(frame)));
-                var cut = Cut(room.Whole, state.Frame);
-                if (cut == null) return;
-                inner.Frame = cut.Value;
-                if (!room.IsBox) inner.Clip = new PdfClip(state.Clip, room, false);
+                if (Cut(room.Whole, state.Frame) == null) return;
+                inner.Narrow(room, false);
             }
             var how = _file.Part(drawing.Dict, "Group");
             if (_file.Name(how, "S") == "Transparency")
@@ -712,9 +747,7 @@ namespace CorelMcp.Host
                 var group = new PdfGroup(state.Group, state.FillCover, state.Darkens, state.Masked || state.Otherwise, Is("K"));
                 // One that is laid as it is, and mixes with what lies under it, is no more than its parts.
                 var apart = Is("I") || group.Knocks || group.Cover < 1 || group.Darkens || group.Unsure;
-                if (apart) inner.Group = group;
-                (inner.FillCover, inner.LineCover) = (1, 1);
-                inner.Masked = inner.Darkens = inner.Otherwise = false;
+                inner = inner.In(apart ? group : state.Group);
             }
             Step(Another);
             if (!_forms.TryGetValue(drawing, out var data))
@@ -723,6 +756,16 @@ namespace CorelMcp.Host
                 if (data != null && (_kept += data.Length) <= MostKept) _forms[drawing] = data;
             }
             if (data != null) Draw(new PdfReader(data, _looking), _file.Part(drawing.Dict, "Resources") ?? resources, inner, depth + 1);
+        }
+
+        /// <summary>A gradient by what the file has of it, looked through once; null: it isn't there.</summary>
+        private PdfShade Shade(object said, PdfDict resources)
+        {
+            var dict = PdfFile.Dict(said);
+            if (dict == null) return null;
+            if (!_shades.TryGetValue(dict, out var shade))
+                _shades[dict] = shade = new PdfShade(_file, said, _inks.Of(dict["ColorSpace"], resources), _functions, _looking);
+            return shade;
         }
 
         private void Step(int steps)

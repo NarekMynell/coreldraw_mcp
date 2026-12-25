@@ -2,6 +2,7 @@
 
 import io
 import math
+import struct
 import zlib
 
 import numpy as np
@@ -20,6 +21,12 @@ WHITE = [("rgb", (1, 1, 1)), ("cmyk", (0, 0, 0, 0)), ("gray", (1,))]
 # How far past the cut something ends, mm: most often at it, or at the bleed's edge.
 DEPTHS = [0, 0, 0, 0, -0.3, -0.2, 0.1, 0.2, 0.3, 0.45, 0.8, 1.5, 2, 2.6, 3, 3, 3, 3, 3.5, 4, 5, 8]
 SPACES = {"rgb": "RGB", "cmyk": "CMYK", "gray": "Gray"}
+# The colours of gradients: no black between inks, which every program mixes in its own way.
+SHADES = {
+    "rgb": [*RGB, (1, 1, 1)],
+    "cmyk": [(1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (1, 1, 0, 0), (0, 0, 0, 0)],
+    "gray": [(0,), (0.4,), (1,)],
+}
 
 
 class Scene:
@@ -91,10 +98,10 @@ class Scene:
         rnd = self.rnd
         kind = rnd.random()
         if kind < 0.5:
-            return polygon(self.corners()), rnd.random() < 0.3
+            return self.polygon(self.corners()), rnd.random() < 0.3
         if kind < 0.62:
             bent = [(x + rnd.uniform(-8, 8), y + rnd.uniform(-8, 8)) for x, y in self.corners()]
-            return polygon(bent), rnd.random() < 0.3
+            return self.polygon(bent), rnd.random() < 0.3
         at, long, _ = self.side()
         wide, high = rnd.uniform(1, 40), rnd.uniform(1, 40)
         x, y = at(rnd.uniform(0, long), self.depth() - rnd.choice([wide, high, rnd.uniform(0, 40)]))
@@ -104,8 +111,20 @@ class Scene:
         part = rnd.uniform(0.2, 0.95)
         return bow + ellipse(x, y, wide * part, high * part, rnd.random() < 0.5), rnd.random() < 0.5
 
+    def polygon(self, points):
+        """Straight sides, some of them written as bends whose handles lie on the way: ("s", …)."""
+        rnd = self.rnd
+        drawn = [("m", [points[0]])]
+        for one, other in zip(points, [*points[1:], points[0]], strict=True):
+            if rnd.random() < 0.15:
+                on = [rnd.choice([0, 1 / 3, 2 / 3, 1, rnd.random()]) for _ in range(2)]
+                drawn.append(("s", [*[(one[0] + (other[0] - one[0]) * t, one[1] + (other[1] - one[1]) * t) for t in on], other]))
+            elif other is not points[0]:
+                drawn.append(("l", [other]))
+        return [*drawn, ("h", [])]
+
     def frame(self):
-        return (polygon(self.corners()), False) if self.rnd.random() < 0.3 else self.outline()
+        return (self.polygon(self.corners()), False) if self.rnd.random() < 0.3 else self.outline()
 
     def thing(self, depth):
         rnd = self.rnd
@@ -126,14 +145,62 @@ class Scene:
                 made["fill"], made["fill alpha"] = self.colour(), rnd.choice([1, 1, 0.5, made["alpha"]])
         elif kind < 0.88 or depth > 1:
             made.update(kind="picture", **self.picture())
-        elif kind < 0.93 and self.odd:
-            outline, colours = self.outline(), (rnd.choice(RGB), rnd.choice(RGB))
-            made.update(kind="shade", outline=outline, colours=colours, axis=[rnd.uniform(0, 60) for _ in range(4)])
+        elif kind < 0.95:
+            made.update(kind="shade", outline=self.outline(), **self.shade())
         else:
             made.update(kind="form", parts=[self.thing(depth + 1) for _ in range(rnd.randint(1, 4))], blend="Normal")
             made["group"], made["isolated"], made["knocks"] = rnd.random() < 0.5, rnd.random() < 0.6, rnd.random() < 0.2
             if not made["group"]:
                 made["alpha"] = 1
+        return made
+
+    def shade(self):
+        """A gradient: where it goes from and to, and whether on; its colours; a frame of its own; what is under it."""
+        rnd = self.rnd
+        space = rnd.choice(["rgb", "rgb", "cmyk", "gray"])
+        made = {
+            "way": rnd.choice(["along", "along", "along", "round", "round", "by place", *(["mesh"] if self.odd else [])]),
+            "space": space,
+            "goes on": (rnd.random() < 0.5, rnd.random() < 0.5),
+            "as pattern": rnd.random() < 0.5,
+            "box": None,
+            "under": rnd.choice(SHADES[space]) if rnd.random() < 0.2 else None,
+        }
+        if made["way"] == "by place":
+            made["under"] = None  # which MuPDF leaves out there
+        # What is under one that has a box of its own lies in that too by some programs, by others not.
+        if not made["under"] and rnd.random() < 0.15:
+            (x0, y0), _, (x1, y1), _ = self.corners()
+            made["box"] = [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
+        # From one colour to another and on to more, each evenly or not; between two there may be a step.
+        ends = sorted(rnd.random() for _ in range(rnd.choice([0, 0, 0, 1, 2])))
+        colours = [rnd.choice(SHADES[space]) for _ in range(len(ends) + 2)]
+        starts = [rnd.choice(SHADES[space]) if rnd.random() < 0.2 else one for one in colours[:-1]]
+        made["function"] = (
+            rnd.choice(["parts", "parts", "table"]),
+            ends,
+            list(zip(starts, colours[1:], strict=True)),
+            rnd.choice([1, 1, 2]),
+        )
+        at, long, deep = self.side()
+        if made["way"] == "along":
+            if rnd.random() < 0.7:  # it ends along a side, or a little aslant
+                along, slant = rnd.uniform(0, long), rnd.choice([0, 0, 0, rnd.uniform(-3, 3)])
+                axis = [*at(along, self.depth()), *at(along + slant, -rnd.uniform(3, deep))]
+                axis = axis if rnd.random() < 0.5 else axis[2:] + axis[:2]
+            else:
+                axis = [rnd.uniform(0, 60) for _ in range(4)]
+            made["axis"] = axis
+        elif made["way"] == "round":
+            size, less = rnd.uniform(4, 60), rnd.choice([0, 0, rnd.uniform(0.1, 0.8)])
+            x, y = at(rnd.uniform(0, long), self.depth() - rnd.choice([size, rnd.uniform(0, 40)]))
+            off = rnd.choice([0, 0, rnd.uniform(0, 1), 1.6]) * size * (1 - less)
+            angle = rnd.uniform(0, 2 * math.pi)
+            one, other = [x, y, size], [x + off * math.cos(angle), y + off * math.sin(angle), size * less]
+            made["circles"] = [*one, *other] if rnd.random() < 0.5 else [*other, *one]
+        else:
+            made["corners"] = self.corners()
+            made["mesh"], made["bow"] = rnd.choice([4, 5, 6, 7]), rnd.choice([0, 0, rnd.uniform(-5, 5)])
         return made
 
     def picture(self):
@@ -162,6 +229,17 @@ def polygon(points):
     return [("m", [points[0]])] + [("l", [one]) for one in points[1:]] + [("h", [])]
 
 
+def sides(part):
+    """The sides of a patch of a mesh, all the way round: a corner, two handles, the next corner."""
+    points, bow = part["corners"], part["bow"]
+    round_ = []
+    for (x0, y0), (x1, y1) in zip(points, [*points[1:], points[0]], strict=True):
+        far = math.hypot(x1 - x0, y1 - y0)
+        out = (y1 - y0) / far * bow, (x0 - x1) / far * bow
+        round_.append([(x0, y0), *[(x0 + (x1 - x0) * t + out[0], y0 + (y1 - y0) * t + out[1]) for t in (1 / 3, 2 / 3)], (x1, y1)])
+    return round_
+
+
 def ellipse(x, y, wide, high, back):
     k = 0.5522847498
     # fmt: off
@@ -176,7 +254,8 @@ def said(*numbers):
 
 
 def path(outline):
-    return " ".join((said(*[v for point in points for v in point]) + " " + word).strip() for word, points in outline)
+    words = [("c" if word == "s" else word, [v for point in points for v in point]) for word, points in outline]
+    return " ".join((said(*numbers) + " " + word).strip() for word, numbers in words)
 
 
 class Pdf:
@@ -188,7 +267,7 @@ class Pdf:
     def __init__(self, scene, apart=False, judged=False):
         self.scene, self.apart, self.judged = scene, apart, judged
         self.objects = [b"", b""]
-        self.colours = 0
+        self.colours = self.inside = 0
         used = {}
         words = [f"q {said(PT, 0, 0, PT, 0, 0)} cm {said(1, 0, 0, 1, *scene.off)} cm"]
         for part in scene.parts:
@@ -282,17 +361,78 @@ class Pdf:
 
     def shade(self, part, used):
         outline, odd = part["outline"]
-        if self.apart:
-            return said(*self.own()) + " rg " + path(outline) + (" f*" if odd else " f")
-        (one, other), axis = part["colours"], said(*part["axis"])
-        between = f"<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [{said(*one)}] /C1 [{said(*other)}] >>"
-        shade = f"<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [{axis}] /Extend [true true] /Function {between} >>"
+        space, function, under = part["space"], self.function(part), part["under"] if part["as pattern"] else None
+        if self.apart:  # one colour, as far as it goes
+            colour = said(*self.own())
+            space, under = "rgb", under and self.own()
+            function = f"<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [{colour}] /C1 [{colour}] >>"
+        how = f"/ColorSpace /Device{SPACES[space]} "
+        if part["box"]:
+            how += f"/BBox [{said(*part['box'])}] "
+        if under:
+            how += f"/Background [{said(*under)}] "
+        goes_on = f"/Extend [{' '.join(str(one).lower() for one in part['goes on'])}]"
+        if part["way"] == "along":
+            shade = f"<< /ShadingType 2 {how} /Coords [{said(*part['axis'])}] {goes_on} /Function {function} >>"
+        elif part["way"] == "round":
+            shade = f"<< /ShadingType 3 {how} /Coords [{said(*part['circles'])}] {goes_on} /Function {function} >>"
+        elif part["way"] == "by place":
+            (x0, y0), (x1, y1), _, (x3, y3) = part["corners"]
+            one, other = ([float(v) for v in colour.split()],) * 2 if self.apart else part["function"][2][0]
+            table = bytes(round(v * 255) for v in [*one, *other, *other, *one])
+            size = f"/FunctionType 0 /Domain [0 1 0 1] /Range [{'0 1 ' * len(one)}] /Size [2 2] /BitsPerSample 8"
+            matrix = said(x1 - x0, y1 - y0, x3 - x0, y3 - y0, x0, y0)
+            shade = f"<< /ShadingType 1 {how} /Matrix [{matrix}] /Function {self.stream(size, table)} 0 R >>"
+        else:
+            shade = f"{self.mesh(part, how, function)} 0 R"
+        if part["as pattern"]:
+            # Its own space is that of the drawing it is used in, as that begins.
+            at = "" if self.inside else f"/Matrix [{said(PT, 0, 0, PT, *[one * PT for one in self.scene.off])}] "
+            name = self.keep(used, "Pattern", f"<< /PatternType 2 {at}/Shading {shade} >>")
+            return f"/Pattern cs /{name} scn {path(outline)}" + (" f*" if odd else " f")
         return path(outline) + (" W* n" if odd else " W n") + f" /{self.keep(used, 'Shading', shade)} sh"
+
+    def function(self, part):
+        """The colours of a gradient: a function for each part of it, or a table."""
+        kind, ends, parts, power = part["function"]
+        if kind == "table":
+            rows = [parts[0][0], *[other for _, other in parts]]
+            size = f"/FunctionType 0 /Domain [0 1] /Range [{'0 1 ' * len(rows[0])}] /Size [{len(rows)}] /BitsPerSample 8"
+            return f"{self.stream(size, bytes(round(v * 255) for row in rows for v in row))} 0 R"
+        each = [f"<< /FunctionType 2 /Domain [0 1] /N {power} /C0 [{said(*one)}] /C1 [{said(*other)}] >>" for one, other in parts]
+        if len(each) == 1:
+            return each[0]
+        bounds, encode = said(*ends), "0 1 " * len(each)
+        return f"<< /FunctionType 3 /Domain [0 1] /Bounds [{bounds}] /Encode [{encode}] /Functions [{' '.join(each)}] >>"
+
+    def mesh(self, part, how, function):
+        """Triangles (4), rows of corners (5) or a patch (6, 7), with how far along the gradient each corner is."""
+        kind = part["mesh"]
+
+        def spot(x, y):
+            return struct.pack(">II", *(round((one + 100) / 400 * (2**32 - 1)) for one in (x, y)))
+
+        points = part["corners"]
+        if kind < 6:
+            far = [bytes([one]) for one in (0, 90, 170, 255)]
+            corners = [points[0], points[1], points[3], points[2]]
+            flags = [b"\0", b"\0", b"\0", b"\1"] if kind == 4 else [b""] * 4
+            data = b"".join(flag + spot(*at) + one for flag, at, one in zip(flags, corners, far, strict=True))
+        else:
+            round_ = [at for side in sides(part) for at in side[:3]]
+            # Those inside, as they are where they aren't said; in no order that matters.
+            middle = sum(x for x, _ in points) / 4, sum(y for _, y in points) / 4
+            inner = [((x * 4 + middle[0] * 5) / 9, (y * 4 + middle[1] * 5) / 9) for x, y in points] if kind == 7 else []
+            data = b"\0" + b"".join(spot(*at) for at in [*round_, *inner]) + bytes([0, 90, 255, 170])
+        size = "/BitsPerCoordinate 32 /BitsPerComponent 8 /BitsPerFlag 8 /VerticesPerRow 2 /Decode [-100 300 -100 300 0 1]"
+        return self.stream(f"/ShadingType {kind} {how} {size} /Function {function}", data)
 
     def form(self, part, used):
         words, inner = [], {}
+        self.inside += 1
         for one in part["parts"]:
             self.draw(one, words, inner)
+        self.inside -= 1
         how = f"/I {str(part['isolated']).lower()} /K {str(part['knocks']).lower()}"
         group = f"/Group << /S /Transparency {how} /CS /DeviceRGB >>" if part["group"] else ""
         head = f"/Type /XObject /Subtype /Form /BBox [-60 -60 260 260] {group} /Resources {self.resources(inner)}"
