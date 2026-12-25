@@ -163,6 +163,10 @@ namespace CorelMcp.Host
         /// <summary>The pattern's shape while its tile is looked at: that is where all of it is.</summary>
         private List<Box> _tiled;
 
+        /// <summary>The font whose letter is looked at, one that is a drawing itself; and all of those that are open now, one in another.</summary>
+        private PdfFont _letter;
+        private readonly HashSet<PdfStream> _letters = new HashSet<PdfStream>();
+
         /// <summary>The mask whose drawing is looked at, and where on the page anything is.</summary>
         private PdfMask _mask;
         private Box _media;
@@ -379,17 +383,25 @@ namespace CorelMcp.Host
                     return;
                 }
                 double along = 0;
+                var printed = false;
+                var drawn = new List<(PdfStream letter, double at)>();
                 for (var i = 0; i < said.Length; i++)
                 {
                     int code = said[i];
                     if (font.Wide && i + 1 < said.Length) code = code << 8 | said[++i];
+                    if (font.Drawn?.Invoke(code) is PdfStream letter)
+                    {
+                        if (!_letters.Contains(letter)) drawn.Add((letter, along * state.Wide)); // one in its own drawing isn't shown
+                    }
+                    else printed |= code > 32 || font.Wide || code < 32 && font.Inside; // a font of a few letters may number them from 1 on
                     along += (font.Widths.TryGetValue(code, out var width) ? width : font.Usual) / 1000 * state.Size + state.Letter;
                     if (code == 32 && !font.Wide) along += state.Word;
                 }
                 along *= state.Wide;
                 var on = text.Then(state.At);
-                // Words of blanks print nothing.
-                if (font.Wide || said.Any(one => one > 32))
+                // Filled, drawn round, both, neither; from 4 on it is also a frame for what comes after it.
+                var mode = state.Mode & 3;
+                if (printed || drawn.Count > 0)
                 {
                     var room = new List<Box>
                     {
@@ -399,12 +411,13 @@ namespace CorelMcp.Host
                             Y0 = state.Rise + font.Down / 1000 * state.Size, Y1 = state.Rise + font.Up / 1000 * state.Size
                         })
                     };
-                    // Filled, drawn round, both, neither; from 4 on it is also a frame for what comes after it.
-                    var mode = state.Mode & 3;
-                    if (mode == 0 || mode == 2) Mark("text", room, state, true, depth, resources, null, false, 0, font);
-                    if (mode == 1 || mode == 2) Mark("text", room, state, false, depth, resources, null, false, 0, font);
+                    if (printed && (mode == 0 || mode == 2)) Mark("text", room, state, true, depth, resources, null, false, 0, font);
+                    if (printed && (mode == 1 || mode == 2)) Mark("text", room, state, false, depth, resources, null, false, 0, font);
                     if (state.Mode > 3) letters.AddRange(room);
                 }
+                if (mode != 3)
+                    foreach (var (letter, at) in drawn)
+                        Letter(letter, state, new Turn { A = state.Size * state.Wide, D = state.Size, E = at, F = state.Rise }.Then(on), resources, depth);
                 text = new Turn { A = 1, D = 1, E = along }.Then(text);
             }
 
@@ -702,6 +715,12 @@ namespace CorelMcp.Host
             void Within(Box frame) => mark.Boxes = boxes.Select(box => Cut(box, frame)).Where(box => box != null).Select(box => box.Value).ToList();
             mark.IsTile = _tiled != null;
             mark.Whole = boxes;
+            if (_letter != null)
+            {
+                // What a letter is drawn with is text, which nobody expects to go on into the bleed.
+                (mark.Font, mark.Outline) = (mark.Font ?? _letter, null);
+                if (mark.What == "shape" || mark.What == "picture" && mark.Photo.Ink == null) mark.What = "text";
+            }
             if (mark.IsTile) mark.Boxes = _tiled;
             else Within(state.Frame);
             if (mark.Boxes.Count > 0 && !mark.IsTile && mark.Shade != null)
@@ -794,6 +813,31 @@ namespace CorelMcp.Host
             }, new List<Box> { at.On(all) }, state, true);
         }
 
+        /// <summary>A letter that is a drawing with colours of its own, where the text has it.</summary>
+        private void Letter(PdfStream letter, State state, Turn at, PdfDict resources, int depth)
+        {
+            if (depth >= Deepest) throw new InvalidDataException("it is nested too deep");
+            if (IsHidden()) return;
+            var (before, font) = (_letter, state.Font);
+            var inner = state.Copy();
+            inner.At = font.Own.Then(at);
+            _letter = font;
+            _letters.Add(letter);
+            Step(Another / 10);
+            if (Kept(letter) is byte[] data) Draw(new PdfReader(data, _looking), font.Resources ?? resources, inner, depth + 1);
+            _letters.Remove(letter);
+            _letter = before;
+        }
+
+        /// <summary>What a drawing in the drawing is drawn with, unpacked.</summary>
+        private byte[] Kept(PdfStream drawing)
+        {
+            if (_forms.TryGetValue(drawing, out var data)) return data;
+            data = _file.Read(drawing);
+            if (data != null && (_kept += data.Length) <= MostKept) _forms[drawing] = data;
+            return data;
+        }
+
         /// <summary>A drawing in the drawing, in its own frame.</summary>
         private void Inner(PdfStream drawing, State state, PdfDict resources, int depth)
         {
@@ -818,12 +862,7 @@ namespace CorelMcp.Host
                 inner = inner.In(isMore ? group : state.Group);
             }
             Step(Another);
-            if (!_forms.TryGetValue(drawing, out var data))
-            {
-                data = _file.Read(drawing);
-                if (data != null && (_kept += data.Length) <= MostKept) _forms[drawing] = data;
-            }
-            if (data != null) Draw(new PdfReader(data, _looking), _file.Part(drawing.Dict, "Resources") ?? resources, inner, depth + 1);
+            if (Kept(drawing) is byte[] data) Draw(new PdfReader(data, _looking), _file.Part(drawing.Dict, "Resources") ?? resources, inner, depth + 1);
         }
 
         /// <summary>A gradient by what the file has of it, looked through once; null: it isn't there.</summary>

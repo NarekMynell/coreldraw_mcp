@@ -17,6 +17,14 @@ namespace CorelMcp.Host
         public readonly Dictionary<int, double> Widths = new Dictionary<int, double>();
         public double Usual = 500;
         public double Up = 750, Down = -220;
+
+        /// <summary>
+        /// Where its letters are drawings in the file (Type 3): the one of a code, when it has colours of its own as a picture has,
+        /// and isn't printed in the text's; else null. How their own space lies in that of the text, and what they are drawn with.
+        /// </summary>
+        public Func<int, PdfStream> Drawn;
+        public Turn Own;
+        public PdfDict Resources;
     }
 
     /// <summary>The fonts of a file: which there are, and how much room their letters take.</summary>
@@ -45,6 +53,7 @@ namespace CorelMcp.Host
             var about = _file.Part(inner ?? dict, "FontDescriptor");
             var letters = Files.Select(one => _file.Get(about, one) as PdfStream).FirstOrDefault(one => one != null);
             font.Inside = kind == "Type3" || letters != null;
+            if (kind == "Type3") Drawings(font, dict);
             if (letters != null) _file.Read(letters); // whether all of them are there
             font.Up = Math.Max(300, Math.Min(1200, _file.Number(about, "CapHeight", _file.Number(about, "Ascent", font.Up))));
             font.Down = -Math.Min(400, Math.Abs(_file.Number(about, "Descent", font.Down)));
@@ -61,6 +70,43 @@ namespace CorelMcp.Host
             var widths = _file.Numbers(dict["Widths"], 1) ?? new double[0];
             for (var i = 0; i < widths.Length; i++) Put(font, first + i, widths[i] * scale);
             return font;
+        }
+
+        private void Drawings(PdfFont font, PdfDict dict)
+        {
+            font.Own = _file.Numbers(dict["FontMatrix"], 6) is double[] own ? Turn.Of(own) : new Turn { A = 0.001, D = 0.001 };
+            font.Resources = _file.Part(dict, "Resources");
+            var all = _file.Part(dict, "CharProcs");
+            var called = new Dictionary<int, string>();
+            var code = 0;
+            foreach (var one in _file.Get(_file.Part(dict, "Encoding"), "Differences") as List<object> ?? new List<object>())
+            {
+                _looking.GoOn();
+                if (_file.Get(one) is double number) code = (int)number;
+                else if (_file.Get(one) is PdfName name) called[code++] = name.Text;
+            }
+            var known = new Dictionary<int, PdfStream>();
+            font.Drawn = which =>
+            {
+                if (!known.TryGetValue(which, out var letter))
+                    known[which] = letter = called.TryGetValue(which, out var name) && _file.Get(all, name) is PdfStream there && IsByItself(there) ? there : null;
+                return letter;
+            };
+        }
+
+        /// <summary>Whether a letter's drawing begins as those do that have colours of their own (d0, the others d1), or nothing is in it.</summary>
+        private bool IsByItself(PdfStream letter)
+        {
+            var words = new PdfReader(_file.Read(letter) ?? new byte[0], _looking);
+            string Next()
+            {
+                object one;
+                do one = words.Next();
+                while (one != PdfReader.End && !(one is PdfWord));
+                return (one as PdfWord)?.Text;
+            }
+            var first = Next();
+            return first == null || first == "d0" || first == "d1" && Next() == null;
         }
 
         /// <summary>How wide one letter is: a thousand fonts can have the same long list.</summary>
