@@ -26,6 +26,9 @@ namespace CorelMcp.Host
         /// <summary>What lies in two of its contours is out of it.</summary>
         public bool Odd;
 
+        /// <summary>What a shape is that nothing is drawn round: a line may be drawn so.</summary>
+        public PdfPath Path;
+
         /// <summary>What lets only a part of it be seen: a rectangle, and outlines of any form.</summary>
         public Box Frame;
         public PdfClip Clip;
@@ -351,7 +354,7 @@ namespace CorelMcp.Host
                 // Where a line is seen through, what its shape is filled with isn't under it.
                 if (fill && stroke && (state.LineCover < 1 || blend != PdfBlend.Normal || mask != null))
                     (state.Group, state.Blend, state.Mask) = (AsOne(state, 1, true), PdfBlend.Normal, null);
-                if (fill) Mark("shape", drawn.Boxes, state, true, depth, resources, drawn.Contours, apart);
+                if (fill) Mark("shape", drawn.Boxes, state, true, depth, resources, drawn.Contours, apart, path: stroke ? null : drawn);
                 if (stroke)
                 {
                     var width = state.Pen.Width * state.At.Scale;
@@ -677,14 +680,14 @@ namespace CorelMcp.Host
         // ------------------------------------------------------------ what is painted
 
         private void Mark(string what, List<Box> boxes, State state, bool fill, int depth, PdfDict resources, Func<List<PdfContour>> outline,
-            bool odd = false, double width = 0, PdfFont font = null)
+            bool odd = false, double width = 0, PdfFont font = null, PdfPath path = null)
         {
             if (IsHidden()) return;
             var tile = fill ? state.FillTile : state.LineTile;
             var (shade, at) = fill ? state.FillShade : state.LineShade;
             PdfMark In(PdfInk ink, double[] parts) => new PdfMark
             {
-                What = tile == null ? what : "pattern", Ink = ink, Parts = parts, Width = width, Font = font, Outline = outline, Odd = odd
+                What = tile == null ? what : "pattern", Ink = ink, Parts = parts, Width = width, Font = font, Outline = outline, Odd = odd, Path = path
             };
             if (shade?.Under != null)
             {
@@ -967,7 +970,7 @@ namespace CorelMcp.Host
         }
 
         /// <summary>What of a box is in the frame; null: nothing.</summary>
-        private static Box? Cut(Box box, Box frame)
+        public static Box? Cut(Box box, Box frame)
         {
             var cut = new Box
             {

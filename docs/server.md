@@ -42,10 +42,11 @@ It adds what the add-on can't do from inside:
   pattern, of one size one behind the other: where one of them ends at the line that is noted, for the page is good as
   long as the next one follows. It tells how near the rest comes, the colours by kind and named inks by name (those of
   letters that are drawings of their own too), fonts that aren't in the file, the coarsest picture and the thinnest line
-  as they are printed, the most ink, white that prints nothing, what is damaged or missing (a picture's data, a drawing,
-  a font, pages, the table of contents), and the PDF/X standard the file says it keeps, to which it is held, asked or
-  not: that it names the press it is made for (X-4 with its profile), and where each page is cut; that no colours are
-  left to another press; that it has no lock, and in X-1a and X-3 nothing transparent and nothing packed in newer ways.
+  as they are printed (a filled shape as thin as a hairline all along is one too, unless it is a strip of something
+  wider), the most ink, white that prints nothing, what is damaged or missing (a picture's data, a drawing, a font,
+  pages, the table of contents), and the PDF/X standard the file says it keeps, to which it is held, asked or not: that
+  it names the press it is made for (X-4 with its profile), and where each page is cut; that no colours are left to
+  another press; that it has no lock, and in X-1a and X-3 nothing transparent and nothing packed in newer ways.
   **`check_pdf`** does it to any PDF, with no CorelDRAW, against the `size`, `bleed`, `colors`, `dpi` and `textAsCurves`
   the call says.
 - **What that check doesn't see.** Pictures packed as fax, JBIG2 or JPEG 2000 aren't opened, and the answer says so, as it

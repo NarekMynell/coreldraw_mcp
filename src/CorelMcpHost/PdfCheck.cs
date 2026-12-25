@@ -67,6 +67,9 @@ namespace CorelMcp.Host
         /// <summary>The thinnest line that prints for sure, mm: a quarter of a point.</summary>
         private const double Thinnest = 0.088;
 
+        /// <summary>What is drawn as a shape and as thin is a line when it is as long as this, mm.</summary>
+        private const double Long = 1;
+
         /// <summary>More ink than this in one place, %, dries badly on most papers.</summary>
         private const double MostInk = 300;
 
@@ -430,6 +433,7 @@ namespace CorelMcp.Host
             private readonly string _called;
             private readonly PdfEdge[] _edges;
             private readonly PdfPatterns _patterns = new PdfPatterns();
+            private readonly PdfHairs _hairs;
             private readonly List<Box> _fields = new List<Box>();
             private int _marks;
 
@@ -440,11 +444,13 @@ namespace CorelMcp.Host
                 _number = number;
                 _called = called;
                 _edges = PdfSide.Names.Select((_, side) => new PdfEdge(side, page, _patterns, check._plan.Bleed, check._looking)).ToArray();
+                _hairs = new PdfHairs(Thinnest / PdfPage.Mm, Long / PdfPage.Mm, check._looking, Thin);
             }
 
             public void Look()
             {
                 _check._paint.Page(_page, Take);
+                _hairs.End();
                 var plan = _check._plan;
                 if (_marks == 0)
                     (plan.Filled?.ElementAtOrDefault(_number) == true ? _check._empty : _check._blank).Add(_called.Length == 0 ? "on it" : _called.Substring(1));
@@ -497,8 +503,10 @@ namespace CorelMcp.Host
                 // touches the cut line there may be a mark too, or else what is meant to be its bleed.
                 var hair = Same / PdfPage.Mm;
                 var by = mark.What == "line" || ink.Named.Contains(PdfInk.Every) ? hair : -hair;
-                var here = mark.Boxes.Where(box => box.X1 > trim.X0 + by && box.X0 < trim.X1 - by && box.Y1 > trim.Y0 + by &&
-                                                   box.Y0 < trim.Y1 - by).ToList();
+                bool IsHere(Box box) => box.X1 > trim.X0 + by && box.X0 < trim.X1 - by && box.Y1 > trim.Y0 + by && box.Y0 < trim.Y1 - by;
+                // What is seen of a contour; what a pattern is made of is somewhere in the shape.
+                Box? Seen(Box box) => mark.IsTile ? mark.Boxes[0] : PdfPaint.Cut(box, mark.Frame) is Box seen && IsHere(seen) ? seen : (Box?)null;
+                var here = mark.Boxes.Where(IsHere).ToList();
                 if (here.Count == 0)
                 {
                     if (mark.What == "line") _check._marks = true;
@@ -509,9 +517,11 @@ namespace CorelMcp.Host
                 if (mark.IsBare)
                 {
                     // White on a colour is seen, and cut into, as any other; on nothing it is the paper itself.
-                    var seen = here.Where(box => _fields.Any(field => field.Has(box.Middle))).ToList();
+                    bool IsSeen(Box box) => _fields.Any(field => field.Has(box.Middle));
+                    var seen = here.Where(IsSeen).ToList();
                     foreach (var box in seen) Near(mark, box, hair);
-                    if (seen.Count > 0) Thin(mark, seen[0], "white ");
+                    if (seen.Count > 0 && mark.What == "line") Thin(mark.Width, seen[0], "white ");
+                    _hairs.Take(mark, "white ", box => Seen(box) is Box one && IsSeen(one) ? one : (Box?)null);
                     return;
                 }
 
@@ -536,7 +546,11 @@ namespace CorelMcp.Host
                     _check._inkAt = What(mark, here[0]);
                 }
                 if ((mark.Photo?.Inks != null ? mark.Photo.MostInk : mark.Shade?.MostInk) > Math.Max(MostInk, _check._ink)) Inky(mark, here[0]);
-                if (ink.Kind != "spot") Thin(mark, here[0]);
+                if (ink.Kind != "spot")
+                {
+                    if (mark.What == "line") Thin(mark.Width, here[0], "");
+                    _hairs.Take(mark, "", Seen);
+                }
                 if (mark.What == "picture")
                 {
                     _check._pictures++;
@@ -559,10 +573,10 @@ namespace CorelMcp.Host
                 }
             }
 
-            private void Thin(PdfMark mark, Box box, string colour = "")
+            /// <summary>A line so thick, points.</summary>
+            private void Thin(double width, Box box, string colour)
             {
-                if (mark.What != "line") return;
-                var width = mark.Width * PdfPage.Mm;
+                width *= PdfPage.Mm;
                 _check._width = Math.Min(_check._width, width);
                 if (width < Thinnest) _check._thin.Add(colour + Number(width, 3) + " mm " + At(box), width);
             }

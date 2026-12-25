@@ -111,8 +111,13 @@ namespace CorelMcp.Host
 
         public readonly List<Box> Boxes = new List<Box>();
 
+        /// <summary>How much lies in each contour, less than nothing when it goes round with the clock, and about how long it is.</summary>
+        public readonly List<(double area, double length)> Sizes = new List<(double area, double length)>();
+
         /// <summary>Whether each of its contours was closed: a line round one has a corner where it began, not two ends.</summary>
         private readonly List<bool> _closed = new List<bool>();
+
+        private double _area, _length;
         private readonly Looking _looking;
         private readonly List<Spot> _spots = new List<Spot>();
         private readonly List<byte> _kinds = new List<byte>();
@@ -164,6 +169,7 @@ namespace CorelMcp.Host
             Start();
             Put(at, Ends);
             Take(at);
+            Size(Here, at);
             Here = at;
         }
 
@@ -175,6 +181,10 @@ namespace CorelMcp.Host
             Put(two, Handle);
             Put(at, Ends);
             Take(at);
+            Size(from, at);
+            double x1 = one.X - from.X, y1 = one.Y - from.Y, x2 = two.X - from.X, y2 = two.Y - from.Y, x3 = at.X - from.X, y3 = at.Y - from.Y;
+            _area += 0.15 * (x1 * (y2 + y3) - x2 * (y1 - 2 * y3) - x3 * (y1 + 2 * y2));
+            _length += (from.To(one) + one.To(two) + two.To(at) - from.To(at)) / 2;
             Here = at;
             if (_box.Has(one) && _box.Has(two)) return;
             foreach (var t in Turns(from.X, one.X, two.X, at.X).Concat(Turns(from.Y, one.Y, two.Y, at.Y)))
@@ -201,8 +211,10 @@ namespace CorelMcp.Host
         public void End(bool closed = false)
         {
             if (!_any) return;
+            if (!closed) Size(Here, _first);
             Boxes.Add(_box);
             _closed.Add(closed);
+            Sizes.Add((_area, _length));
             _any = false;
         }
 
@@ -210,6 +222,7 @@ namespace CorelMcp.Host
         {
             if (_any) return;
             _any = true;
+            (_area, _length) = (0, 0);
             Put(Here, Begins);
             _box = new Box { X0 = Here.X, Y0 = Here.Y, X1 = Here.X, Y1 = Here.Y };
         }
@@ -218,6 +231,12 @@ namespace CorelMcp.Host
         {
             _looking.Put(_spots, at, 16);
             _kinds.Add(kind);
+        }
+
+        private void Size(Spot from, Spot to)
+        {
+            _area += (from.X * to.Y - to.X * from.Y) / 2;
+            _length += from.To(to);
         }
 
         private void Take(Spot at)
