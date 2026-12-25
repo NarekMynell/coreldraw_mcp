@@ -256,11 +256,12 @@ against 2026's interop too (27.3), whose object model is 2024's but for two more
 CorelDRAW, and 939 SVG files it had exported (6 of them in UTF-16).
 
 Not tried live yet, for the CorelDRAW at hand was not signed in: drawing, pictures, exports (the DXF's options among
-them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own. To look at first: which windows
-CorelDRAW draws itself for a question and which for its progress (they are told apart by whether the main one takes
-input and whether CorelDRAW works); then what it asks after one was ended with work open. Its automatic backups stand in
-one list for the user, whichever CorelDRAW made them (`FileRecovery` in the registry), and the next to start asks about
-them: a hidden one could stop at that question, or answer it for the person whose backup it is. Then what a document
-says of its changes (`Dirty`): once saved, once a file of an older version was opened, once its unit or PDF settings
-were set. Then whether a good export in a format without an end (PLT, EPS, AI) brings up a window: it would be taken for
-a broken one.
+them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own. Where a CorelDRAW opens,
+`checks/live.py` tries the first four in one that it starts unseen: every call of the tests' `ToolCalls.txt`, then
+whether what it exports, saves and cuts out is what was drawn. To look at first: which windows CorelDRAW draws itself
+for a question and which for its progress (they are told apart by whether the main one takes input and whether CorelDRAW
+works); then what it asks after one was ended with work open. Its automatic backups stand in one list for the user,
+whichever CorelDRAW made them (`FileRecovery` in the registry), and the next to start asks about them: a hidden one
+could stop at that question, or answer it for the person whose backup it is. Then what a document says of its changes
+(`Dirty`): once saved, once a file of an older version was opened, once its unit or PDF settings were set. Then whether
+a good export in a format without an end (PLT, EPS, AI) brings up a window: it would be taken for a broken one.

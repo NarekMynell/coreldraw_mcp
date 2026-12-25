@@ -8,6 +8,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+sys.stdout.reconfigure(encoding="utf-8")  # a Windows console's own has no Armenian
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 EXE = pathlib.Path(os.environ.get("CORELDRAW_MCP_EXE") or ROOT / "dist/coreldraw-mcp/coreldraw-mcp.exe")
 WORK = ROOT / "checks/work"  # what a check writes for the server to read; git doesn't keep it
@@ -16,10 +17,10 @@ WORK = ROOT / "checks/work"  # what a check writes for the server to read; git d
 class Server:
     """The server as a client starts it, asked for one thing after the other."""
 
-    def __init__(self, **settings):
+    def __init__(self, *words, **settings):
         env = {key: value for key, value in os.environ.items() if not key.startswith("CORELDRAW_MCP_")} | settings
         self._process = subprocess.Popen(
-            [str(EXE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env
+            [str(EXE), *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env
         )
         self._asked, self.pid = 0, self._process.pid
         hello = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "checks", "version": "1"}}
@@ -54,10 +55,13 @@ class Server:
         raise RuntimeError(f"the server ended with {self._process.wait()}")
 
     def call(self, tool, **arguments):
-        """The tool's answer, or {"refused": why}."""
+        """The tool's answer, or {"refused": why}, and with that in `needs` what CorelDRAW needs a person for."""
         said = self._ask("tools/call", {"name": tool, "arguments": arguments})["result"]
         text = said["content"][0]["text"]
-        return {"refused": text} if said.get("isError") else json.loads(text)
+        if not said.get("isError"):
+            return json.loads(text)
+        needs = said.get("_meta", {}).get("why")
+        return {"refused": text, "needs": needs} if needs else {"refused": text}
 
 
 def pdf(objects):
