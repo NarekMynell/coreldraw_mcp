@@ -51,6 +51,18 @@ namespace CorelMcpHost.Tests
             Assert.Null(CdrVersion.Of(Put("empty.cdr", new byte[0])));
         }
 
+        [Fact]
+        public void It_is_found_behind_other_pieces_unless_one_has_no_length_that_can_be()
+        {
+            // A piece of so many bytes, of which four are there, then the version.
+            int? Said(int length, int hundredfold) => CdrVersion.Of(Put("pieces.cdr", System.Text.Encoding.ASCII.GetBytes("RIFF....CDRDnote")
+                .Concat(BitConverter.GetBytes(length)).Concat(new byte[4]).Concat(System.Text.Encoding.ASCII.GetBytes("vrsn"))
+                .Concat(BitConverter.GetBytes(2)).Concat(BitConverter.GetBytes((short)hundredfold)).ToArray()));
+            foreach (var length in new[] { 4, 3 }) Assert.Equal(13, Said(length, 1300)); // one of an odd length has a byte more
+            foreach (var length in new[] { -1, -8, int.MaxValue }) Assert.Null(Said(length, 1300));
+            foreach (var none in new[] { 0, 99, 10000 }) Assert.Null(Said(4, none));
+        }
+
         [Theory]
         [InlineData("X7", 17, "17 (X7)")]
         [InlineData(" x7 ", 17, "17 (X7)")]

@@ -94,6 +94,7 @@ namespace CorelMcpHost.Tests
             text = string.Concat(Enumerable.Repeat(text, times));
             var code = Barcode.Of(text, null, asked);
             Assert.Equal((text, corrects, version * 4 + 17, squares), (code.Text, code.Correction, code.Dark.GetLength(1), Short(code.ToString())));
+            Assert.Equal(code.ToString(), Barcode.Of(text, "QR-Code", asked).ToString());
         }
 
         [Fact]
@@ -127,14 +128,17 @@ namespace CorelMcpHost.Tests
         }
 
         [Theory]
+        [InlineData(" ", "qr", null, "'text' is empty: nothing could be read off it.")]
         [InlineData("a", "aztec", null, "'kind' is qr, ean13, ean8 or code128, not 'aztec'.")]
         [InlineData("a", "qr", "X", "'correction' is L, M, Q or H, not 'X'.")]
         [InlineData("a", "qr", "LM", "'correction' is L, M, Q or H, not 'LM'.")]
         [InlineData("a", "code128", "M", "'correction' is for a QR code; bars have none.")]
         [InlineData("12345", "ean13", null, "An EAN-13 is 13 digits (the last one, which checks the others, may be left out), not '12345'.")]
         [InlineData("40063813339a", "ean13", null, "An EAN-13 is 13 digits (the last one, which checks the others, may be left out), not '40063813339a'.")]
+        [InlineData("400638-133393", "ean13", null, "An EAN-13 is 13 digits (the last one, which checks the others, may be left out), not '400638-133393'.")]
         [InlineData("400638133393", "ean8", null, "An EAN-8 is 8 digits (the last one, which checks the others, may be left out), not '400638133393'.")]
         [InlineData("4006381333932", "ean13", null, "The last digit of 4006381333932 doesn't fit the others: one of them is wrong, or it is 4006381333931.")]
+        [InlineData("N\t5", "code128", null, "Code 128 has Latin letters, digits and signs, and no '\t': a QR code (kind qr) has any letters.")]
         [InlineData("N° 5", "code128", null, "Code 128 has Latin letters, digits and signs, and no '°': a QR code (kind qr) has any letters.")]
         public void What_no_code_can_be_made_of_is_refused(string text, string kind, string correction, string said)
         {
@@ -214,6 +218,13 @@ namespace CorelMcpHost.Tests
             }, _fake.Calls.SkipWhile(call => !call.StartsWith("layer.")));
             Assert.Equal(_fake.Drawn.Count, _fake.Calls.Count(call => call == "path.set_Closed(True)"));
             Assert.Empty(Notes.Take());
+
+            // A long text names it only by its beginning.
+            foreach (var (text, name) in new[] { (new string('7', 60), new string('7', 60)), (new string('7', 61), new string('7', 60) + "…") })
+            {
+                Call(("text", text), ("x", 0), ("y", 0), ("width", 50));
+                Assert.Contains(_fake.Calls, call => call.EndsWith(".set_Name(QR " + name + ")"));
+            }
         }
 
         [Fact]

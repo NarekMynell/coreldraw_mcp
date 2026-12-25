@@ -168,7 +168,7 @@ namespace CorelMcpHost.Tests
             var said = ScriptRunner.Run("var c = Spot(\"CutContour\"); return c.SpotColorName + \", \" + Spot(\"Die\", \"0,50,0,0\").SpotColorName + \", \" + " +
                                         "Spot(\"White\", \"#fff\").SpotColorName;", TimeSpan.FromSeconds(20));
             Assert.Equal("CutContour, Die, White", said["result"].AsString());
-            foreach (var none in new[] { "\"\"", "null" })
+            foreach (var none in new[] { "\"\"", "\" \"", "\"Die\\nline\"", "null" })
                 Assert.Contains("A spot colour needs a name", Assert.Throws<ToolArgumentException>(
                     () => ScriptRunner.Run("return Spot(" + none + ", \"0,100,0,0\");", TimeSpan.FromSeconds(20))).Message);
             var made = Directory.GetFiles(SpotColors.Folder).Select(System.IO.File.ReadAllText).ToList();
