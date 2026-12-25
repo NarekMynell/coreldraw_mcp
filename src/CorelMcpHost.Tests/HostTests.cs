@@ -211,6 +211,11 @@ namespace CorelMcpHost.Tests
         public void Words_may_be_in_the_plural_and_need_not_all_be_there()
         {
             Assert.Contains("Shape Weld(", Api.Search("weld shapes"));
+            // what is named so, and then what has the word in its name
+            Assert.Matches(@"^StyleFill: bool Overprint \{[^\n]*\n(.*\n)*Shape: bool OverprintFill \{", Api.Search("overprint"));
+            Assert.EndsWith(" more match: use more exact words, or ask for a type.\n", Api.Search("weld"));
+            Assert.DoesNotContain("more match", Api.Search("Shape.Fill"));
+            Assert.DoesNotContain("more match", Api.Search("CreateDropShadow"));
             Assert.StartsWith("Nothing has all of these words; nearest:", Api.Search("weld quickly"));
             Assert.Contains("TextAsCurves", Api.Search("PDFVBASettings"));
         }

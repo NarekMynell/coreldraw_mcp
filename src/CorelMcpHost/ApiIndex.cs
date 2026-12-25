@@ -38,6 +38,9 @@ namespace CorelMcp.Host
         private const int MostLines = 60;
         private const int MostFound = 25;
 
+        /// <summary>So many in all where some are named just as asked: those that have the word in a longer name come after them.</summary>
+        private const int MostBeside = 12;
+
         private const string FilterUse =
             "An export filter's options, set before it writes: dynamic f = doc.ExportEx(path, cdrDXF, cdrCurrentPage); " +
             "f.TextAsCurves = true; f.Finish(); Its constants go as numbers.\n";
@@ -99,10 +102,12 @@ namespace CorelMcp.Host
             if (found.Count == 0 && types.Length == 0)
                 return "Nothing in CorelDRAW's object model matches '" + query + "'.";
 
-            // Those that have every word, else those that have the most of them.
-            var most = found.Count == 0 ? 0 : found[0].score / Word;
-            var best = found.Where(one => one.score / Word == most).Select(one => one.entry).ToList();
-            var shown = exact.Count > 0 ? exact : best.Take(MostFound).ToList();
+            // Those that have every word, else those that have the most of them. A name of several words is one name; a single
+            // word may be a part of the one that is meant (Overprint, and Shape.OverprintFill).
+            var most = found.Count == 0 ? 0 : Math.Min(words.Length, found[0].score / Word);
+            var best = found.Where(one => one.score / Word >= most).Select(one => one.entry).ToList();
+            var isWhole = exact.Count > 0 && (words.Length > 1 || query.Contains("."));
+            var shown = isWhole ? exact : best.Take(exact.Count > 0 ? Math.Max(exact.Count, MostBeside) : MostFound).ToList();
             var text = new StringBuilder();
             if (exact.Count == 0 && types.Length == 0 && most < words.Length)
                 text.Append("Nothing has all of these words; nearest:\n");
@@ -113,9 +118,10 @@ namespace CorelMcp.Host
             foreach (var entry in shown.Where(entry => !entry.Constant)) Line(text, entry);
             foreach (var type in shown.Where(entry => entry.Constant).GroupBy(entry => entry.Type))
                 text.Append(type.Key).Append(": ").Append(string.Join(", ", type.Select(e => e.Signature))).Append('\n');
-            if (best.Count > shown.Count && exact.Count == 0)
+            if (best.Count > shown.Count && !isWhole)
                 text.Append(best.Count - shown.Count).Append(" more match: use more exact words, or ask for a type.\n");
-            if (shown.Count <= 4) Constants(text, shown);
+            var asked = exact.Count > 0 ? exact : shown;
+            if (asked.Count <= 4) Constants(text, asked);
             return text.ToString();
         }
 
