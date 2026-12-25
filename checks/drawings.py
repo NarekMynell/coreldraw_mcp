@@ -239,8 +239,8 @@ def part(seed, count):
                     wrong.append(f"{name}: {said['refused']}")
                     continue
                 told = said.get("widthMm", 0), said.get("heightMm", 0), said.get("cutMetres", 0)
-                off, longer = max(abs(told[0] - wide), abs(told[1] - high)), abs(told[2] - long)
-                if off > NEAR or longer > 0.006 + 2e-4 * long + ROUND * len(lines):
+                wider, longer = max(abs(told[0] - wide), abs(told[1] - high)), abs(told[2] - long)
+                if wider > NEAR or longer > 0.006 + 2e-4 * long + ROUND * len(lines):
                     wrong.append(f"{name}: {told}, ezdxf {wide:.2f}, {high:.2f}, {long:.2f}")
                 guess = GUESSED.search(" ".join(said.get("problems", [])))
                 many, most = (int(guess[1]), float(guess[2])) if guess else (0, 0)

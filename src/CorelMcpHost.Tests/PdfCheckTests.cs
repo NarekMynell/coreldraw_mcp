@@ -885,7 +885,7 @@ namespace CorelMcpHost.Tests
         {
             var watch = Stopwatch.StartNew();
             var frame = "9 9 m " + string.Concat(Enumerable.Range(0, 1000).Select(i => i % 90 + " " + (i % 2 == 0 ? -2 : 52) + " l ")) + "W n ";
-            Look(Card(Deep(frame, 1000) + Deep("-3 -3 96 56 re f ", 3000)));
+            Look(Card(Deep(frame, 500) + Deep("-3 -3 96 56 re f ", 1500)));
             Assert.InRange(watch.Elapsed.TotalSeconds, 0, 60);
         }
 

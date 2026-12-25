@@ -54,6 +54,7 @@ namespace CorelMcp.Host
             ScriptRunner.Cancel(atTheEnd: true);
             Looking.TakeBack();
             worker.Join(TimeSpan.FromSeconds(2));
+            Looking.Begin(); // whatever this process does after its server is a call of its own
         }
 
         private void Receive(string line)

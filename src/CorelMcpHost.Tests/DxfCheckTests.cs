@@ -14,15 +14,8 @@ using Xunit;
 namespace CorelMcpHost.Tests
 {
     /// <summary>What a cutting table would trip over is told, and a clean file passes with its true sizes.</summary>
-    public sealed class DxfCheckTests : IDisposable
+    public sealed class DxfCheckTests : DxfTests
     {
-        private readonly string _path = Path.Combine(Path.GetTempPath(), "CorelMcpTests-" + Guid.NewGuid().ToString("N") + ".dxf");
-
-        public void Dispose()
-        {
-            File.Delete(_path);
-        }
-
         [Fact]
         public void A_clean_plate_passes_with_its_true_sizes()
         {
@@ -978,139 +971,6 @@ namespace CorelMcpHost.Tests
         {
             File.WriteAllText(_path, content, Encoding.ASCII);
             Assert.Contains(why, Assert.Throws<InvalidDataException>(() => DxfCheck.Of(_path, new DxfPlan())).Message);
-        }
-
-        // ------------------------------------------------------------ the tool
-
-        [Fact]
-        public void The_tool_says_the_same_of_any_file()
-        {
-            Write(Rectangle(0, 0, 50, 30, "CUT") + Circle(25, 15, 2, "Holes") + Line(0, 0, 9, 9, "MARK"));
-            var said = Call(new JsonObject { ["path"] = _path, ["thickness"] = 5, ["cutLayers"] = " cut , holes" });
-            Assert.StartsWith("1 hole narrower than the 5 mm plate, from 4 mm: at (25, 15)", Only(said, "tooThin"));
-            Assert.Equal(1, Number(said["notCut"]));
-
-            said = Call(new JsonObject
-            {
-                ["path"] = _path, ["cutLayers"] = "CUT,HOLES", ["size"] = "30 × 50.5 mm", ["pieces"] = 1, ["holes"] = 2
-            });
-            Assert.Equal(new[] { "it measures 50 x 30 mm, not 30 x 50.5", "1 hole, not 2" }, Texts(said, "problems"));
-        }
-
-        [Fact]
-        public void What_it_is_asked_wrongly_is_said_plainly()
-        {
-            Assert.Contains("There is no file at",
-                Assert.Throws<ToolArgumentException>(() => Call(new JsonObject { ["path"] = _path })).Message);
-            File.WriteAllText(_path, "%PDF-1.7\n1 0 obj\n");
-            Assert.Contains("can't be read as a DXF: \"%PDF-1.7\" is no DXF group code.",
-                Assert.Throws<ToolArgumentException>(() => Call(new JsonObject { ["path"] = _path })).Message);
-            foreach (var (name, value) in new (string, JsonValue)[]
-                         { ("thickness", -1), ("thickness", 1000.5), ("size", "600"), ("size", "60,5x20"), ("pieces", -1), ("holes", "two") })
-                Assert.Contains("'" + name + "' must be",
-                    Assert.Throws<ToolArgumentException>(() => Call(new JsonObject { ["path"] = _path, [name] = value })).Message);
-        }
-
-        private static JsonObject Call(JsonObject args)
-        {
-            var registry = ToolCatalog.Build();
-            DxfExport.Follow(registry);
-            Assert.True(registry.TryGet("check_dxf", out var tool));
-            return (JsonObject)tool.Handler(args);
-        }
-
-        // ------------------------------------------------------------ drawings
-
-        private JsonObject Checked(string entities, double thickness = 0, int? units = 4, string blocks = "", string unit = "mm",
-            string[] cut = null, (double, double)? drawn = null, (double, double)? size = null, int? pieces = null,
-            int? holes = null, string year = "AC1015", string tables = "")
-        {
-            Write(entities, units, blocks, year, tables);
-            return DxfCheck.Of(_path, new DxfPlan
-            {
-                Unit = unit, Thickness = thickness, Cut = cut, Drawn = drawn, Size = size, Pieces = pieces, Holes = holes
-            });
-        }
-
-        private void Write(string entities, int? units = 4, string blocks = "", string year = "AC1015", string tables = "")
-        {
-            File.WriteAllText(_path, "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\n" + year + "\n" +
-                                     (units == null ? "" : "9\n$INSUNITS\n70\n" + units + "\n") +
-                                     "0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n9\n" + tables +
-                                     "0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n" + blocks + "0\nENDSEC\n" +
-                                     "0\nSECTION\n2\nENTITIES\n" + entities + "0\nENDSEC\n0\nEOF\n");
-        }
-
-        private static string Entity(string kind, string layer, params (int code, object value)[] pairs)
-        {
-            return string.Concat(new (int code, object value)[] { (0, kind), (8, layer) }.Concat(pairs)
-                .Select(one => string.Format(CultureInfo.InvariantCulture, "{0}\n{1}\n", one.code, one.value)));
-        }
-
-        /// <summary>A layer's own entry: off by a colour below nothing, frozen by the first of its flags.</summary>
-        private static string Layer(string name, int flags = 0, int colour = 7)
-        {
-            return "0\nLAYER\n2\n" + name + "\n70\n" + flags + "\n62\n" + colour + "\n";
-        }
-
-        private static string Line(double x1, double y1, double x2, double y2, string layer = "0")
-        {
-            return Entity("LINE", layer, (10, x1), (20, y1), (11, x2), (21, y2));
-        }
-
-        private static string Circle(double x, double y, double r, string layer = "0")
-        {
-            return Entity("CIRCLE", layer, (10, x), (20, y), (40, r));
-        }
-
-        /// <summary>A closed polyline of corners: x, y and the bulge of the side that follows.</summary>
-        private static string Outline(IEnumerable<(double x, double y, double bulge)> corners, string layer = "0")
-        {
-            var all = corners.ToList();
-            return Entity("LWPOLYLINE", layer, new (int, object)[] { (90, all.Count), (70, 1) }.Concat(
-                all.SelectMany(one => new (int, object)[] { (10, one.x), (20, one.y), (42, one.bulge) })).ToArray());
-        }
-
-        /// <summary>The corners turned round the origin and moved.</summary>
-        private static IEnumerable<(double x, double y, double bulge)> Turned(
-            IEnumerable<(double x, double y, double bulge)> corners, double degrees, double x = 0, double y = 0)
-        {
-            double cos = Math.Cos(degrees * Math.PI / 180), sin = Math.Sin(degrees * Math.PI / 180);
-            return corners.Select(one => (one.x * cos - one.y * sin + x, one.x * sin + one.y * cos + y, one.bulge));
-        }
-
-        private static string Rectangle(double x, double y, double width, double height, string layer = "0")
-        {
-            return Outline(new[] { (x, y, 0.0), (x + width, y, 0), (x + width, y + height, 0), (x, y + height, 0) }, layer);
-        }
-
-        private static double Number(JsonValue value)
-        {
-            return value.Value<double>();
-        }
-
-        private static double[] Numbers(JsonObject said, params string[] names)
-        {
-            return names.Select(name => Number(said[name])).ToArray();
-        }
-
-        /// <summary>So wide, so high and so many metres of cut, but for what flattening its curves takes away.</summary>
-        private static void Near(JsonObject said, double width, double height, double metres)
-        {
-            var found = Numbers(said, "widthMm", "heightMm", "cutMetres");
-            Assert.InRange(found[0], width - 0.025, width + 0.025);
-            Assert.InRange(found[1], height - 0.025, height + 0.025);
-            Assert.InRange(found[2], metres - 0.0051, metres + 0.0051);
-        }
-
-        private static List<string> Texts(JsonObject said, string name)
-        {
-            return ((JsonArray)said[name]).Select(one => one.AsString()).ToList();
-        }
-
-        private static string Only(JsonObject said, string name)
-        {
-            return Assert.Single(Texts(said, name));
         }
     }
 }
