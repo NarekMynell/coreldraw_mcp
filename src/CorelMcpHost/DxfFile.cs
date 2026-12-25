@@ -570,7 +570,7 @@ namespace CorelMcp.Host
             foreach (var spot in entity.All(11).Zip(entity.All(21), (x, y) => new Spot(x, y)))
                 if (through.Count == 0 || spot.To(through[through.Count - 1]) > hair) through.Add(spot);
             var closed = ((int)entity.Number(70) & 1) != 0;
-            if (closed && through[0].To(through[through.Count - 1]) > hair) through.Add(through[0]);
+            if (closed && through.Count > 0 && through[0].To(through[through.Count - 1]) > hair) through.Add(through[0]);
             int sides = through.Count - 1, farther = closed ? Farther : 0, count = sides + 2 * farther;
             if (sides < 1) return through;
 

@@ -143,6 +143,16 @@ namespace CorelMcpHost.Tests
             Assert.True(said["exported"].Value<bool>());
             Assert.False(said["check"]["clean"].Value<bool>());
             Assert.Equal("it could not be read back: there is no DXF section in it", said["check"]["problems"][0].AsString());
+
+            // Another program (one that looks for viruses, one that keeps copies elsewhere) has it by then.
+            var filter = new DxfFilter(_path, content: Plate(120, 60, 4)) { IsKept = true };
+            Answer("ExportEx", _ => filter);
+            using (filter)
+            {
+                said = Export();
+                Assert.True(said["exported"].Value<bool>());
+                Assert.Equal("it could not be read back: another program holds it", said["check"]["problems"][0].AsString());
+            }
         }
 
         private void Draw(double x, double y, double width, double height)
@@ -192,6 +202,12 @@ namespace CorelMcpHost.Tests
             Assert.Null(said["unit"]);
             Assert.Contains("no such filter", said["note"].AsString());
             Assert.Contains("measure the file", said["note"].AsString());
+
+            // It may do as it is asked and write nothing all the same.
+            Answer("ExportEx", _ => new DxfFilter(_path, content: null));
+            said = Export();
+            Assert.Equal("plain", File.ReadAllText(_path));
+            Assert.EndsWith("did not take the unit, the version and the text asked for: measure the file before it is used.", said["note"].AsString());
         }
 
         [Fact]
@@ -235,13 +251,14 @@ namespace CorelMcpHost.Tests
         private (string, Func<object[], object>)[] _answers = new (string, Func<object[], object>)[0];
 
         /// <summary>CorelDRAW's DXF filter, as far as it matters: options of its own, and a file once it is finished.</summary>
-        public sealed class DxfFilter : corel.ExportFilter
+        public sealed class DxfFilter : corel.ExportFilter, IDisposable
         {
             public readonly System.Collections.Generic.List<string> Told = new System.Collections.Generic.List<string>();
             private readonly string _path;
             private readonly string _failure;
             private readonly string _content;
-            public bool KnowsFills = true;
+            private FileStream _kept;
+            public bool KnowsFills = true, IsKept;
 
             public DxfFilter(string path, string failure = null, string content = "0\nEOF\n")
             {
@@ -266,8 +283,14 @@ namespace CorelMcpHost.Tests
             public void Finish()
             {
                 Told.Add("Finish");
-                File.WriteAllText(_path, _content);
+                if (_content != null) File.WriteAllText(_path, _content);
                 if (_failure != null) throw new IOException(_failure);
+                if (IsKept) _kept = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.None);
+            }
+
+            public void Dispose()
+            {
+                _kept?.Dispose();
             }
 
             public void Reset() { }

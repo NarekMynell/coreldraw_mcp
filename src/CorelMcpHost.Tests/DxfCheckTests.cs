@@ -171,6 +171,22 @@ namespace CorelMcpHost.Tests
         {
             var said = Checked(Rectangle(0, 0, 50, 30) + Line(80, 0, 90, 0) + Line(90, 0, 90, 9) + Line(90, 0, 99, 0));
             Assert.Contains(Texts(said, "problems"), one => one.StartsWith("more than two lines meet at (90, 0)"));
+            // The two nearest belong together, and the third is an end of its own.
+            said = Checked(Line(0, 0, 50, 0) + Line(50, 0.01, 50, 30) + Line(50, 30, 0, 30) + Line(0, 30, 0, 0) + Line(50.04, 0, 80, 0));
+            Assert.Equal(1, Number(said["pieces"]));
+            Assert.Contains("open contour: from (50.04, 0) to (80, 0), 29.96 mm apart, 30 mm long", Texts(said, "problems"));
+        }
+
+        [Fact]
+        public void Ends_a_hair_apart_are_joined_all_the_way_round_and_no_farther()
+        {
+            string Corners(double apart) => Line(0, 0, 50, 0) + Line(50, apart, 50, 30) + Line(50 - apart, 30, 0, 30) + Line(0, 30 - apart, 0, apart);
+            var said = Checked(Corners(0.045));
+            Assert.True(said["clean"].Value<bool>());
+            Assert.Equal(1, Number(said["pieces"]));
+            said = Checked(Corners(0.055));
+            Assert.Equal(0, Number(said["pieces"]));
+            Assert.Equal(4, Texts(said, "problems").Count(one => one.StartsWith("open contour")));
         }
 
         [Fact]
@@ -183,6 +199,14 @@ namespace CorelMcpHost.Tests
             said = Checked(Rectangle(0, 0, 50, 30, "CUT") + words, cut: new[] { "cut" });
             Assert.True(said["clean"].Value<bool>());
             Assert.Equal(1, Number(said["notCut"]));
+            // On the layer that is cut it is told, however many there are, and isn't one of the marks.
+            string Hatch(string layer) => Entity("HATCH", layer, (10, 0), (20, 0));
+            said = Checked(Rectangle(0, 0, 50, 30, "CUT") + words + Hatch("CUT") + Hatch("CUT") + Hatch("MARK"), cut: new[] { "CUT" });
+            Assert.StartsWith("2 hatches on layer CUT: nothing to cut", Only(said, "problems"));
+            Assert.Equal(2, Number(said["notCut"]));
+            Assert.Equal(new[] { "3 text on layer MARK", "1 HELIX on layer 0" }.OrderBy(one => one),
+                Texts(Checked(Rectangle(0, 0, 50, 30) + words + words + words + Entity("HELIX", "0", (10, 0), (20, 0))), "problems")
+                    .Select(one => one.Split(':')[0]).OrderBy(one => one));
         }
 
         [Fact]
@@ -238,8 +262,10 @@ namespace CorelMcpHost.Tests
             var wider = Checked(plate, drawn: (150, 100)); // a frame's contents run on past it
             Assert.True(wider["clean"].Value<bool>());
             Assert.Equal("it measures 200 x 100 mm, what is drawn 150 x 100: look why", Only(wider, "notes"));
-            Assert.Contains("not at true size", // a line has a length alone
-                Texts(Checked(Line(0, 0, 254, 0), drawn: (10, 0)), "problems")[0]);
+            foreach (var (line, drawn) in new[] { (Line(0, 0, 254, 0), (10.0, 0.0)), (Line(0, 0, 0, 254), (0, 10)) }) // it has a length alone
+                Assert.Contains("not at true size", Texts(Checked(line, drawn: drawn), "problems")[0]);
+            foreach (var drawn in new[] { (200.0, 90.0), (190, 100) })
+                Assert.Contains("look why", Only(Checked(plate, drawn: drawn), "notes"));
         }
 
         [Fact]
@@ -511,6 +537,20 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void An_ellipse_that_faces_down_goes_round_the_other_way()
+        {
+            // Half of one, under its long axis when it is looked at from above, and a box over that.
+            foreach (var (down, height) in new[] { (1, 25.0), (-1, 35) })
+            {
+                var half = Entity("ELLIPSE", "0", (10, 0), (20, 0), (11, 40), (21, 0), (40, 0.25), (41, Math.PI), (42, 2 * Math.PI), (230, -down));
+                var box = down == 1 ? 15 : -25;
+                var said = Checked(half + Line(-40, 0, -40, -box) + Line(-40, -box, 40, -box) + Line(40, -box, 40, 0));
+                Assert.Equal(1, Number(said["pieces"]));
+                Near(said, 80, height, down == 1 ? 0.196 : 0.216);
+            }
+        }
+
+        [Fact]
         public void A_curve_that_runs_past_its_end_and_turns_back_is_as_long_as_it_reaches()
         {
             var said = Checked(Entity("SPLINE", "0", new (int, object)[] { (70, 8), (71, 3) }
@@ -633,6 +673,20 @@ namespace CorelMcpHost.Tests
             Assert.True(said["clean"].Value<bool>());
             Assert.Equal(2, Number(said["holes"]));
             Assert.Equal(new[] { 1.0, 2 }, Numbers((JsonObject)said["layers"], "0", "CUT"));
+
+            // By the point it is held at, wherever that is in the block; a scale of nothing is none; from below it is mirrored.
+            block = "0\nBLOCK\n8\n0\n2\nHELD\n10\n1000\n20\n-500\n" + Circle(1010, -495, 4) + "0\nENDBLK\n";
+            foreach (var (put_, x, y) in new[]
+                     {
+                         (Entity("INSERT", "0", (2, "HELD"), (10, 50), (20, 25), (41, 0), (42, 0)), 60, 30),
+                         (Entity("INSERT", "0", (2, "HELD"), (10, 50), (20, 25), (41, 2), (42, 1)), 70, 30),
+                         (Entity("INSERT", "0", (2, "HELD"), (10, -50), (20, 25), (230, -1)), 40, 30)
+                     })
+            {
+                said = Checked(Rectangle(0, 0, 100, 50) + put_, blocks: block, thickness: 30);
+                Assert.Equal(1, Number(said["holes"]));
+                Assert.Contains(" narrower than the 30 mm plate, from 8 mm: at (" + x + ", " + y + ")", Texts(said, "tooThin")[0]);
+            }
         }
 
         [Fact]
@@ -680,6 +734,61 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void A_corner_told_twice_is_one_whatever_bulge_it_names()
+        {
+            var said = Checked(Outline(new[] { (0.0, 0.0, 0.0), (40, 0, 1), (40, 0, 1), (40, 20, 0), (0, 20, 1), (0, 20, 1) }));
+            Assert.True(said["clean"].Value<bool>());
+            Assert.Equal(new[] { 60.0, 20, 0.14 }, Numbers(said, "widthMm", "heightMm", "cutMetres"));
+        }
+
+        [Fact]
+        public void A_file_put_together_carelessly_is_read_all_the_same()
+        {
+            // A value before any variable and a second one; an end of a block that never began and a line in none; an old
+            // polyline that is the last thing in it and has no end of its own; a closed spline without a point.
+            string Corner(double x, double y) => Entity("VERTEX", "0", (10, x), (20, y));
+            File.WriteAllText(_path, "0\nSECTION\n2\nHEADER\n70\n1\n9\n$ACADVER\n1\nAC1015\n1\nAC1032\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n" +
+                                     "0\nSECTION\n2\nBLOCKS\n0\nENDBLK\n" + Line(0, 0, 900, 900) + "0\nBLOCK\n2\nA\n0\nENDBLK\n0\nENDSEC\n" +
+                                     "0\nSECTION\n2\nENTITIES\n" + Entity("SPLINE", "0", (70, 9), (71, 3)) +
+                                     Entity("POLYLINE", "0", (66, 1), (70, 1)) + Corner(0, 0) + Corner(40, 0) + Corner(40, 25) + Corner(0, 25));
+            var said = DxfCheck.Of(_path, new DxfPlan());
+            Assert.True(said["clean"].Value<bool>());
+            Assert.Equal(new[] { 40.0, 25, 1 }, Numbers(said, "widthMm", "heightMm", "pieces"));
+            Assert.Equal("mm 2000", said["unit"].AsString() + " " + said["version"].AsString());
+        }
+
+        public static IEnumerable<object[]> Beyond()
+        {
+            const string number = "stands where a number belongs", nowhere = "a line in it lies nowhere: its numbers are too large";
+            string Round(string radius) => Entity("CIRCLE", "0", (10, 0), (20, 0), (40, radius));
+            foreach (var none in new[] { "NaN", "Infinity", "-Infinity", "1,5", "" }) yield return new object[] { Round(none), "\"" + none + "\" " + number };
+            yield return new object[] { Round(new string('7', 40)), nowhere };
+            yield return new object[] { Round(new string('x', 40)), "\"" + new string('x', 40) + "\" " + number };
+            yield return new object[] { Round(new string('x', 41)), "\"" + new string('x', 40) + "...\" " + number };
+            yield return new object[] { Line(0, 0, 1e300, 0), nowhere };
+            yield return new object[] { Line(0, 0, 0, -1e300), nowhere };
+
+            string Spline(int degree, int points, IEnumerable<double> knots) => Entity("SPLINE", "0", new (int, object)[] { (71, degree) }
+                .Concat(knots.Select(knot => (40, (object)knot)))
+                .Concat(Enumerable.Range(0, points).SelectMany(i => new (int, object)[] { (10, i), (20, i * i % 7) })).ToArray());
+            IEnumerable<double> Even(int count) => Enumerable.Range(0, count).Select(i => (double)i);
+            const string knots_ = "a spline's knots don't match its points";
+            yield return new object[] { Spline(0, 4, Even(5)), knots_ };
+            yield return new object[] { Spline(60, 70, Even(131)), knots_ };
+            yield return new object[] { Spline(3, 4, Even(7)), knots_ };
+            yield return new object[] { Spline(3, 4, Even(9)), knots_ };
+            yield return new object[] { Spline(3, 4, Enumerable.Repeat(1.0, 8)), "a spline has no length" };
+        }
+
+        [Theory]
+        [MemberData(nameof(Beyond))]
+        public void Numbers_that_are_none_and_curves_no_program_draws_are_refused(string drawn, string why)
+        {
+            Write(Rectangle(0, 0, 50, 30) + drawn);
+            Assert.Equal(why, Assert.Throws<InvalidDataException>(() => DxfCheck.Of(_path, new DxfPlan())).Message);
+        }
+
+        [Fact]
         public void A_layers_letters_an_older_file_spells_out_are_read()
         {
             var said = Checked(Rectangle(0, 0, 50, 30, @"\U+053F\U+057F\U+0580"));
@@ -695,6 +804,8 @@ namespace CorelMcpHost.Tests
             Assert.True(Checked(drawing, cut: new[] { "CUT", "holes" })["clean"].Value<bool>());
             // One the file knows and has nothing on is no slip.
             Assert.True(Checked(drawing, cut: new[] { "CUT", "HOLES", "BEND" }, tables: Layer("Bend"))["clean"].Value<bool>());
+            Assert.Equal(new[] { "no layer Cut in it: what it has lies on none", "there is nothing to cut in it" },
+                Texts(Checked("", cut: new[] { "Cut" }), "problems"));
         }
 
         [Fact]
@@ -719,6 +830,9 @@ namespace CorelMcpHost.Tests
             said = Checked(plate + Line(0, 0, 500, 500, "off"), tables: tables, cut: new[] { "0" });
             Assert.True(said["clean"].Value<bool>());
             Assert.Equal(1, Number(said["notCut"]));
+            said = Checked(plate + Line(0, 0, 500, 500, "off"), tables: tables, cut: new[] { "0", "OFF" });
+            Assert.StartsWith("1 line or text not shown", Only(said, "problems"));
+            Assert.Null(said["notCut"]);
         }
 
         [Fact]
@@ -731,8 +845,11 @@ namespace CorelMcpHost.Tests
             var said = DxfCheck.Of(_path, new DxfPlan { Cut = new[] { "рез" } });
             Assert.True(said["clean"].Value<bool>());
             Assert.Equal(1, Number(said["layers"]["Рез"]));
-            File.WriteAllText(_path, Old("ANSI_99999"), Encoding.GetEncoding(1251)); // there is none: as Windows has it
-            Assert.Equal(1, Number(DxfCheck.Of(_path, new DxfPlan())["layers"]["Ðåç"]));
+            foreach (var none in new[] { "ANSI_99999", "dos" }) // there is none, or none is named: as Windows has it
+            {
+                File.WriteAllText(_path, Old(none), Encoding.GetEncoding(1251));
+                Assert.Equal(1, Number(DxfCheck.Of(_path, new DxfPlan())["layers"]["Ðåç"]));
+            }
         }
 
         [Fact]
@@ -755,6 +872,10 @@ namespace CorelMcpHost.Tests
             Assert.False(said["clean"].Value<bool>());
             Assert.StartsWith("too many lines (", Only(said, "problems"));
             Assert.Equal(new[] { 200.0, 100, 1, 1 }, Numbers(said, "widthMm", "heightMm", "pieces", "holes"));
+
+            using (var large = File.Create(_path)) large.SetLength((60L << 20) + 1); // of noughts, which take no room on the disk
+            Assert.Equal("it is too large to be looked at line by line",
+                Assert.Throws<InvalidDataException>(() => DxfCheck.Of(_path, new DxfPlan())).Message);
         }
 
         [Fact]
@@ -782,7 +903,7 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void Nothing_in_a_file_holds_the_server_up()
         {
-            string Refused(string entities, string blocks = "", double seconds = 60)
+            string Refused(string entities, string blocks, double seconds)
             {
                 Write(entities, blocks: blocks);
                 return Assert.Throws<InvalidDataException>(() => DxfCheck.Of(_path, new DxfPlan(), new Looking(TimeSpan.FromSeconds(seconds)))).Message;
@@ -794,13 +915,8 @@ namespace CorelMcpHost.Tests
             Assert.Equal("there is more in it than can be looked at", Refused(Laid("A"), Block("A", Line(0, 0, 1, 1)), 120));
             Assert.Equal("it takes longer than 0.5 s to be looked through", Refused(Laid("A"), Block("A", ""), 0.5));
 
-            // Numbers that are none, and curves no program draws.
+            // An arc no program draws.
             var from = System.Diagnostics.Stopwatch.StartNew();
-            Assert.Equal("\"NaN\" stands where a number belongs", Refused(Entity("CIRCLE", "0", (10, 0), (20, 0), (40, "NaN"))));
-            Assert.Equal("a line in it lies nowhere: its numbers are too large", Refused(Line(0, 0, 1e300, 0)));
-            var points = Enumerable.Range(0, 70).SelectMany(i => new (int, object)[] { (10, i), (20, i * i % 7) });
-            Assert.Equal("a spline's knots don't match its points", Refused(Entity("SPLINE", "0", new (int, object)[] { (71, 60) }
-                .Concat(Enumerable.Range(0, 131).Select(i => (40, (object)i))).Concat(points).ToArray())));
             Assert.Equal(0, Number(Checked(Entity("ARC", "0", (10, 0), (20, 0), (40, 1e11), (50, 0), (51, 1)))["pieces"]));
             Assert.InRange(from.Elapsed.TotalSeconds, 0, 30);
         }
@@ -890,7 +1006,7 @@ namespace CorelMcpHost.Tests
             Assert.Contains("can't be read as a DXF: \"%PDF-1.7\" is no DXF group code.",
                 Assert.Throws<ToolArgumentException>(() => Call(new JsonObject { ["path"] = _path })).Message);
             foreach (var (name, value) in new (string, JsonValue)[]
-                         { ("thickness", -1), ("size", "600"), ("size", "60,5x20"), ("pieces", -1), ("holes", "two") })
+                         { ("thickness", -1), ("thickness", 1000.5), ("size", "600"), ("size", "60,5x20"), ("pieces", -1), ("holes", "two") })
                 Assert.Contains("'" + name + "' must be",
                     Assert.Throws<ToolArgumentException>(() => Call(new JsonObject { ["path"] = _path, [name] = value })).Message);
         }
