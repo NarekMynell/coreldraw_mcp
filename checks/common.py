@@ -92,7 +92,10 @@ def receipt(name, wrong, began, **what):
     """Writes docs/proofs/<name>.json, says it in a line, and ends with 1 when something is wrong."""
 
     def git(*words):
-        return subprocess.run(["git", "-C", str(ROOT), *words], capture_output=True, text=True, check=False).stdout.strip()
+        try:
+            return subprocess.run(["git", "-C", str(ROOT), *words], capture_output=True, text=True, check=False).stdout.strip()
+        except FileNotFoundError:  # a PC without git, where a CorelDRAW that opens may be
+            return ""
 
     kept = {
         "commit": git("rev-parse", "--short", "HEAD") + (" and changes" if git("status", "--porcelain", "src") else ""),
