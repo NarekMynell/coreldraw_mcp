@@ -172,6 +172,16 @@ namespace CorelMcpHost.Tests
             return made;
         }
 
+        /// <summary>One that says it keeps a print shops' standard, and what press it is made for.</summary>
+        private protected static PdfMade Keeps(PdfMade made, string standard, string press = "/OutputConditionIdentifier (FOGRA39) /DestOutputProfile # 0 R",
+            string profile = "/N 4")
+        {
+            var number = made.Stream(profile, "a profile");
+            made.Trailer += " /Info << /GTS_PDFXVersion (" + standard + ") >>";
+            made.Change(1, "<< /Type /Catalog /Pages 2 0 R /OutputIntents [<< /S /GTS_PDFX " + press.Replace("#", number.ToString()) + " >>] >>");
+            return made;
+        }
+
         /// <summary>A page of 100 x 100 points with a drawing that is packed so.</summary>
         private protected static PdfMade Drawn(string how, byte[] data, int? length = null)
         {

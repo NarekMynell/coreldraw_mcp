@@ -67,12 +67,13 @@ namespace CorelMcpHost.Tests
         private static PdfMade Made(string lock_, string how = "", string drawing = null)
         {
             var made = new PdfMade { Trailer = "/Encrypt << " + lock_ + " >> " + Name };
-            made.Add("<< /Pages 2 0 R /Metadata 5 0 R >>");
+            made.Add("<< /Pages 2 0 R /Metadata 5 0 R /OutputIntents [<< /S /GTS_PDFX /DestOutputProfile 6 0 R >>] >>");
             made.Add("<< /Kids [3 0 R] >>");
-            made.Add("<< /MediaBox [0 0 60 40] /Contents 4 0 R >>");
+            made.Add("<< /MediaBox [0 0 60 40] /TrimBox [0 0 60 40] /Contents 4 0 R >>");
             const string locked = "bbeac90058b25df1ecd8631838c71d076388fa1328501448b10e";
             made.Stream(how, drawing != null ? PdfMade.Latin(drawing) : Enumerable.Range(0, 26).Select(i => Convert.ToByte(locked.Substring(2 * i, 2), 16)).ToArray());
             made.Stream("/Type /Metadata", "<pdfx:GTS_PDFXVersion>PDF/X-4</pdfx:GTS_PDFXVersion>");
+            made.Stream("/N 4 /Filter /Crypt", "a profile");
             return made;
         }
 

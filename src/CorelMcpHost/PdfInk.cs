@@ -12,6 +12,9 @@ namespace CorelMcp.Host
         public static readonly PdfInk Gray = new PdfInk("gray", 1), Rgb = new PdfInk("rgb", 3), Cmyk = new PdfInk("cmyk", 4, Four);
         public static readonly PdfInk Lab = new PdfInk("lab", 3), Unknown = new PdfInk("unknown", 0);
 
+        /// <summary>The same where the file says itself how they look, by a profile as a rule: the others look as each press makes them.</summary>
+        public static readonly PdfInk OwnGray = new PdfInk("gray", 1), OwnRgb = new PdfInk("rgb", 3), OwnCmyk = new PdfInk("cmyk", 4, Four);
+
         /// <summary>The colour of marks for the press, every ink there is, full; and one that prints nothing at all.</summary>
         public const string Every = "All", None = "None";
 
@@ -52,7 +55,7 @@ namespace CorelMcp.Host
         }
 
         /// <summary>The colour a page begins with in it: black, or inks called by their names full.</summary>
-        public double[] First => this == Cmyk ? new double[] { 0, 0, 0, 1 } :
+        public double[] First => this == Cmyk || this == OwnCmyk ? new double[] { 0, 0, 0, 1 } :
             Table != null ? new double[1] : Enumerable.Repeat(IsInks ? 1.0 : 0, Parts).ToArray();
 
         /// <summary>Whether it is written in inks: the more, the darker.</summary>
@@ -140,17 +143,19 @@ namespace CorelMcp.Host
             if (space is PdfName name)
                 switch (name.Text)
                 {
-                    case "DeviceGray":
                     case "CalGray":
+                        return PdfInk.OwnGray;
+                    case "DeviceGray":
                     case "G":
-                        return PdfInk.Gray;
-                    case "DeviceRGB":
+                        return Here(PdfInk.Gray, resources, depth);
                     case "CalRGB":
+                        return PdfInk.OwnRgb;
+                    case "DeviceRGB":
                     case "RGB":
-                        return PdfInk.Rgb;
+                        return Here(PdfInk.Rgb, resources, depth);
                     case "DeviceCMYK":
                     case "CMYK":
-                        return PdfInk.Cmyk;
+                        return Here(PdfInk.Cmyk, resources, depth);
                     default:
                         var named = depth > 8 ? null : _file.Get(_file.Part(resources, "ColorSpace"), name.Text);
                         if (named != null) return Of(named, resources, depth + 1);
@@ -162,6 +167,15 @@ namespace CorelMcp.Host
             return ink;
         }
 
+        /// <summary>Grey, red, green and blue, or the four inks, as each press makes them; or what a drawing has that stands for them in it.</summary>
+        public PdfInk Here(PdfInk device, PdfDict resources, int depth = 0)
+        {
+            var spaces = depth > 8 ? null : _file.Part(resources, "ColorSpace");
+            var own = _file.Get(spaces, device == PdfInk.Gray ? "DefaultGray" : device == PdfInk.Rgb ? "DefaultRGB" : "DefaultCMYK");
+            var ink = own is List<object> ? Of(own, resources, depth + 1) : device;
+            return ink.Parts == device.Parts ? ink : device;
+        }
+
         private PdfInk Listed(List<object> list, PdfDict resources, int depth)
         {
             var second = list.Count > 1 ? _file.Get(list[1]) : null;
@@ -170,7 +184,7 @@ namespace CorelMcp.Host
                 case "ICCBased":
                     if (second is PdfStream profile) _file.Read(profile); // whether all of it is there
                     var parts = _file.Number(PdfFile.Dict(second), "N", 0);
-                    return parts == 1 ? PdfInk.Gray : parts == 3 ? PdfInk.Rgb : parts == 4 ? PdfInk.Cmyk : PdfInk.Unknown;
+                    return parts == 1 ? PdfInk.OwnGray : parts == 3 ? PdfInk.OwnRgb : parts == 4 ? PdfInk.OwnCmyk : PdfInk.Unknown;
                 case "Lab":
                     return PdfInk.Lab;
                 case "Indexed":

@@ -444,7 +444,7 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void The_standard_it_keeps_is_told_wherever_it_says_so()
         {
-            var made = Card(Blue);
+            var made = Keeps(Card(Blue), "");
             made.Trailer = "/Info << /GTS_PDFXVersion (PDF/X-1:2001) /GTS_PDFXConformance (PDF/X-1a:2001) >>";
             Assert.Equal("PDF/X-1a:2001", Look(made, new PdfPlan { Standard = "x1a" })["standard"].AsString());
             Assert.Equal("it isn't PDF/X-4: it says PDF/X-1a:2001", All(Look(made, new PdfPlan { Standard = "x4" })));
@@ -462,7 +462,8 @@ namespace CorelMcpHost.Tests
             made.Add("<< /MediaBox [0 0 100 100] /Contents 5 0 R /Resources << /ExtGState << /Half << /ca 0.5 >> >> >> >>");
             made.Stream("/Type /Metadata", "<rdf><pdfx:GTS_PDFXVersion> </pdfx:GTS_PDFXVersion><pdfxid:GTS_PDFXVersion>\n PDF/X-4</pdfxid:GTS_PDFXVersion></rdf>");
             made.Stream("", "/Half gs 0 0 0 1 k 10 10 20 20 re f");
-            Assert.Equal(("PDF/X-4", ""), (Look(made)["standard"].AsString(), All(Look(made, new PdfPlan { Standard = "x4" }))));
+            Assert.Equal("PDF/X-4", Look(made)["standard"].AsString());
+            Assert.DoesNotContain("it isn't", All(Look(made, new PdfPlan { Standard = "x4" })));
             made.Trailer = "/Info << /GTS_PDFXVersion ( ) >>"; // nothing is said there
             Assert.Equal("PDF/X-4", Look(made)["standard"].AsString());
             Assert.Contains("something in it is transparent, which PDF/X-1a has no room for", All(Look(made, new PdfPlan { Standard = "x1a" })));
@@ -474,22 +475,107 @@ namespace CorelMcpHost.Tests
             string Said(string standard, string drawing, string asked = null, string colors = null)
             {
                 var made = Card(Blue + drawing, "/ExtGState << /Half << /ca 0.5 >> /Lines << /CA 0.5 >> >>");
-                made.Trailer = "/Info << /GTS_PDFXVersion (" + standard + ") >>";
-                return All(Look(made, new PdfPlan { Standard = asked, Colors = colors }));
+                return All(Look(Keeps(made, standard), new PdfPlan { Standard = asked, Colors = colors }));
             }
             const string red = "1 0 0 rg 10 10 6 6 re f", glass = "/Half gs 0 1 0 0 k 10 10 6 6 re f";
             Assert.Equal("not everything is gray: cmyk shape of 96 x 56 mm at 45,25; rgb shape of 6 x 6 mm at 13,13", Said("PDF/X-1a:2003", red, "x1a", "gray"));
             Assert.Equal("not everything is cmyk, as PDF/X-1a has it: rgb shape of 6 x 6 mm at 13,13", Said("PDF/X-1a:2003", red));
             Assert.Equal("something in it is transparent, which PDF/X-1a has no room for", Said("PDF/X-1a:2003", glass));
             Assert.Equal("not everything is cmyk: rgb shape of 6 x 6 mm at 13,13", Said("PDF/X-1a:2003", red, "x1a", "cmyk"));
-            Assert.Equal("", Said("PDF/X-3:2002", red));
+            Assert.Equal("", Said("PDF/X-3:2002", "0.5 g 10 10 6 6 re f"));
             Assert.Equal("something in it is transparent, which PDF/X-3 has no room for", Said("PDF/X-3:2002", glass));
             // What is said of lines is for lines, and what is said of fields for these.
             Assert.Equal("something in it is transparent, which PDF/X-3 has no room for", Said("PDF/X-3:2002", "/Lines gs 10 10 6 6 re S"));
             Assert.Equal("", Said("PDF/X-3:2002", "/Lines gs 0 1 0 0 k 10 10 6 6 re f /Lines gs /Half gs 10 10 6 6 re n"));
             Assert.Equal("", Said("PDF/X-3:2002", "/Half gs 10 10 6 6 re S"));
-            Assert.Equal("", Said("PDF/X-4", red + " " + glass));
+            Assert.Equal("", Said("PDF/X-4", glass));
             Assert.Equal("it isn't PDF/X-4: it says PDF/X-1a:2003", Said("PDF/X-1a:2003", red, "x4")); // it is held to what was asked
+        }
+
+        [Theory]
+        [InlineData("PDF/X-1a:2003", "", "/N 4", "")]
+        [InlineData("PDF/X-3:2002", "/OutputConditionIdentifier (FOGRA39)", "/N 4", "")] // everybody knows it by its name
+        [InlineData("PDF/X-1a:2003", "/OutputConditionIdentifier ( )", "/N 4", NoPress + ", which PDF/X-1a asks for: export it anew")]
+        [InlineData("PDF/X-4", "/OutputConditionIdentifier (FOGRA39)", "/N 4",
+            "it only names the press its colours are meant for, and has no profile of it, which PDF/X-4 asks for: export it anew")]
+        [InlineData("PDF/X-4p", "/OutputConditionIdentifier (FOGRA39) /DestOutputProfileRef << /N 4 >>", "/N 4", "")]
+        [InlineData("PDF/X-4", "/Not 1", "/N 4", NoPress + ", which PDF/X-4 asks for: export it anew")]
+        public void A_standard_asks_for_what_press_the_colours_are_meant(string standard, string press, string profile, string told)
+        {
+            var made = press == "" ? Keeps(Card(Blue), standard) : Keeps(Card(Blue), standard, press, profile);
+            Assert.Equal(told, All(Look(made)));
+            made.Change(1, "<< /Type /Catalog /Pages 2 0 R /OutputIntents [null 5 << /S /GTS_PDFA1 /DestOutputProfile 5 0 R >>] >>"); // for something else
+            var asked = standard.StartsWith("PDF/X-1a") ? "PDF/X-1a" : standard.StartsWith("PDF/X-3") ? "PDF/X-3" : "PDF/X-4";
+            Assert.Equal(NoPress + ", which " + asked + " asks for: export it anew", All(Look(made)));
+        }
+
+        private const string NoPress = "it doesn't say what press its colours are meant for (no output intent)";
+
+        [Fact]
+        public void A_standard_asks_where_each_page_is_cut()
+        {
+            const string lacks = "it doesn't say where it is cut (no TrimBox), which PDF/X-4 asks for";
+            Assert.Equal(lacks, All(Look(Keeps(Card(Blue, boxes: ""), "PDF/X-4"))));
+            Assert.Equal(lacks + ": page 1; page 2", All(Look(Keeps(Card(Blue, boxes: "", pages: 2), "PDF/X-4"))));
+            Assert.Equal("", All(Look(Keeps(Card(Blue, boxes: "/ArtBox [" + Points(3, 3, 93, 53) + "] /BleedBox [" + Points(0, 0, 96, 56) + "]"), "PDF/X-4"))));
+            Assert.Equal("", All(Look(Card(Blue, boxes: "")))); // it promises nothing
+        }
+
+        [Theory]
+        [InlineData("PDF/X-4", "/N 4", "1 0 0 rg", "without a profile, which PDF/X-4 has no room for when it is made for a press that prints cmyk: rgb")]
+        [InlineData("PDF/X-3:2002", "/N 4", "/DeviceRGB cs 1 0 0 sc", "without a profile, which PDF/X-3 has no room for when it is made for a press that prints cmyk: rgb")]
+        [InlineData("PDF/X-4", "/N 3", "0 1 0 0 k", "without a profile, which PDF/X-4 has no room for when it is made for a press that prints rgb: cmyk")]
+        [InlineData("PDF/X-4", "/N 1", "/Eight cs 1 sc", "without a profile, which PDF/X-4 has no room for when it is made for a press that prints gray: rgb")]
+        [InlineData("PDF/X-4", "/N 3", "1 0 0 rg", null)]
+        [InlineData("PDF/X-4", "/N 4", "0 1 0 0 k", null)]
+        [InlineData("PDF/X-4", "/N 4", "0.5 g", null)] // grey is right for any
+        [InlineData("PDF/X-4", "/N 4", "/Own3 cs 1 0 0 sc", null)]
+        [InlineData("PDF/X-4", "/N 3", "/Own4 cs 0 1 0 0 sc", null)]
+        [InlineData("PDF/X-4", "/N 4", "/Cal cs 1 0 0 sc", null)]
+        [InlineData("PDF/X-4", "/N 2", "1 0 0 rg", null)] // there is no such press
+        [InlineData("PDF/X-1a:2003", "/N 4", "/Own4 cs 0 1 0 0 sc", "with a profile of their own, which PDF/X-1a has no room for: cmyk")]
+        [InlineData("PDF/X-1a:2003", "/N 4", "/Own1 cs 0.5 sc", "with a profile of their own, which PDF/X-1a has no room for: gray")]
+        [InlineData("PDF/X-1a:2003", "/N 4", "/CalGrey cs 0.5 sc", "with a profile of their own, which PDF/X-1a has no room for: gray")]
+        public void Colours_left_to_the_press_are_those_of_the_one_it_is_made_for(string standard, string profile, string colour, string told)
+        {
+            var made = Card(colour + " 10 10 6 6 re f", "/ColorSpace << /Own1 [/ICCBased 5 0 R] /Own3 [/ICCBased 6 0 R] /Own4 [/ICCBased 7 0 R] " +
+                "/Cal [/CalRGB << >>] /CalGrey [/CalGray << >>] /Eight [/Indexed /DeviceRGB 1 <0000ffff0000>] >>");
+            foreach (var parts in new[] { 1, 3, 4 }) made.Stream("/N " + parts, "a profile");
+            Assert.Equal(told == null ? "" : "colours " + told + " shape of 6 x 6 mm at 13,13", All(Look(Keeps(made, standard, profile: profile))));
+        }
+
+        [Fact]
+        public void What_stands_for_the_presss_own_colours_in_a_drawing_has_a_profile()
+        {
+            string Said(string stands, string profile = "/N 3")
+            {
+                var made = Card("1 0 0 rg 10 10 6 6 re f /DeviceRGB cs 0 1 0 sc 20 10 6 6 re f", "/ColorSpace << /DefaultRGB " + stands + " >>");
+                made.Stream(profile, "a profile");
+                return All(Look(Keeps(made, "PDF/X-4")));
+            }
+            const string told = "colours without a profile, which PDF/X-4 has no room for when it is made for a press that prints cmyk: " +
+                                "rgb shape of 6 x 6 mm at 13,13; rgb shape of 6 x 6 mm at 23,13";
+            Assert.Equal("", Said("[/ICCBased 5 0 R]"));
+            Assert.Equal(told, Said("[/ICCBased 5 0 R]", "/N 4")); // it is no such colour
+            Assert.Equal(told, Said("[/DeviceRGB]")); // itself
+            Assert.Equal(told, Said("/DeviceRGB"));
+            Assert.Equal(told, Said("5"));
+        }
+
+        [Theory]
+        [InlineData("PDF/X-1a:2003", "PDF/X-1a", "/LZWDecode", "LZW")]
+        [InlineData("PDF/X-3:2003", "PDF/X-3", "/LZWDecode", "LZW")]
+        [InlineData("PDF/X-3:2003", "PDF/X-3", "/JBIG2Decode", "JBIG2")]
+        [InlineData("PDF/X-3:2003", "PDF/X-3", "/JPXDecode", "JPEG 2000")]
+        [InlineData("PDF/X-4", "", "/JPXDecode", "")]
+        [InlineData("PDF/X-3:2003", "", "/RunLengthDecode", "")]
+        public void The_older_standards_have_no_room_for_newer_packing(string standard, string says, string way, string called)
+        {
+            var made = Card("q 20 0 0 10 10 10 cm /Photo Do Q", "/XObject << /Photo 5 0 R >>");
+            var data = way == "/JPXDecode" ? "\u00ff\u00d9" : way == "/LZWDecode" ? "\u0080\u000b\u0060\u0050\u0022\u000c\u000c\u0085\u0001" : "\u0009aaaaaaaaaa\u0080";
+            made.Stream("/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter " + way, data);
+            var said = All(Look(Keeps(made, standard)));
+            Assert.Equal(called == "" ? "" : "some of it is packed by " + called + ", which " + says + " has no room for", said);
         }
 
         [Fact]

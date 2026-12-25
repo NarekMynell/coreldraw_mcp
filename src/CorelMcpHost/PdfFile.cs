@@ -113,6 +113,9 @@ namespace CorelMcp.Host
         /// <summary>Its table of contents was no good: what is in it was looked for from end to end.</summary>
         public bool Searched => _searched;
 
+        /// <summary>In what ways the parts of it are packed that were asked for, as it calls them.</summary>
+        public HashSet<string> Ways { get; } = new HashSet<string>();
+
         /// <summary>How many pages it says it has, and doesn't.</summary>
         public int Missing { get; private set; }
 
@@ -532,7 +535,9 @@ namespace CorelMcp.Host
         public List<(string name, PdfDict how)> Filters(PdfDict dict)
         {
             var how = All(Get(dict, "DecodeParms")).Select(Dict).ToList();
-            return All(Get(dict, "Filter")).Select((one, i) => ((one as PdfName)?.Text, i < how.Count ? how[i] : null)).ToList();
+            var ways = All(Get(dict, "Filter")).Select((one, i) => ((one as PdfName)?.Text ?? "", i < how.Count ? how[i] : null)).ToList();
+            Ways.UnionWith(ways.Select(way => way.Item1));
+            return ways;
         }
 
         /// <summary>

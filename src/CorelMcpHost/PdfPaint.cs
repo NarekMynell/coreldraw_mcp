@@ -518,15 +518,15 @@ namespace CorelMcp.Host
                     // in what colour
                     case "g":
                     case "G":
-                        if ((n = Numbers(1)) != null) Colour(word.Text == "g", PdfInk.Gray, n);
+                        if ((n = Numbers(1)) != null) Colour(word.Text == "g", _inks.Here(PdfInk.Gray, resources), n);
                         break;
                     case "rg":
                     case "RG":
-                        if ((n = Numbers(3)) != null) Colour(word.Text == "rg", PdfInk.Rgb, n);
+                        if ((n = Numbers(3)) != null) Colour(word.Text == "rg", _inks.Here(PdfInk.Rgb, resources), n);
                         break;
                     case "k":
                     case "K":
-                        if ((n = Numbers(4)) != null) Colour(word.Text == "k", PdfInk.Cmyk, n);
+                        if ((n = Numbers(4)) != null) Colour(word.Text == "k", _inks.Here(PdfInk.Cmyk, resources), n);
                         break;
                     case "cs":
                     case "CS":

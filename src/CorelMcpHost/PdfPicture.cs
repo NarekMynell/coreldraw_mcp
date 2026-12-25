@@ -216,7 +216,7 @@ namespace CorelMcp.Host
                         case 16:
                         case 18:
                         case 0x52474220: // RGB
-                            return PdfInk.Rgb;
+                            return PdfInk.OwnRgb;
                     }
                 if (kind == 0x6a703263) length = 8; // jp2c, the picture
                 if (length < 8 || length > end - start) return PdfInk.Unknown;

@@ -43,8 +43,10 @@ It adds what the add-on can't do from inside:
   long as the next one follows. It tells how near the rest comes, the colours by kind and named inks by name, fonts that
   aren't in the file, the coarsest picture and the thinnest line as they are printed, the most ink, white that prints
   nothing, what is damaged or missing (a picture's data, a drawing, a font, pages, the table of contents), and the PDF/X
-  standard the file says it keeps, to which it is held, asked or not. **`check_pdf`** does it to any PDF, with no
-  CorelDRAW, against the `size`, `bleed`, `colors`, `dpi` and `textAsCurves` the call says.
+  standard the file says it keeps, to which it is held, asked or not: that it names the press it is made for (X-4 with
+  its profile), and where each page is cut; that no colours are left to another press; that it has no lock, and in X-1a
+  and X-3 nothing transparent and nothing packed in newer ways. **`check_pdf`** does it to any PDF, with no CorelDRAW,
+  against the `size`, `bleed`, `colors`, `dpi` and `textAsCurves` the call says.
 - **What that check doesn't see.** Pictures packed as fax, JBIG2 or JPEG 2000 aren't opened, and the answer says so, as it
   does where nobody can tell whether the bleed looks like what is inside. A page that is one picture is looked at in
   squares of 8 dots: where its ground ends at the cut is told from 10 mm on, and in a very coarse one it may go untold.
@@ -53,6 +55,8 @@ It adds what the add-on can't do from inside:
   Nothing is said of a bit that changed in a JPEG (the format has no sum of its own to tell by), nor of a step from one
   colour to another inside one gradient or one mask. What is seen only through letters isn't looked at. A straight end
   shorter than 20 mm goes untold where a curve passes within a hair of it. How near text comes is told by the box round it.
+  A PDF/X has more rules than are looked at (that it says whether it is trapped, for one), and no free program holds a file
+  to all of them: a shop's own preflight stands above this one.
 - **A look through a file holds nothing up**, whatever is in the file. It ends with the call it is for, after 120 s (or
   sooner, when a call may take less) and once it needs more than 1 GB of memory; one that doesn't end by itself is ended
   from outside. With what the last clearing left over, the server held 1.5 GB at most, and a second later 0.3 GB.

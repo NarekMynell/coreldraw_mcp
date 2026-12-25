@@ -78,6 +78,12 @@ namespace CorelMcp.Host
             ("x1a", "PDF/X-1a"), ("x3", "PDF/X-3"), ("x4", "PDF/X-4")
         };
 
+        /// <summary>What a part is packed by that the older of them have no room for, as a file calls it and as people do.</summary>
+        private static readonly Dictionary<string, string> Newer = new Dictionary<string, string>
+        {
+            { "LZWDecode", "LZW" }, { "LZW", "LZW" }, { "JBIG2Decode", "JBIG2" }, { "JPXDecode", "JPEG 2000" }
+        };
+
         private readonly PdfPlan _plan;
         private readonly PdfFile _file;
         private readonly Looking _looking;
@@ -89,7 +95,8 @@ namespace CorelMcp.Host
         private readonly HashSet<string> _outside = new HashSet<string>(), _inside = new HashSet<string>(), _spots = new HashSet<string>();
         private readonly SortedSet<string> _closed = new SortedSet<string>();
         private readonly Places _wrong = new Places(), _coarse = new Places(), _thin = new Places(), _lost = new Places(),
-            _every = new Places(), _damaged = new Places(), _cut = new Places(), _empty = new Places(), _blank = new Places();
+            _every = new Places(), _damaged = new Places(), _cut = new Places(), _empty = new Places(), _blank = new Places(),
+            _uncut = new Places(), _foreign = new Places(), _own = new Places();
 
         /// <summary>What the cut lines have shown; and those of pages round which nobody says that there is a bleed.</summary>
         private readonly Dictionary<PdfTrouble, Places> _sides = new Dictionary<PdfTrouble, Places>(), _free = new Dictionary<PdfTrouble, Places>();
@@ -106,6 +113,13 @@ namespace CorelMcp.Host
         /// <summary>The standard it says it keeps, and the one it is held to.</summary>
         private string _standard;
         private (string name, string says) _held;
+
+        /// <summary>
+        /// The press such a file says it is made for: gray, rgb or cmyk; null: nobody can tell, or it keeps no standard. And
+        /// whether it says that it leaves all its colours to that press.
+        /// </summary>
+        private string _press;
+        private bool _isPlain;
         private readonly JsonObject _said = new JsonObject { ["clean"] = false };
 
         private PdfCheck(PdfPlan plan, PdfFile file, Looking looking)
@@ -162,7 +176,28 @@ namespace CorelMcp.Host
             Measure(pages, _said);
             _held = Standards.FirstOrDefault(one => _plan.Standard == null ? Is(one.says) : one.name == _plan.Standard);
             _colors = _held.name == "x1a" && _plan.Colors != "gray" ? "cmyk" : _plan.Colors;
+            if (_held.name != null && Is(_held.says) && !_file.Locked) Keep(pages);
             for (var i = 0; i < pages.Count && !_file.Locked; i++) new Sheet(this, pages[i], i, pages.Count == 1 ? "" : " on page " + (i + 1)).Look();
+        }
+
+        /// <summary>What a standard asks of a file besides what is drawn: to say where each page is cut, and for what press its colours are.</summary>
+        private void Keep(List<PdfPage> pages)
+        {
+            _isPlain = _held.name == "x1a";
+            for (var i = 0; i < pages.Count; i++)
+                if (!pages[i].Named) _uncut.Add("page " + (i + 1));
+            var said = _file.Get(_file.Part(_file.Trailer, "Root"), "OutputIntents") as List<object> ?? new List<object>();
+            var press = said.Select(_file.Get).OfType<PdfDict>().FirstOrDefault(one => _file.Name(one, "S") == "GTS_PDFX");
+            var profile = _file.Get(press, "DestOutputProfile") as PdfStream;
+            if (profile != null) _file.Read(profile); // whether all of it is there
+            var isElsewhere = _file.Get(press, "DestOutputProfileRef") != null;
+            var isCalled = _file.Get(press, "OutputConditionIdentifier") is byte[] name && PdfFile.Said(name).Trim() != "";
+            // A press that is only called by its name is one of those everybody knows, which all print with the four inks.
+            var parts = profile != null ? _file.Number(profile.Dict, "N", 0) : isElsewhere ? 0 : 4;
+            _press = parts == 1 ? "gray" : parts == 3 ? "rgb" : parts == 4 ? "cmyk" : null;
+            if (profile != null || isElsewhere || isCalled && _held.name != "x4") return;
+            _problems.Add((isCalled ? "it only names the press its colours are meant for, and has no profile of it"
+                : "it doesn't say what press its colours are meant for (no output intent)") + ", which " + _held.says + " asks for: export it anew");
         }
 
         /// <summary>What was found, in words.</summary>
@@ -183,8 +218,19 @@ namespace CorelMcp.Host
             }
             if (_standard != null) said["standard"] = _standard;
             if (_held.name != null && !Is(_held.says)) _problems.Add("it isn't " + _held.says + ": it says " + (_standard ?? "nothing of a standard"));
-            if (_clear && _held.name != null && _held.name != "x4")
-                _problems.Add("something in it is transparent, which " + _held.says + " has no room for");
+            if (_uncut.Count > 0)
+                _problems.Add("it doesn't say where it is cut (no TrimBox), which " + _held.says + " asks for" +
+                              (said["pages"].Value<int>() > 1 ? ": " + _uncut : ""));
+            if (_foreign.Count > 0)
+                _problems.Add("colours without a profile, which " + _held.says + " has no room for when it is made for a press that prints " + _press +
+                              ": " + _foreign);
+            if (_own.Count > 0) _problems.Add("colours with a profile of their own, which " + _held.says + " has no room for: " + _own);
+            if (_held.name != null && _held.name != "x4")
+            {
+                if (_clear) _problems.Add("something in it is transparent, which " + _held.says + " has no room for");
+                var newer = _file.Ways.Where(Newer.ContainsKey).Select(way => Newer[way]).Distinct().ToList();
+                if (newer.Count > 0) _problems.Add("some of it is packed by " + string.Join(", ", newer) + ", which " + _held.says + " has no room for");
+            }
 
             said["clean"] = _problems.Count == 0;
             foreach (var (key, told) in new[] { ("problems", _problems), ("notes", _notes) })
@@ -480,6 +526,10 @@ namespace CorelMcp.Host
                 // Black and its greys are fine beside any colours; named inks are asked for by their names.
                 if (_check._colors != null && ink.Kind != "spot" && ink.Kind != "gray" && ink.Kind != _check._colors)
                     _check._wrong.Add((ink.Kind == "unknown" ? "of unknown colours, " : ink.Kind + " ") + What(mark, here[0]));
+                else if (_check._press != null && (ink == PdfInk.Rgb || ink == PdfInk.Cmyk) && ink.Kind != _check._press)
+                    _check._foreign.Add(ink.Kind + " " + What(mark, here[0]));
+                else if (_check._isPlain && (ink == PdfInk.OwnCmyk || ink == PdfInk.OwnGray))
+                    _check._own.Add(ink.Kind + " " + What(mark, here[0]));
                 if (ink.IsInks && mark.Parts != null && mark.Parts.Sum() * 100 > _check._ink)
                 {
                     _check._ink = mark.Parts.Sum() * 100;
