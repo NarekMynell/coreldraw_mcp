@@ -65,6 +65,9 @@ namespace CorelMcp.Host
         public int At;
         public int Length;
 
+        /// <summary>What opens it; null: it isn't locked.</summary>
+        public Func<byte[], byte[]> Opens;
+
         /// <summary>The file ends before it does.</summary>
         public bool Cut;
     }
@@ -88,6 +91,9 @@ namespace CorelMcp.Host
 
         public byte[] Data { get; private set; }
         public int At;
+
+        /// <summary>What opens the texts; null: they aren't locked.</summary>
+        public Func<byte[], byte[]> Opens;
 
         /// <summary>How many values were in the last one that was read, itself aside.</summary>
         public int Items { get; private set; }
@@ -132,13 +138,13 @@ namespace CorelMcp.Host
                     return new PdfName(Name());
                 case '(':
                     At++;
-                    return Text();
+                    return Said(Text());
                 case '[':
                     At++;
                     return Until("]", depth);
                 case '<':
                     At++;
-                    if (At >= _end || Data[At] != '<') return Hex();
+                    if (At >= _end || Data[At] != '<') return Said(Hex());
                     At++;
                     var pairs = Until(">>", depth);
                     Odd |= pairs.Count % 2 > 0;
@@ -156,6 +162,11 @@ namespace CorelMcp.Host
             var start = At;
             while (At < _end && IsRegular(Data[At])) At++;
             return Value(start);
+        }
+
+        private byte[] Said(byte[] text)
+        {
+            return Opens == null ? text : Opens(text);
         }
 
         /// <summary>Whether that is this word.</summary>

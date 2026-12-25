@@ -12,7 +12,9 @@ the call is taken back; the next call has to be answered as ever, and what a loo
     uv run checks/harm.py joins             one
 """
 
+import hashlib
 import json
+import struct
 import sys
 import threading
 import time
@@ -126,6 +128,28 @@ def photo():
     return page(drawing, 200, b"", b"<< /XObject << /I 5 0 R >> >>", [stream(data, picture, b"/DCTDecode", packed=False)])
 
 
+def rc4(key, data):
+    row, out, j = list(range(256)), bytearray(), 0
+    for i in range(256):
+        j = (j + row[i] + key[i % len(key)]) & 255
+        row[i], row[j] = row[j], row[i]
+    j = 0
+    for i, one in enumerate(data, 1):
+        j = (j + row[i]) & 255
+        row[i], row[j] = row[j], row[i]
+        out.append(one ^ row[(row[i] + row[j]) & 255])
+    return bytes(out)
+
+
+def locked():
+    """15 million texts of one letter in a file with a lock, which each of them is opened from by itself."""
+    empty = bytes.fromhex("28bf4e5e4e758a4164004e56fffa01082e2e00b6d0683e802f0ca9fe6453697a")
+    key = hashlib.md5(empty + bytes(32) + struct.pack("<i", -4)).digest()[:5]
+    lock = b"<< /Filter /Standard /V 1 /R 2 /P -4 /O <%s> /U <%s> >>" % (b"00" * 32, rc4(key, empty).hex().encode())
+    whole = page(PLAIN, more=[b"[%s]" % (b"(a)" * (15 * M))])
+    return whole.replace(b"/Root 1 0 R >>", b"/Root 1 0 R /Info 5 0 R /Encrypt %s >>" % lock)
+
+
 def dxf(*groups):
     return "\n".join(
         ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", *groups, ""]
@@ -162,6 +186,7 @@ FILES = {
     "eighty fives": eighty_fives,
     "runs": runs,
     "photo": photo,
+    "locked": locked,
     "dxf blocks": blocks,
     "dxf groups": groups,
 }

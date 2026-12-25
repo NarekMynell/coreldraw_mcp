@@ -115,6 +115,57 @@ namespace CorelMcpHost.Tests
             var said = Look(Card("1 0 0 0 k 0 0 90 50 re f", boxes: "/TrimBox [" + Points(3, 3, 93, 53) + "]"));
             Assert.Null(said["bleedMm"]);
             Assert.True(said["clean"].Value<bool>());
+            Assert.Equal(Bare + "left from 0 to 50 mm; right from 0 to 50 mm; bottom from 0 to 90 mm; top from 0 to 90 mm", All(said, "notes"));
+        }
+
+        private const string Unnamed = "it doesn't say that it has a bleed (no BleedBox), so tell the shop: what is drawn past the cut line was " +
+            "looked at all the same";
+
+        [Fact]
+        public void A_bleed_that_the_file_does_not_name_is_looked_at_all_the_same()
+        {
+            (string, string) Said(string drawing, double? asked, double room = 3, string more = "")
+            {
+                var said = Look(Card(drawing, boxes: "/TrimBox [" + Points(room, room, 90 + room, 50 + room) + "]" + more, bleed: room), new PdfPlan { Bleed = asked });
+                Assert.Null(said["bleedMm"]);
+                return (All(said), All(said, "notes"));
+            }
+            Assert.Equal(("", Unnamed), Said(Blue, 3));
+            Assert.Equal(("", Unnamed), Said(Blue, null));
+            Assert.Equal(("", ""), Said("0 g 10 10 9 9 re f", 3)); // nothing reaches the cut, and nothing need lie past it
+            const string wide = "0 g -9 -9 108 68 re f ";
+            Assert.Equal(("", Unnamed), Said(wide, 3, 9));
+            Assert.Equal(("", Unnamed), Said(wide, null, 9));
+
+            // What ends at the cut is wrong when a bleed was asked for, and else what it is without one.
+            const string right = "0 g 0 -3 93 56 re f ", at = "left from 0 to 50 mm";
+            Assert.Equal((Ends + at, Unnamed), Said(right, 3));
+            Assert.Equal(("", Bare + at + " | " + Unnamed), Said(right, null));
+            const string other = "1 0 0 rg -3 -3 3 56 re f ";
+            Assert.Equal((Changes + at, Unnamed), Said(right + other, 3));
+            Assert.Equal(("", Changes + at + " | " + Unnamed), Said(right + other, null));
+
+            // As far as was asked for, or as is usual, and no farther: there may lie marks.
+            const string two = "0 g -2 -2 94 54 re f ", four = "0 g -4 -4 98 58 re f ";
+            Assert.StartsWith(Short + "2 mm left", Said(two, 3, 9).Item1);
+            Assert.StartsWith(Stops + "2 mm left", Said(two, null, 9).Item2);
+            Assert.Equal(("", Unnamed), Said(four, 3, 9));
+            Assert.Equal(("", Unnamed), Said(four, null, 9));
+            Assert.StartsWith(Short + "4 mm left", Said(four, 5, 9).Item1);
+
+            // There is only so much paper; none at all says so too.
+            Assert.Equal(("its bleed is 2 mm, not 3", Unnamed), Said("0 g -9 -9 108 68 re f ", 3, 2));
+            Assert.Equal(("it has no bleed: asked for 3 mm", ""), Said("0 g -9 -9 108 68 re f ", 3, 0));
+            Assert.Equal(("", ""), Said(right, 0)); // none was wanted
+        }
+
+        [Fact]
+        public void What_a_file_calls_its_bleed_is_all_it_has()
+        {
+            // By its own word nothing past the cut line is printed, whatever is drawn there.
+            var boxes = "/TrimBox [" + Points(3, 3, 93, 53) + "] /BleedBox [" + Points(3, 3, 93, 53) + "]";
+            Assert.Equal("it has no bleed: asked for 3 mm", All(Look(Card(Blue, boxes: boxes), new PdfPlan { Bleed = 3 })));
+            Assert.DoesNotContain(Unnamed, All(Look(Card(Blue, boxes: boxes)), "notes"));
         }
 
         [Fact]
@@ -122,11 +173,44 @@ namespace CorelMcpHost.Tests
         {
             var card = Card(Blue, boxes: "");
             Assert.Equal("96 x 56", Look(card)["sizeMm"].AsString());
-            var said = Look(card, new PdfPlan { Size = (50, 90), Bleed = 3 });
-            Assert.Equal(("90 x 50", 3.0, ""), (said["sizeMm"].AsString(), said["bleedMm"].Value<double>(), All(said)));
-            Assert.Contains("doesn't say where it is cut", All(said, "notes"));
+            const string taken = "it doesn't say where in its paper it is cut, so tell the shop: its pages are taken to be as large as planned, " +
+                                 "with the bleed round them";
+            void Is(PdfMade made, PdfPlan plan)
+            {
+                var said = Look(made, plan);
+                Assert.Equal(("90 x 50", 3.0, "", taken), (said["sizeMm"].AsString(), said["bleedMm"].Value<double>(), All(said), All(said, "notes")));
+            }
+            Is(card, new PdfPlan { Size = (50, 90), Bleed = 3 });
+            // As large as in the drawing, which way round too.
+            Is(card, new PdfPlan { Drawn = new List<(double, double)> { (90, 50) }, Bleed = 3 });
+            Assert.Equal("it measures 96 x 56 mm, not 50 x 90 | it has no bleed: asked for 3 mm",
+                All(Look(card, new PdfPlan { Drawn = new List<(double, double)> { (50, 90) }, Bleed = 3 })));
+            Assert.StartsWith("1 page, not 2 | it has no bleed", All(Look(card, new PdfPlan { Drawn = new List<(double, double)> { (90, 50), (90, 50) }, Bleed = 3 })));
+            // Some programs say that it is cut at the paper's edge.
+            var paper = "/TrimBox [0 0 " + Points(96, 56) + "] /BleedBox [0 0 " + Points(96, 56) + "]";
+            Is(Card(Blue, boxes: paper), new PdfPlan { Size = (90, 50), Bleed = 3 });
             Assert.Equal("it measures 96 x 56 mm, not 80 x 50 | it has no bleed: asked for 3 mm",
                 All(Look(card, new PdfPlan { Size = (80, 50), Bleed = 3 })));
+            // One that is cut elsewhere is not; nor is it when only one of its pages is as large as planned.
+            var smaller = "/TrimBox [0 0 " + Points(96, 56) + "] /MediaBox [0 0 " + Points(100, 60) + "]";
+            Assert.StartsWith("it measures 96 x 56 mm, not 90 x 50", All(Look(Card(Blue, boxes: smaller), new PdfPlan { Size = (90, 50), Bleed = 3 })));
+            var two = Card(Blue, boxes: "", pages: 2);
+            Is(Card(Blue, boxes: "", pages: 2), new PdfPlan { Drawn = new List<(double, double)> { (90, 50), (90, 50) }, Bleed = 3 });
+            two.Change(5, "<< /Type /Page /Parent 2 0 R /Contents 3 0 R /MediaBox [0 0 " + Points(90, 50) + "] >>");
+            Assert.StartsWith("page 1 measures 96 x 56 mm, not 90 x 50", All(Look(two, new PdfPlan { Size = (90, 50), Bleed = 3 })));
+        }
+
+        [Fact]
+        public void Whether_some_of_a_page_has_a_bleed_is_told_only_by_a_file_that_names_it()
+        {
+            var plan = new PdfPlan { Bleed = 3, Part = true };
+            Assert.Equal("", All(Look(Card(Blue, boxes: ""), plan)));
+            Assert.Equal("it has no bleed: asked for 3 mm", All(Look(Card(Blue, bleed: 0), plan)));
+            Assert.Equal("its bleed is 2 mm, not 3", All(Look(Card(Blue, bleed: 2), plan)));
+            Assert.Equal(Ends + "left from 0 to 50 mm", All(Look(Card("0 g 0 -3 93 56 re f "), plan)));
+            // Nobody spoke of a bleed: how the shapes that went out lie to a cut line is no matter.
+            var said = Look(Card("0 g 0 -3 93 56 re f 1 0 0 rg -3 -3 3 56 re f", boxes: "/TrimBox [" + Points(3, 3, 93, 53) + "]"), new PdfPlan { Part = true });
+            Assert.Equal("only some of the page's shapes went out, so what it measures was held to nothing", All(said, "notes"));
         }
 
         // ------------------------------------------------------------ colours
@@ -369,14 +453,18 @@ namespace CorelMcpHost.Tests
             // In letters of two bytes each, as a text for people may be.
             made.Trailer = "/Info << /GTS_PDFXVersion (\u00fe\u00ff" + string.Concat("PDF/X-4".Select(one => "\0" + one)) + ") >>";
             Assert.Equal(("PDF/X-4", ""), (Look(made)["standard"].AsString(), All(Look(made, new PdfPlan { Standard = "x4" }))));
+            made.Trailer = "/Info << /GTS_PDFXVersion () >>";
+            Assert.Null(Look(made)["standard"]);
 
             made = new PdfMade();
             made.Add("<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>");
             made.Add("<< /Kids [3 0 R] >>");
             made.Add("<< /MediaBox [0 0 100 100] /Contents 5 0 R /Resources << /ExtGState << /Half << /ca 0.5 >> >> >> >>");
-            made.Stream("/Type /Metadata", "<rdf><pdfxid:GTS_PDFXVersion>PDF/X-4</pdfxid:GTS_PDFXVersion></rdf>");
+            made.Stream("/Type /Metadata", "<rdf><pdfx:GTS_PDFXVersion> </pdfx:GTS_PDFXVersion><pdfxid:GTS_PDFXVersion>\n PDF/X-4</pdfxid:GTS_PDFXVersion></rdf>");
             made.Stream("", "/Half gs 0 0 0 1 k 10 10 20 20 re f");
             Assert.Equal(("PDF/X-4", ""), (Look(made)["standard"].AsString(), All(Look(made, new PdfPlan { Standard = "x4" }))));
+            made.Trailer = "/Info << /GTS_PDFXVersion ( ) >>"; // nothing is said there
+            Assert.Equal("PDF/X-4", Look(made)["standard"].AsString());
             Assert.Contains("something in it is transparent, which PDF/X-1a has no room for", All(Look(made, new PdfPlan { Standard = "x1a" })));
         }
 
@@ -410,6 +498,22 @@ namespace CorelMcpHost.Tests
             Assert.Equal("nothing is drawn on it", All(Look(Card("0 0 0 0 k 0 0 0 0 re n"))));
             Assert.Equal("nothing is drawn on page 1; on page 2", All(Look(Card("", pages: 2))));
             Assert.Equal("nothing is drawn on it", All(Look(Card("/None gs " + Blue, "/ExtGState << /None << /ca 0 >> >>")))); // nobody sees it
+        }
+
+        [Fact]
+        public void A_page_may_be_left_blank_as_the_drawing_has_it()
+        {
+            var made = Card(Blue, pages: 3);
+            foreach (var number in new[] { 5, 6 }) made.Change(number, "<< /Type /Page /Parent 2 0 R /TrimBox [" + Points(3, 3, 93, 53) + "] /BleedBox [0 0 " + Points(96, 56) + "] >>");
+            (string, string) Said(params bool[] filled)
+            {
+                var said = Look(made, new PdfPlan { Filled = filled.Length == 0 ? null : filled.ToList() });
+                return (All(said), All(said, "notes"));
+            }
+            Assert.Equal(("", "nothing is drawn on page 2; on page 3"), Said());
+            Assert.Equal(("", "nothing is drawn on page 2; on page 3"), Said(true, false, false));
+            Assert.Equal(("nothing is drawn on page 3, and in the drawing there is something", "nothing is drawn on page 2"), Said(true, false, true));
+            Assert.Equal(("", "nothing is drawn on page 2; on page 3"), Said(true)); // how many there should be is told elsewhere
         }
 
         [Theory]
@@ -538,7 +642,7 @@ namespace CorelMcpHost.Tests
             Assert.Equal("a password locks it: what is on its pages can't be read, and a shop can't use it", All(said));
             // Its pages too, as newer ones have it.
             made = Card(Blue);
-            made.Trailer = "/Encrypt << /Filter /Standard /V 5 >> /Root 99 0 R";
+            made.Trailer = "/Encrypt << /Filter /Standard /V 5 /StmF /StdCF /CF << /StdCF << /CFM /AESV3 >> >> >> /Root 99 0 R";
             Assert.Equal("a password locks it", Assert.Throws<InvalidDataException>(() => Look(made)).Message);
         }
 

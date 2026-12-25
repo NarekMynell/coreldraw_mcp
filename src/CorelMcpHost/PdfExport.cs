@@ -115,7 +115,22 @@ namespace CorelMcp.Host
             if (plan.Part) return plan;
             plan.Unseen = ExportTools.Unseen(doc, range == "all");
             plan.Drawn = pages.Select(page => (Units.ToMillimeters(page.SizeWidth, doc), Units.ToMillimeters(page.SizeHeight, doc))).ToList();
+            plan.Filled = Filled(pages);
             return plan;
+        }
+
+        /// <summary>Whether anything goes out of each of these pages; null: nobody knows.</summary>
+        private static List<bool> Filled(List<corel.Page> pages)
+        {
+            try
+            {
+                return pages.Select(page => ExportTools.GoingOut(page).Any(layer => ExportTools.On(page, layer).Any())).ToList();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn("What is on its pages could not be looked through: " + ex.Message);
+                return null;
+            }
         }
 
         /// <summary>Which of these spot colours one of the shapes has, in a group or a frame too.</summary>

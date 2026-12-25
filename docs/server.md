@@ -30,18 +30,21 @@ It adds what the add-on can't do from inside:
   call says it: `size`, `pieces`, `holes`, and `cutLayers`, whose names must be there. A file whose version could name its
   unit and doesn't is no clean one until `size` or the drawing itself proves its scale; R12 and R14 can't name one, and
   that is only noted. **`check_dxf`** does it to any DXF, with no CorelDRAW.
-- **`export_pdf` for a print shop**: every PDF is read back as a shop does before it takes a job (`check` in the answer).
-  Its pages' size and bleed are held to the drawing's and the call's. Along each side of a page it looks at what is seen
-  there, whatever lies over what, through masks and in every way PDF mixes colours (CorelDRAW's transparencies and shadows
-  are such): what reaches the cut line has to go on into the bleed, the same as it is inside, and out to its edge (where
-  10 mm of it stop short that is a problem, less is noted); and nothing thin may lie along the line. A curve that only
-  touches the line doesn't end there. Nor do the things of a pattern, of one size one behind the other: where one of them
-  ends at the line that is noted, for the page is good as long as the next one follows. It tells how near the rest comes,
-  the colours by kind and named inks by name, fonts that aren't in the file, the coarsest picture and the thinnest line as
-  they are printed, the most ink, white that prints nothing, what is damaged or missing (a picture's data, a drawing, a
-  font, pages, the table of contents), and the PDF/X standard the file says it keeps, to which it is held, asked or not.
-  **`check_pdf`** does it to any PDF, with no CorelDRAW, against the `size`, `bleed`, `colors`, `dpi` and `textAsCurves`
-  the call says.
+- **`export_pdf` for a print shop**: every PDF is read back as a shop does before it takes a job (`check` in the
+  answer). Its pages' size and bleed are held to the drawing's and the call's. A bleed the file doesn't name, or a page
+  as large as planned with its bleed that doesn't say where it is cut, is taken as asked for and looked at all the same,
+  and it is noted that the shop must be told. An empty page is noted; where the drawing has something on it, it is a
+  problem. A lock that asks for no password is opened, and told: as a problem where it forbids printing, or in a PDF/X.
+  Along each side of a page it looks at what is seen there, whatever lies over what, through masks and in every way PDF
+  mixes colours (CorelDRAW's transparencies and shadows are such): what reaches the cut line has to go on into the
+  bleed, the same as it is inside, and out to its edge (where 10 mm of it stop short that is a problem, less is noted);
+  and nothing thin may lie along the line. A curve that only touches the line doesn't end there. Nor do the things of a
+  pattern, of one size one behind the other: where one of them ends at the line that is noted, for the page is good as
+  long as the next one follows. It tells how near the rest comes, the colours by kind and named inks by name, fonts that
+  aren't in the file, the coarsest picture and the thinnest line as they are printed, the most ink, white that prints
+  nothing, what is damaged or missing (a picture's data, a drawing, a font, pages, the table of contents), and the PDF/X
+  standard the file says it keeps, to which it is held, asked or not. **`check_pdf`** does it to any PDF, with no
+  CorelDRAW, against the `size`, `bleed`, `colors`, `dpi` and `textAsCurves` the call says.
 - **What that check doesn't see.** Pictures packed as fax, JBIG2 or JPEG 2000 aren't opened, and the answer says so, as it
   does where nobody can tell whether the bleed looks like what is inside. A page that is one picture is looked at in
   squares of 8 dots: where its ground ends at the cut is told from 10 mm on, and in a very coarse one it may go untold.
@@ -205,6 +208,7 @@ names) as a client does, takes a minute or two, and leaves its numbers, and what
 | `patterns.py` | What it says of random pages full of stripes, bricks, confetti and ten more: nothing bad of one that goes on through the bleed, and every side of one that is cut off at the line or within the bleed |
 | `photos.py` | What it says of photos up to the cut line: nothing bad of a bleed made of the photo itself (turned over, drawn out, blurred, half as fine, packed anew), and each side whose bleed is plainly something else |
 | `pictures.py` | What it says of the data of random pictures in every packing: whole, cut off, a few bytes changed |
+| `locks.py` | What it says of random pages that qpdf has locked in each of the seven ways, to what it says of them open |
 | `pdfs.py` | What it makes of other people's PDFs, to MuPDF: 7 that CorelDRAW 12 to 2026 had made, 6 of Word's, a scanner's and ReportLab's, 1,134 of Mozilla's pdf.js |
 | `harm.py` | Small PDFs and DXFs that say very much: each is looked through or given up in the time a call may take and in its room, and at once when the call is taken back |
 

@@ -15,7 +15,10 @@ namespace CorelMcp.Host
         public PdfDict Dict;
         public PdfDict Resources;
 
-        /// <summary>All of it; what it is cut to, all of it too when the file names nothing; what is printed round that.</summary>
+        /// <summary>
+        /// All of it; what it is cut to, all of it too when the file names nothing; what is printed round that, no more than that
+        /// when the file names nothing.
+        /// </summary>
         public Box Media, Trim, Bleed;
 
         /// <summary>The file says where it is cut; and how far it is printed round that.</summary>
@@ -49,6 +52,7 @@ namespace CorelMcp.Host
             new Dictionary<int, (byte[], Dictionary<int, int>)>();
         private readonly HashSet<PdfStream> _broken = new HashSet<PdfStream>();
         private bool _searched;
+        private PdfLock _lock;
         private int _depth, _odd;
         private long _items;
 
@@ -95,7 +99,10 @@ namespace CorelMcp.Host
         }
 
         /// <summary>Whether a password holds it shut: its texts and drawings can't be read then.</summary>
-        public bool Locked => Get(Trailer["Encrypt"]) != null;
+        public bool Locked => _lock == null && Get(Trailer["Encrypt"]) != null;
+
+        /// <summary>The lock on it that needs no password; null: there is none.</summary>
+        public PdfLock Lock => _lock;
 
         /// <summary>
         /// How many of the parts that were read break off before their end, were changed since they were packed, or aren't
@@ -253,6 +260,17 @@ namespace CorelMcp.Host
                 foreach (var key in new[] { "Prev", "XRefStm" }) // the one pushed last is read first
                     if (trailer[key] is double next) ahead.Push(Whole(next));
             }
+            Unlock();
+        }
+
+        /// <summary>Opens it when no password is needed for that. What was read of it by then was read as it is written.</summary>
+        private void Unlock()
+        {
+            _lock = null;
+            if (!(Part(Trailer, "Encrypt") is PdfDict said)) return;
+            _lock = PdfLock.Of(this, said, (Get(Trailer, "ID") as List<object>)?.Select(Get).FirstOrDefault() as byte[] ?? new byte[0], _looking);
+            _loaded.Clear();
+            _packed.Clear();
         }
 
         private static int Whole(object value)
@@ -343,21 +361,24 @@ namespace CorelMcp.Host
                 var found = Digits();
                 if (found >= 0 && found <= int.MaxValue) _places[(int)found] = (back + 1, -1);
             }
-            PdfDict trailer = null;
+            _lock = null;
+            PdfDict trailer = null, table = null, catalog = null;
             for (var at = Find("trailer", 0); at >= 0; at = Find("trailer", at + 7))
                 if (new PdfReader(_data, _looking, at + 7).Next() is PdfDict one && one["Root"] != null) trailer = one;
+            var packed = new List<int>();
             foreach (var number in _places.Keys.ToList())
             {
                 var value = Load(number);
                 var dict = Dict(value);
                 var type = Name(dict, "Type");
-                if (type == "XRef" && dict["Root"] != null) trailer = trailer ?? dict;
-                else if (type == "ObjStm" && value is PdfStream)
-                    foreach (var inner in Packing(number).places) Put(inner.Key, inner.Value, number);
-                else if (type == "Catalog" && trailer == null)
-                    trailer = new PdfDict(new List<object> { new PdfName("Root"), new PdfRef(number) });
+                if (type == "XRef" && dict["Root"] != null) table = dict; // the last is the newest, as of the trailers
+                else if (type == "ObjStm" && value is PdfStream) packed.Add(number);
+                else if (type == "Catalog") catalog = catalog ?? new PdfDict(new List<object> { new PdfName("Root"), new PdfRef(number) });
             }
-            Trailer = trailer ?? throw Empty();
+            Trailer = trailer ?? table ?? catalog ?? throw Empty();
+            Unlock();
+            foreach (var number in packed)
+                foreach (var inner in Packing(number).places) Put(inner.Key, inner.Value, number);
         }
 
         private int Find(string word, int from)
@@ -426,9 +447,10 @@ namespace CorelMcp.Host
         {
             var reader = new PdfReader(_data, _looking, at);
             var number = reader.Next();
-            if (!(number is double said) || !(reader.Next() is double) || !PdfReader.Says(reader.Next(), "obj") ||
+            if (!(number is double said) || !(reader.Next() is double later) || !PdfReader.Says(reader.Next(), "obj") ||
                 expected >= 0 && said != expected)
                 throw new InvalidDataException("its table of contents is broken");
+            reader.Opens = _lock?.Texts((int)said, (int)later);
             var value = Value(reader);
             var after = reader.At;
             if (value is double other && reader.Next() is double && PdfReader.Says(reader.Next(), "R")) return new PdfRef((int)other);
@@ -439,10 +461,11 @@ namespace CorelMcp.Host
             if (start < _data.Length && _data[start] == '\n') start++;
             var length = Number(dict, "Length", -1);
             var end = start + length;
-            if (length >= 0 && end <= _data.Length && PdfReader.Says(new PdfReader(_data, _looking, (int)end).Next(), "endstream"))
-                return new PdfStream { Dict = dict, Data = _data, At = start, Length = (int)length };
+            var stream = new PdfStream { Dict = dict, Data = _data, At = start, Length = (int)length, Opens = _lock?.Stream(dict, (int)said, (int)later) };
+            if (length >= 0 && end <= _data.Length && PdfReader.Says(new PdfReader(_data, _looking, (int)end).Next(), "endstream")) return stream;
             var found = Find("endstream", start); // it is another length than it says
-            return new PdfStream { Dict = dict, Data = _data, At = start, Length = (found < 0 ? _data.Length : found) - start, Cut = found < 0 };
+            (stream.Length, stream.Cut) = ((found < 0 ? _data.Length : found) - start, found < 0);
+            return stream;
         }
 
         /// <summary>An object that others are packed in: its bytes, and where in them each begins.</summary>
@@ -502,7 +525,7 @@ namespace CorelMcp.Host
             _looking.Room(stream.Length);
             var data = new byte[stream.Length];
             Buffer.BlockCopy(stream.Data, stream.At, data, 0, data.Length);
-            return data;
+            return stream.Opens == null ? data : stream.Opens(data);
         }
 
         /// <summary>The ways a stream is packed in, the one to undo first at the beginning, and what each needs to know.</summary>
@@ -529,7 +552,7 @@ namespace CorelMcp.Host
             }
             byte[] data = stream.Data;
             int at = stream.At, length = stream.Length;
-            if (filters.Count > 1)
+            if (filters.Count > 1 || stream.Opens != null)
             {
                 data = Undone(stream, filters.Take(filters.Count - 1), out var whole);
                 if (!whole) breaks();

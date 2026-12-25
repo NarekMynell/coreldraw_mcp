@@ -105,6 +105,25 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void A_page_that_lost_what_the_drawing_has_on_it_is_told()
+        {
+            corel.Page Page(params corel.Shape[] shapes) => _fake.Page("Page", 90, 50, new[] { _fake.Layer("Print", true, true, shapes) });
+            var made = new PdfMade();
+            made.Add("<< /Pages 2 0 R >>");
+            made.Add("<< /Kids [4 0 R 5 0 R] /MediaBox [0 0 255.118 141.732] >>");
+            made.Stream("", "0 g 30 30 30 30 re f");
+            made.Add("<< /Parent 2 0 R /Contents 3 0 R >>");
+            made.Add("<< /Parent 2 0 R >>");
+            _fake.Writes = _ => made.Bytes();
+            _pages = new[] { Page(_fake.Rectangle(10, 10, 10, 10)), Page() };
+            Assert.Equal("", Told("export_pdf", "{'range':'all'}"));
+            _pages[1] = Page(_fake.Rectangle(100, 10, 10, 10)); // beside the page
+            Assert.Equal("", Told("export_pdf", "{'range':'all'}"));
+            _pages[1] = Page(_fake.Rectangle(10, 10, 10, 10));
+            Assert.Equal("nothing is drawn on page 2, and in the drawing there is something", Told("export_pdf", "{'range':'all'}"));
+        }
+
+        [Fact]
         public void A_spot_colour_something_is_drawn_with_is_in_the_file_by_its_name()
         {
             const string Lost = "spot colours the drawing has and the file hasn't, so a press or a cutter that goes by their names finds nothing: ";

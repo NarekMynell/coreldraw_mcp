@@ -154,11 +154,14 @@ namespace CorelMcp.Host
         /// </summary>
         private const double LongBend = 20;
 
+        /// <summary>How far past the cut line print shops ask for as a rule, mm.</summary>
+        public const double Usual = 3;
+
         /// <summary>
         /// What goes past the cut should go out to the bleed's edge: as far as was asked for, or, when the file alone says that it has
-        /// a bleed, as far as print shops ask for as a rule, but for so much. It is wrong when so much of it, mm, ends as far out.
+        /// a bleed, as far as is usual, but for so much. It is wrong when so much of it, mm, ends as far out.
         /// </summary>
-        private const double Usual = 3, Enough = 0.2, LongShort = 10;
+        private const double Enough = 0.2, LongShort = 10;
 
         /// <summary>What ends this near the cut line, mm, was put there; and one farther out than that lies past it.</summary>
         private const double There = 0.05, Past = 0.5;
@@ -490,6 +493,9 @@ namespace CorelMcp.Host
             }
         }
 
+        /// <summary>Something is printed past the cut line here; known once its places are asked for.</summary>
+        public bool Passes { get; private set; }
+
         /// <summary>All that a print shop would call about here, once everything is painted.</summary>
         public List<PdfPlace> Places()
         {
@@ -505,6 +511,7 @@ namespace CorelMcp.Host
             // By the cut: what is seen half a mm inside it, and half a mm past it.
             var depths = _side.Depths;
             List<PdfSpan> inside = seen[0], past = seen[_side.Near - 1], last = seen[seen.Length - 1];
+            Passes = past.Where(span => !span.Look.IsPaper).Sum(span => span.To - span.From) > Long;
             foreach (var broken in Broken(seen, 0, _side.Near - 1, Aslant))
                 foreach (var (a, b, one) in Along(inside, broken.From, broken.To))
                     foreach (var (c, d, other) in Along(past, a, b))

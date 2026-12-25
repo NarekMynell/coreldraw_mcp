@@ -16,6 +16,9 @@ namespace CorelMcp.Host
         public List<(double width, double height)> Drawn;
         public (double width, double height)? Size;
 
+        /// <summary>Whether there is anything on each of its pages in the drawing.</summary>
+        public List<bool> Filled;
+
         /// <summary>How far it goes on round a page, mm.</summary>
         public double? Bleed;
 
@@ -86,8 +89,11 @@ namespace CorelMcp.Host
         private readonly HashSet<string> _outside = new HashSet<string>(), _inside = new HashSet<string>(), _spots = new HashSet<string>();
         private readonly SortedSet<string> _closed = new SortedSet<string>();
         private readonly Places _wrong = new Places(), _coarse = new Places(), _thin = new Places(), _lost = new Places(),
-            _every = new Places(), _damaged = new Places(), _cut = new Places(), _empty = new Places();
-        private readonly Dictionary<PdfTrouble, Places> _sides = new Dictionary<PdfTrouble, Places>();
+            _every = new Places(), _damaged = new Places(), _cut = new Places(), _empty = new Places(), _blank = new Places();
+
+        /// <summary>What the cut lines have shown; and those of pages round which nobody says that there is a bleed.</summary>
+        private readonly Dictionary<PdfTrouble, Places> _sides = new Dictionary<PdfTrouble, Places>(), _free = new Dictionary<PdfTrouble, Places>();
+        private bool _isTaken, _passes;
         private int _pictures;
         private double _dpi = double.MaxValue, _width = double.MaxValue, _ink;
         private string _dpiAt = "", _inkAt = "";
@@ -156,7 +162,7 @@ namespace CorelMcp.Host
             Measure(pages, _said);
             _held = Standards.FirstOrDefault(one => _plan.Standard == null ? Is(one.says) : one.name == _plan.Standard);
             _colors = _held.name == "x1a" && _plan.Colors != "gray" ? "cmyk" : _plan.Colors;
-            for (var i = 0; i < pages.Count && !_file.Locked; i++) new Sheet(this, pages[i], pages.Count == 1 ? "" : " on page " + (i + 1)).Look();
+            for (var i = 0; i < pages.Count && !_file.Locked; i++) new Sheet(this, pages[i], i, pages.Count == 1 ? "" : " on page " + (i + 1)).Look();
         }
 
         /// <summary>What was found, in words.</summary>
@@ -167,6 +173,14 @@ namespace CorelMcp.Host
             if (_file.Searched) _problems.Add("its table of contents is broken, which some programs put right and others don't. Export it anew");
             if (_file.Locked) _problems.Add("a password locks it: what is on its pages can't be read, and a shop can't use it");
             else Tell(said);
+            if (_file.Lock is PdfLock guard)
+            {
+                if (!guard.PrintsFinely)
+                    _problems.Add("a password keeps it from being printed" + (guard.Prints ? " as finely as it is" : "") + ": export it without one");
+                else if (_held.name == null)
+                    _notes.Add("it opens, but a password guards it against changes, and some programs of a shop refuse such a file: better without one");
+                if (_held.name != null) _problems.Add("it is locked, though without a password to open it, which " + _held.says + " has no room for");
+            }
             if (_standard != null) said["standard"] = _standard;
             if (_held.name != null && !Is(_held.says)) _problems.Add("it isn't " + _held.says + ": it says " + (_standard ?? "nothing of a standard"));
             if (_clear && _held.name != null && _held.name != "x4")
@@ -182,13 +196,16 @@ namespace CorelMcp.Host
         private void Measure(List<PdfPage> pages, JsonObject said)
         {
             said["pages"] = pages.Count;
-            if (_plan.Size != null && _plan.Bleed > 0 && !pages.Any(page => page.Named)) Take(pages, _plan.Size.Value, _plan.Bleed.Value);
+            _isTaken = _plan.Bleed > 0 && Take(pages, _plan.Bleed.Value);
+            // What the file doesn't call its bleed may be one all the same, or room for marks: what is drawn there tells.
+            foreach (var page in pages.Where(page => !page.Bled)) page.Bleed = Round(page, _plan.Bleed ?? PdfEdge.Usual);
             var sizes = pages.Select(page => Size(page)).ToList();
             var bleeds = pages.Select(page => Bleed(page)).ToList();
             var told = sizes.GroupBy(size => Of(size, 1)).Select(size => size.Key + (size.Count() < pages.Count ? " (" + size.Count() + ")" : ""));
             said["sizeMm"] = string.Join(", ", told.Take(8));
             var least = bleeds.Min();
-            if (least > 0) said["bleedMm"] = Math.Round(least, 1);
+            var isNamed = _isTaken || pages.All(page => page.Bled);
+            if (least > 0 && isNamed) said["bleedMm"] = Math.Round(least, 1);
 
             if (_plan.Drawn != null && _plan.Drawn.Count != pages.Count)
                 _problems.Add(Counted(pages.Count, "page") + ", not " + _plan.Drawn.Count);
@@ -203,27 +220,43 @@ namespace CorelMcp.Host
                 _problems.Add((pages.Count == 1 ? "it" : "page " + (i + 1)) + " measures " + Of(sizes[i], 2) + " mm, not " + Of((a, b), 2));
                 if (pages.Count > 1 && _plan.Size != null) break;
             }
-            if (_plan.Bleed != null && least < _plan.Bleed.Value - Within) // more of it does no harm
+            if (_plan.Bleed != null && least < _plan.Bleed.Value - Within && (isNamed || !_plan.Part)) // more of it does no harm
                 _problems.Add(least <= 0 ? "it has no bleed: asked for " + Number(_plan.Bleed.Value, 1) + " mm"
                     : "its bleed is " + Number(least, 1) + " mm, not " + Number(_plan.Bleed.Value, 1));
         }
 
         /// <summary>
-        /// Many programs write a page with its bleed and don't say where it is cut. It is taken as it was planned, when it
-        /// is as large as that makes it.
+        /// Many programs write a page with its bleed and don't say where it is cut, or that this is at the paper's edge. It is
+        /// taken as it was planned, when it is as large as that makes it.
         /// </summary>
-        private void Take(List<PdfPage> pages, (double width, double height) size, double bleed)
+        private bool Take(List<PdfPage> pages, double bleed)
         {
-            bool Is(double have, double asked) => Math.Abs(have - asked - 2 * bleed) <= Within;
-            if (!pages.Select(Size).All(one => Is(one.width, size.width) && Is(one.height, size.height) ||
-                                               Is(one.width, size.height) && Is(one.height, size.width))) return;
+            bool Is((double width, double height) have, (double width, double height) asked) =>
+                Math.Abs(have.width - asked.width - 2 * bleed) <= Within && Math.Abs(have.height - asked.height - 2 * bleed) <= Within;
+            bool IsPlanned((double width, double height) have, int page) => _plan.Size is var (width, height)
+                ? Is(have, (width, height)) || Is(have, (height, width)) : _plan.Drawn?.Count == pages.Count && Is(have, _plan.Drawn[page]);
+            if (pages.Any(page => page.Named && Room(page).Max() > Same) || !pages.Select(Size).Select(IsPlanned).All(one => one)) return false;
+            var by = bleed / PdfPage.Mm;
             foreach (var page in pages)
-            {
-                var by = bleed / PdfPage.Mm;
-                page.Bleed = page.Trim;
-                page.Trim = new Box { X0 = page.Bleed.X0 + by, Y0 = page.Bleed.Y0 + by, X1 = page.Bleed.X1 - by, Y1 = page.Bleed.Y1 - by };
-            }
-            _notes.Add("it doesn't say where it is cut: its pages are taken to be the size asked for with the bleed round it");
+                page.Trim = new Box { X0 = page.Trim.X0 + by, Y0 = page.Trim.Y0 + by, X1 = page.Trim.X1 - by, Y1 = page.Trim.Y1 - by };
+            _notes.Add("it doesn't say where in its paper it is cut, so tell the shop: its pages are taken to be as large as planned, " +
+                       "with the bleed round them");
+            return true;
+        }
+
+        /// <summary>How far the paper goes on past what a page is cut to, mm, on each side.</summary>
+        private static double[] Room(PdfPage page)
+        {
+            Box trim = page.Trim, media = page.Media;
+            return new[] { trim.X0 - media.X0, trim.Y0 - media.Y0, media.X1 - trim.X1, media.Y1 - trim.Y1 }.Select(one => one * PdfPage.Mm).ToArray();
+        }
+
+        /// <summary>What lies so far round it, mm, or as far as the paper goes.</summary>
+        private static Box Round(PdfPage page, double far)
+        {
+            var by = Room(page).Select(room => Math.Min(room, far) / PdfPage.Mm).ToArray();
+            var trim = page.Trim;
+            return new Box { X0 = trim.X0 - by[0], Y0 = trim.Y0 - by[1], X1 = trim.X1 + by[2], Y1 = trim.Y1 + by[3] };
         }
 
         private static (double width, double height) Size(PdfPage page)
@@ -260,7 +293,9 @@ namespace CorelMcp.Host
             if (fonts.Count > 0) said["fonts"] = new JsonArray(fonts.Take(20).Select(one => (JsonValue)one).ToArray());
             if (_marks) said["cropMarks"] = true;
 
-            if (_empty.Count > 0) _problems.Add("nothing is drawn " + _empty);
+            if (_empty.Count > 0) _problems.Add("nothing is drawn " + _empty + ", and in the drawing there is something");
+            // A page may be left blank, all of them hardly.
+            if (_blank.Count > 0) (_blank.Count == said["pages"].Value<int>() ? _problems : _notes).Add("nothing is drawn " + _blank);
             Told(PdfTrouble.Ends, _problems, "what reaches the cut line ends there, and a cut a hair off leaves a white edge: draw it on into the bleed");
             Told(PdfTrouble.Changes, _problems, "past the cut line lies something else than inside it, and a cut a hair off shows a thin " +
                                                 "line of it: draw what is inside on into the bleed");
@@ -288,6 +323,8 @@ namespace CorelMcp.Host
             Told(PdfTrouble.MayChange, _notes, "something ends at the cut line, and whether what follows in the bleed looks the same can't be told " +
                                                "here: look at it");
             if (_plan.Bleed == null && !_plan.Part) Told(PdfTrouble.Bare, _notes, "it has no bleed, and what is printed reaches the edge");
+            if (_passes && !_isTaken)
+                _notes.Add("it doesn't say that it has a bleed (no BleedBox), so tell the shop: what is drawn past the cut line was looked at all the same");
             if (_cut.Count > 0) _notes.Add("text that lies on the cut line, or hard by it: " + _cut);
             if (_thin.Count > 0)
                 _notes.Add("lines thinner than 0.09 mm (a quarter point) may not print: " + _thin);
@@ -320,6 +357,7 @@ namespace CorelMcp.Host
         private void Told(PdfTrouble trouble, List<string> to, string what)
         {
             if (_sides.TryGetValue(trouble, out var places)) to.Add(what + ": " + places);
+            if (_free.TryGetValue(trouble, out places)) _notes.Add(what + ": " + places);
         }
 
         /// <summary>The print shops' standard it says it keeps, in its properties or in what it tells of itself.</summary>
@@ -327,12 +365,12 @@ namespace CorelMcp.Host
         {
             var about = _file.Part(_file.Trailer, "Info");
             foreach (var key in new[] { "GTS_PDFXConformance", "GTS_PDFXVersion" })
-                if (!_file.Locked && _file.Get(about, key) is byte[] said) return PdfFile.Said(said);
+                if (!_file.Locked && _file.Get(about, key) is byte[] said && PdfFile.Said(said).Trim() is string named && named != "") return named;
             if (!(_file.Get(_file.Part(_file.Trailer, "Root"), "Metadata") is PdfStream more)) return null;
             var data = _file.Read(more) ?? new byte[0];
             _looking.Room(2L * data.Length);
             var text = Encoding.UTF8.GetString(data);
-            var found = Regex.Match(text, "GTS_PDFX(?:Conformance|Version)(?:>|=[\"'])\\s*([^<\"']+)");
+            var found = Regex.Match(text, "GTS_PDFX(?:Conformance|Version)(?:>|=[\"'])\\s*([^<\"'\\s][^<\"']*)");
             return found.Success ? found.Groups[1].Value.Trim() : null;
         }
 
@@ -342,16 +380,18 @@ namespace CorelMcp.Host
         {
             private readonly PdfCheck _check;
             private readonly PdfPage _page;
+            private readonly int _number;
             private readonly string _called;
             private readonly PdfEdge[] _edges;
             private readonly PdfPatterns _patterns = new PdfPatterns();
             private readonly List<Box> _fields = new List<Box>();
             private int _marks;
 
-            public Sheet(PdfCheck check, PdfPage page, string called)
+            public Sheet(PdfCheck check, PdfPage page, int number, string called)
             {
                 _check = check;
                 _page = page;
+                _number = number;
                 _called = called;
                 _edges = PdfSide.Names.Select((_, side) => new PdfEdge(side, page, _patterns, check._plan.Bleed, check._looking)).ToArray();
             }
@@ -359,14 +399,23 @@ namespace CorelMcp.Host
             public void Look()
             {
                 _check._paint.Page(_page, Take);
-                if (_marks == 0) _check._empty.Add(_called.Length == 0 ? "on it" : _called.Substring(1));
-                for (var side = 0; side < _edges.Length; side++)
+                var plan = _check._plan;
+                if (_marks == 0)
+                    (plan.Filled?.ElementAtOrDefault(_number) == true ? _check._empty : _check._blank).Add(_called.Length == 0 ? "on it" : _called.Substring(1));
+                // Where neither the file nor anybody says that there is a bleed, what ends at the cut has none, and nothing is wrong.
+                var isFree = !_page.Bled && plan.Bleed == null;
+                for (var side = 0; side < _edges.Length && !(isFree && plan.Part); side++)
+                {
                     foreach (var place in _edges[side].Places())
                     {
-                        if (!_check._sides.TryGetValue(place.Kind, out var places)) _check._sides[place.Kind] = places = new Places();
+                        if (isFree && place.Kind == PdfTrouble.Ends) place.Kind = PdfTrouble.Bare;
+                        var kinds = isFree ? _check._free : _check._sides;
+                        if (!kinds.TryGetValue(place.Kind, out var places)) kinds[place.Kind] = places = new Places();
                         places.Add((place.Kind == PdfTrouble.Stops || place.Kind == PdfTrouble.Short ? Past(place) : "") + PdfSide.Names[side] + " from " +
                                    Number(place.From, 0) + " to " + Number(place.To, 0) + " mm" + (place.Kind == PdfTrouble.Ends ? Off(place) : "") + _called);
                     }
+                    if (!_page.Bled && _edges[side].Passes) _check._passes = true;
+                }
             }
 
             /// <summary>How far past the cut line something goes that ends before the bleed does.</summary>

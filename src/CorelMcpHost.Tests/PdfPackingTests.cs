@@ -127,6 +127,15 @@ namespace CorelMcpHost.Tests
             Assert.Equal(("25.4 x 25.4", "cmyk 1"), (said["sizeMm"].AsString(), Inks(said)));
         }
 
+        [Fact]
+        public void The_later_of_two_packed_tables_holds_where_they_must_be_looked_for()
+        {
+            const string later = "20 0 obj\n<< /Type /Catalog /Pages 21 0 R >>\nendobj\n21 0 obj\n<< /Kids [22 0 R] >>\nendobj\n" +
+                "22 0 obj\n<< /MediaBox [0 0 72 72] >>\nendobj\n" +
+                "23 0 obj\n<< /Type /XRef /Root 20 0 R /W [1 1 1] /Length 0 >>\nstream\n\nendstream\nendobj\nstartxref\nnowhere\n";
+            Assert.Equal("25.4 x 25.4", Look(Card(Blue).Packed().Concat(PdfMade.Latin(later)).ToArray())["sizeMm"].AsString());
+        }
+
         /// <summary>Fifty things in two colours: more than a table of nine bits holds, in rows of every kind.</summary>
         private static readonly string Fifty = string.Concat(Enumerable.Range(0, 50).Select(i =>
             (i % 2 == 0 ? "0.1 0.22 0 0." + i + " k " : "0.33 1 0.5 rg ") + (5 + i) + " " + (89 - i * 7 % 66) + ".25 9 8.5 re f "));

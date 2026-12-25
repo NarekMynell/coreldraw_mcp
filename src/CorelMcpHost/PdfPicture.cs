@@ -230,7 +230,7 @@ namespace CorelMcp.Host
             byte[] data = stream.Data;
             int at = stream.At, length = stream.Length;
             var whole = !stream.Cut;
-            if (_file.Filters(stream.Dict).Count > 1)
+            if (_file.Filters(stream.Dict).Count > 1 || stream.Opens != null)
             {
                 data = _file.Unwrapped(stream, out whole);
                 (at, length) = (0, data.Length);

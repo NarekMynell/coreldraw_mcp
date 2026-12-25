@@ -39,8 +39,10 @@ NOTES = {
     "some of it goes past": "stops",
     "the edge of a pattern runs": "pattern",
     "something ends at the cut line": "may change",
-    "it has no bleed, and what": "bare",
 }
+# Of a page that doesn't say it has a bleed, and may have none, all of it is noted, and the first in other words.
+UNNAMED = {**PROBLEMS, **NOTES, "it has no bleed, and what": "ends"}
+UNNAMED_YET = "it doesn't say that it has a bleed"
 SIDES = ["left", "right", "bottom", "top"]
 PLACE = r"(?:([\d.]+)(?: to ([\d.]+))? mm )?(left|right|bottom|top) from (-?\d+) to (-?\d+) mm"
 
@@ -50,13 +52,16 @@ pymupdf.TOOLS.mupdf_display_errors(False)
 pymupdf.TOOLS.mupdf_display_warnings(False)
 
 
-def told(answer):
+def told(answer, is_named=True):
     """
     What is said of the cut line: of each kind (side, from, to, how far past it) in mm; and the kinds of which only the worst are
-    named.
+    named. `is_named`: the page says that it has a bleed.
     """
     places, cut = {}, set()
-    for says, begin in ((answer.get("problems", []), PROBLEMS), (answer.get("notes", []), NOTES)):
+    for says, begin in (
+        (answer.get("problems", []), PROBLEMS if is_named else {}),
+        (answer.get("notes", []), NOTES if is_named else UNNAMED),
+    ):
         for one in says:
             for begins, kind in begin.items():
                 if one.startswith(begins):
@@ -403,9 +408,6 @@ def judged(real, own, bends, pictures, surely):
         empty &= np.logical_and.reduce([~white(real[:, row(mm)]) for mm in (0.4, 0.5, 0.6)])
     wrong["stops"] = wrong["short"] = goes & empty
     wrong["any stops"] = wrong["any short"] = touched & empty
-    wrong["bare"] = (np.logical_and if surely else np.logical_or).reduce(
-        [real[:, row(mm)].min(-1) < (0.98 if surely else 0.99) for mm in (-0.5, -0.55, -0.45)]
-    )
 
     # Where a picture itself turns white: from there on all is white, whatever is one with the other, until about where the
     # check looks last; by the cut for half a mm.
@@ -444,8 +446,20 @@ def as_far(far, low, high):
 
 def compared(scene, answer, real, own):
     """What is said of a page against how it is drawn."""
-    says, cut = told(answer)
+    says, cut = told(answer, scene.bleed)
     wrong = [] if answer["clean"] == (not answer.get("problems")) else ["it says that it is clean, and names problems"]
+    if not scene.bleed:
+        wrong += [f"a problem: {one}" for one in answer.get("problems", []) if one.startswith(tuple(PROBLEMS))]
+        # Half a mm past the cut, from corner to corner.
+        past = [real[side][:, round((INSIDE + 0.45) * FINE) : round((INSIDE + 0.55) * FINE) + 1] for side in range(4)]
+        most, least = (max(how(~white(one), 1).sum() for one in past) / FINE for how in (np.any, np.all))
+        if (
+            any(one.startswith(UNNAMED_YET) for one in answer.get("notes", [])) != (least > 1.2)
+            and not least <= 1.2 <= most + 0.4
+        ):
+            wrong.append(f"{least} to {most} mm go past the cut from a side, and it is {'' if least <= 1.2 else 'not '}told")
+    elif UNNAMED_YET in str(answer):
+        wrong.append("it is told that it has no bleed")
     # Something else half a mm past it, or something thin along it: a hair nearer or farther it is the other. What is thin only
     # where a gradient beside it passes through white ends there with the rest of it.
     also = {"changes": ["line"], "line": ["changes", "ends"], "stops": ["short"]}
@@ -453,19 +467,19 @@ def compared(scene, answer, real, own):
     unknown = any(map(has_ink, scene.parts)) and {one["blend"] for one in every(scene.parts)} - {"Normal", "Multiply"}
     for side, (name, bends, pictures) in enumerate(zip(SIDES, bent(scene, INSIDE), pictured(scene, real), strict=True)):
         (surely, sure), (perhaps, maybe) = (judged(real[side], own[side], bends, pictures, one) for one in (True, False))
-        # What falls short of the bleed is a problem when 10 mm of it do, all as far out.
+        # What falls short of the bleed is a problem when 10 mm of it do, all as far out, and there is said to be one.
         for _, low, high, (past, most) in (one for kind in ("stops", "short") for one in says.get(kind, []) if one[0] == side):
             if [side, low, high, (past, most)] in [list(one) for one in says.get("short", [])]:
                 much = (perhaps["short"] & as_far(maybe, past - 0.35, most + 0.35)).sum() / FINE
                 if much < 9 and not perhaps["own short"].sum() / FINE > 9:
                     wrong.append(f"not a problem: {name} from {low} to {high}, {past} mm past; {much:.1f} mm of it")
-            elif most < BLEED - 0.25 and not cut:
+            elif scene.bleed and most < BLEED - 0.25 and not cut:
                 # What runs aslant and may be seen to end before that counts there, and for a mm on both sides.
                 early = np.convolve(as_far(maybe, 0, past - 0.3), np.ones(2 * FINE + 1), "same") > 0
                 much = (surely["stops"] & as_far(sure, past - 0.1, past + 0.1) & ~early).sum() / FINE
                 if much > 11:
                     wrong.append(f"a problem: {name} from {low} to {high}, {past} mm past; {much:.1f} mm of it")
-        for kind in ["ends", "changes", "line", "stops"] if scene.bleed else ["bare"]:
+        for kind in ["ends", "changes", "line", "stops"]:
             ways = [kind, *also.get(kind, []), *(["may change"] if scene.odd and kind in ("changes", "line") else [])]
             if cut.intersection(ways):
                 continue
@@ -524,6 +538,7 @@ def compared_flat(answer, real, square):
         # Loosely: something inside, white at the bleed's edge, and it ends about there, for no more than in which square it
         # does is sure; nor is it along the side, from end to end or but for a square at both.
         ink = dark > 0.02
+        ink[:, -3:] = False  # a line hard by the bleed's edge is lost in such squares
         final = np.where(ink.any(1), many - np.argmax(ink[:, ::-1], 1), 0) / FINE - DEEP
         bounds = {"ends": (-0.6, 0.6), "stops": (0.4, BLEED), "short": (0.4, BLEED)}
         for kind, places in says.items():
@@ -540,7 +555,7 @@ def compared_flat(answer, real, square):
 
 
 def looked_at(server, kind, seed, number, aloud=False):
-    """One page: what is said of it, and what is wrong with that by both programs."""
+    """One page: how many places are named of it, and what is wrong with that by both programs."""
     rnd = random.Random(seed * 1000003 + number)
     scene = Scene(rnd)
     path = WORK / f"{kind}_{seed}_{number if aloud else 'now'}.pdf"
@@ -561,7 +576,8 @@ def looked_at(server, kind, seed, number, aloud=False):
     if aloud:
         print(path, json.dumps(answer, indent=1), *by, sep="\n")
     kinds = [{one.split(" from ")[0] for one in wrong} for wrong in by]
-    return answer, [one for one in by[0] if all(one.split(" from ")[0] in kind for kind in kinds)]
+    places = sum(map(len, told(answer, kind == "flat" or scene.bleed)[0].values()))
+    return places, [one for one in by[0] if all(one.split(" from ")[0] in kind for kind in kinds)]
 
 
 def main():
@@ -575,8 +591,8 @@ def main():
         wrong, places = [], 0
         with Server() as server:
             for number in range(count):
-                answer, by = looked_at(server, kind, seed, number)
-                places += sum(map(len, told(answer)[0].values()))
+                named, by = looked_at(server, kind, seed, number)
+                places += named
                 wrong += [f"{kind} {seed} {number}: {one}" for one in by]
             print(json.dumps({"pages": count, "places": places, "wrong": wrong, "version": server.version}))
     else:
