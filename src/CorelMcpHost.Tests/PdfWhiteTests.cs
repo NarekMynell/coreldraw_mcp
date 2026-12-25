@@ -7,8 +7,9 @@ namespace CorelMcpHost.Tests
     /// <summary>What is white and set to overprint is told of only where something it leaves lies under it.</summary>
     public sealed class PdfWhiteTests : PdfTests
     {
-        private const string Settings = "/ExtGState << /Over << /OP true /OPM 1 >> /Old << /OP true >> /Not << /op false >> /Half << /ca 0.5 >> /Whole << /ca 1 >> " +
-                                        "/Dark << /BM /Multiply >> /Plain << /BM /Normal >> >> /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> ";
+        private const string Settings = "/ExtGState << /Over << /OP true /OPM 1 >> /Old << /OP true >> /Not << /op false >> /Half << /ca 0.5 >> /None << /ca 0 >> /Whole << /ca 1 >> " +
+                                        "/Dark << /BM /Multiply >> /Plain << /BM /Normal /SMask /None >> " +
+                                        "/Through << /SMask << /S /Luminosity /G 8 0 R >> >> >> /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> ";
 
         private const string Spaces = "/ColorSpace << /Pink [/Separation /Pink /DeviceCMYK 5 0 R] /Cyan [/Separation /Cyan /DeviceCMYK 5 0 R] /K [/Separation /Black /DeviceCMYK 5 0 R] " +
                                       "/All [/Separation /All /DeviceCMYK 5 0 R] /Both [/DeviceN [/Pink /Teal] /DeviceCMYK 5 0 R] /Own [/ICCBased 6 0 R] " +
@@ -93,7 +94,14 @@ namespace CorelMcpHost.Tests
         [InlineData("q 60 0 m 90 0 l 90 30 l h W n " + Cyan + "Q " + White, "")]
         [InlineData("q 60 0 m 90 0 l 90 50 l 30 50 l h W n " + Cyan + "Q " + White, Shape)]
         [InlineData(Cyan + "q 65 10 20 20 re W n " + White + "Q", "")] // nothing of it is seen
+        [InlineData("q 10 5 60 30 re 15 8 50 24 re W* n " + Cyan + "Q " + White, "")] // seen through a ring round it
+        [InlineData("q 10 5 60 30 re 15 8 50 24 re W n " + Cyan + "Q " + White, Shape)] // the hole isn't one
+        [InlineData("1 0 0 0 k 20 10 m 60 10 l 60 30 l h f /Over gs 0 0 0 0 k 20 10 m 20 30 l 60 30 l h f", "")] // aslant beside it
+        [InlineData("1 0 0 0 k 20 10 m 60 10 l 60 30 l h f /Over gs 0 0 0 0 k 20 8 m 20 30 l 60 28 l h f", "shape of 40 x 22 mm at 40,19")]
+        [InlineData("1 0 0 0 k 60 10 m 20 10 l 20 30 l h f /Over gs 0 0 0 0 k 60 10 m 60 30 l 20 30 l h f", "")]
+        [InlineData("1 0 0 0 k 60 10 m 20 10 l 20 30 l h f /Over gs 0 0 0 0 k 60 8 m 60 30 l 20 28 l h f", "shape of 40 x 22 mm at 40,19")]
         [InlineData(White + "/Not gs " + Cyan, "")] // it lies on it, not under it
+        [InlineData("/None gs " + Cyan + "/Whole gs " + White, "")] // it is nothing itself
         // what hides that, and what doesn't
         [InlineData(Cyan + "0 0 0 0 k 15 5 50 30 re f " + White, "")]
         [InlineData(Cyan + "0 0 0 0 k 15 5 30 30 re f " + White, Shape)] // a part of it
@@ -133,6 +141,10 @@ namespace CorelMcpHost.Tests
         [InlineData(Cyan + "/A Do " + White, Group, "0 0 0 0 k" + Here, "")] // hidden by what is in a group
         [InlineData(Cyan + "/Half gs /A Do /Whole gs " + White, Group, "0 0 0 0 k" + Here, Shape)] // seen through
         [InlineData(Cyan + "/Dark gs /A Do /Plain gs " + White, Group, "0 0 0 0 k" + Here, Shape)]
+        [InlineData(Cyan + "/Through gs /A Do /Plain gs " + White, Group, "0 0 0 0 k" + Here, Shape, Group, "0.5 g" + Field)] // through a mask
+        [InlineData("/A Do", Apart, Cyan + "/Half gs /B Do", Shape, Group, White)] // a group that isn't apart, in one that is
+        [InlineData(Cyan + "/A Do", Apart, "/Half gs /B Do", "", Group, White)]
+        [InlineData("/Through gs " + Cyan + "/Plain gs " + White, Form, "", Shape, Group, "0.5 g" + Field)] // what a mask is made of isn't counted
         public void In_a_group_that_is_apart_only_what_lies_in_that_is_under_it(string drawing, string how, string within, string lost, string howNext = Form, string next = "")
         {
             Assert.Equal(lost, Lost(drawing, Resources, (how, within), (howNext, next)));
@@ -166,6 +178,8 @@ namespace CorelMcpHost.Tests
             Assert.Equal("", Lost(Cyan + scn + Here, named, (tile, within.Replace("Over", "Old"))));
             Assert.Equal("shape of 5 x 5 mm at 72,42; " + Shape, Lost(Cyan + scn + Here + "/Over gs 0 0 0 0 k 70 40 5 5 re f", named, (tile, within)));
             Assert.Equal("", Lost(scn + Here + "/Over gs 0 0 0 0 k 70 40 5 5 re f", named, (tile, within)));
+            Assert.Equal(Shape, Lost(scn + Field + White, named, (tile, "1 0 0 0 k 1 1 3 3 re f"))); // and lies under others
+            Assert.Equal("", Lost(scn + Field + White, named, (tile, "0 0 0 0 k 1 1 3 3 re f")));
         }
     }
 }
