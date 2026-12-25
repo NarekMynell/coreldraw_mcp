@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using CorelMcp.Host;
 using CorelMcp.Json;
 using Xunit;
@@ -151,6 +152,7 @@ namespace CorelMcpHost.Tests
                          "/W 72 /H 72 /CS /RGB /BPC 8 /F /RL ID " + Dots(72 * 72 * 3 / 128 * 2, "\u0081E") + "\u00bfI\u0080",
                          "/W 72 /H 72 /CS /RGB /BPC 8 /F /RL ID " + Dots(72 * 72 * 3 / 128 * 129, "\u007f" + Dots(128, "\u0090 EI \u0091")) + "\u00bfI\u0080", // so do its bytes
                          "/W 72 /H 72 /CS /RGB /BPC 8 /F /A85 ID" + Dots(72 * 72 * 3 / 4 * 7, " EI abc") + "~>",
+                         "/W 72 /H 72 /CS /RGB /BPC 8 /F /ASCII85Decode ID" + Dots(72 * 72 * 3 / 4 * 7, " EI abc") + "~>",
                          "/W 72 /H 72 /CS [/I /RGB 1 <FF00FF00FF00>] /BPC 1 ID " + Dots(9 * 72, "EI ")
                      })
             {
@@ -160,6 +162,8 @@ namespace CorelMcpHost.Tests
             // Said both ways, a part is as its brief word has it.
             var both = Among("/Height 99 /W 72 /Width 9 /H 72 /CS /RGB /ColorSpace /DeviceGray /BPC 8 /F [/AHx] ID " + Dots(72 * 72 * 6, "e1") + ">");
             Assert.Equal(("rgb 1, cmyk 1", 72.0, ""), (Inks(both), both["lowestDpi"].Value<double>(), All(both)));
+            // A stencil's dots are a bit each, whatever else is said of it.
+            Assert.Equal(("gray 1, cmyk 1", ""), (Inks(Among("/W 72 /H 72 /IM true /BPC 8 ID " + Dots(9 * 72, "EI "))), All(Among("/W 72 /H 72 /IM true ID " + Dots(9 * 72, "EI ")))));
             // Straight from the last dot to the end, without a blank.
             var last = Look(Card("q 25.4 0 0 25.4 10 10 cm BI /W 8 /H 2 /CS /G /BPC 1 ID abEI Q 0 1 0 0 k 50 10 5 5 re f"));
             Assert.Equal(("gray 1, cmyk 1", ""), (Inks(last), All(last)));
@@ -284,6 +288,13 @@ namespace CorelMcpHost.Tests
                 var said = Shown(size + "/Filter " + filter, new byte[9]);
                 Assert.Equal(("", string.Format(note, name)), (All(said), All(said, "notes")));
             }
+            var brief = Look(Card("q 25.4 0 0 25.4 10 10 cm BI /W 72 /H 72 /IM true /F /CCF ID ab EI Q"));
+            Assert.Equal("", All(brief));
+            Assert.Contains(string.Format(note, "fax"), All(brief, "notes"));
+            brief = Look(Card("q 25.4 0 0 25.4 10 10 cm BI /W 64 /H 32 /CS /RGB /BPC 8 /F /DCT ID " + Encoding.GetEncoding(28591).GetString(Said(Photo).Take(300).ToArray()) + " EI Q"));
+            Assert.Equal(Harmed + "picture of 25 x 25 mm at 23,23, which breaks off", All(brief));
+            foreach (var far in new[] { "/Width 1000001 /Height 1", "/Width 1 /Height 1000001" })
+                Assert.Contains(string.Format(note, "more dots than are counted"), All(Shown(far + " /BitsPerComponent 1 /ColorSpace /DeviceGray", new byte[1 << 17]), "notes"));
             // A JPEG of 12 bits a dot; a file that says itself that it isn't there to the end.
             var rare = Said(Photo);
             rare[Array.IndexOf(rare, (byte)0xc0) + 3] = 12;
@@ -313,6 +324,19 @@ namespace CorelMcpHost.Tests
             Assert.Null(screen["problems"]);
             Assert.Contains("JPEG 2000", All(screen, "notes"));
             Assert.Contains("which breaks off", All(Shown(size, Boxed(1, 0, 0, 0, 0, 0, 16).Take(40).ToArray())));
+            Assert.Contains("which breaks off", All(Shown(size, new byte[1])));
+            // What the file says of its colours stands above that, and a part longer than there is says nothing.
+            Assert.Equal("cmyk 1, gray 1", Inks(Shown(size + " /ColorSpace /DeviceGray", Boxed(1, 0, 0, 0, 0, 0, 16))));
+            foreach (var length in new[] { 7, 99 })
+            {
+                var odd = Boxed(1, 0, 0, 0, 0, 0, 16);
+                odd[3] = (byte)length;
+                Assert.Equal("cmyk 1, unknown 1", Inks(Shown(size, odd)));
+            }
+            // A part that another program put before the colours is passed over; some leave a few bytes after the last word.
+            var led = PdfMade.Latin("\0\0\0\u000cjunk\0\0\0\0").Concat(Boxed(1, 0, 0, 0, 0, 0, 16)).Concat(new byte[] { 0, 0 }).ToArray();
+            Assert.Equal(("cmyk 1, rgb 1", ""), (Inks(Shown(size, led)), All(Shown(size, led))));
+            Assert.Contains("which breaks off", All(Shown(size, led.Concat(new byte[3]).ToArray())));
         }
 
         // ------------------------------------------------------------ what it looks like
@@ -780,6 +804,11 @@ namespace CorelMcpHost.Tests
             Assert.DoesNotContain("ink", All(Look(Pictured(Blue + "q 20 10 9 10 re W n 20 0 0 10 10 10 cm /Photo Do Q", inks, Said(InInks))), "notes"));
             // In a table of colours.
             Assert.Contains("as much as 360 % ink", All(Shown(Dots(8, 8, "/ColorSpace [/Indexed /DeviceCMYK 1 <00000000 FFFFFF99>]"), Enumerable.Repeat((byte)1, 64).ToArray()), "notes"));
+            // One that a pattern is made of is somewhere in what the pattern fills.
+            var made = Card("/Pattern cs /Tile scn 20 10 40 20 re f", "/Pattern << /Tile 5 0 R >>");
+            made.Stream("/Type /Pattern /PatternType 1 /PaintType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /Resources << /XObject << /Photo 6 0 R >> >>", "q 9 0 0 9 0 0 cm /Photo Do Q");
+            made.Stream("/Subtype /Image " + Dots(8, 8, "/ColorSpace /DeviceCMYK"), Enumerable.Repeat(new byte[] { 255, 255, 255, 153 }, 64).SelectMany(one => one).ToArray());
+            Assert.Contains("as much as 360 % ink in one place, more than most papers take (300): picture at 40,20", All(Look(made), "notes"));
         }
 
         [Fact]

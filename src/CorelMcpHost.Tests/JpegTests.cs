@@ -192,6 +192,77 @@ namespace CorelMcpHost.Tests
             Assert.Equal("is damaged", Fault(One().Pass(2).Lighter(9)));
         }
 
+        /// <summary>The parts of the smallest there is: a square 9 steps lighter than the middle, by tables of one word each.</summary>
+        private static readonly string[] Small =
+        {
+            "FFD8", "FFDB0043 00 08*64", "FFC0000B 08 0008 0008 01 011100", "FFC40014 00 01 00*15 04", "FFC40014 10 01 00*15 00",
+            "FFDA0008 01 0100 003F00", "4B", "FFD9"
+        };
+
+        /// <summary>That one with another part in the place of one of its own.</summary>
+        private static Jpeg Small_with(int part, string other)
+        {
+            var bytes = string.Join(" ", Small.Select((one, i) => i == part ? other : one)).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                .SelectMany(one => Enumerable.Repeat(one.Split('*')[0], one.Contains("*") ? int.Parse(one.Split('*')[1]) : 1))
+                .SelectMany(one => Enumerable.Range(0, one.Length / 2).Select(i => Convert.ToByte(one.Substring(2 * i, 2), 16)));
+            return Read(bytes.ToArray());
+        }
+
+        [Theory]
+        [InlineData(0, "FFD8", "137")]
+        [InlineData(1, "FFDB0083 10 0010*64", "146")] // its steps in two bytes each
+        [InlineData(1, "FFDB0083 10 0010*64 FFDB0043 01 08*64", "146")] // another table, which nothing goes by
+        [InlineData(7, "", "137")] // some leave out the word that it has ended
+        [InlineData(7, "FF01 FFD9", "137")] // a word that says nothing
+        [InlineData(7, "FFFFFFD9", "137")]
+        public void A_small_one_is_as_light_as_it_is_written(int part, string other, string light)
+        {
+            var jpeg = Small_with(part, other);
+            Assert.Equal((null, light), (jpeg.Fault, Light(jpeg)));
+        }
+
+        [Theory]
+        [InlineData(0, "FED8", "is damaged")]
+        [InlineData(0, "FFD0", "is damaged")]
+        [InlineData(1, "FFDB0001", "is damaged")] // shorter than what says how long it is
+        [InlineData(1, "FFDB0042 00 08*63", "is damaged")]
+        [InlineData(1, "FFDB0082 10 0008*63 00", "is damaged")]
+        [InlineData(2, "", "is damaged")] // nothing says how large it is
+        [InlineData(2, "FFC0000B 08 0008 0008 01 011100 FFC0000B 08 0008 0008 01 011100", "is damaged")]
+        [InlineData(2, "FFC00007 08 0008 0008", "is damaged")]
+        [InlineData(2, "FFC0000B 08 0008 0008 02 011100", "is damaged")] // of two colours, and one is told of
+        [InlineData(2, "FFC0000B 08 0008 0000 01 011100", "is damaged")]
+        [InlineData(2, "FFC00008 08 0008 0008 00", "is damaged")]
+        [InlineData(2, "FFC0000B 08 0008 0008 01 010100", "is damaged")]
+        [InlineData(2, "FFC0000B 08 0008 0008 01 015100", "is damaged")]
+        [InlineData(2, "FFC0000B 08 0008 0008 01 011000", "is damaged")]
+        [InlineData(2, "FFC0000B 08 0008 0008 01 011500", "is damaged")]
+        [InlineData(3, "", "is damaged")] // a table it goes by is missing
+        [InlineData(4, "", "is damaged")]
+        [InlineData(5, "FFDA0002", "is damaged")]
+        [InlineData(5, "FFDA0006 00 003F00", "is damaged")]
+        [InlineData(5, "FFDA0007 01 0100 003F", "is damaged")]
+        [InlineData(5, "", "breaks off")] // what it tells of never comes
+        [InlineData(6, "", "breaks off")]
+        [InlineData(7, "FFDB00", "breaks off")]
+        [InlineData(7, "FFDB0043 00", "breaks off")]
+        public void A_head_that_says_what_cannot_be_is_told(int part, string other, string fault)
+        {
+            Assert.Equal(fault, Small_with(part, other).Fault);
+        }
+
+        [Fact]
+        public void One_that_is_not_whole_is_told_whatever_is_missing()
+        {
+            Assert.Equal("breaks off", Read(new byte[] { 0xff, 0xd8, 0xff }).Fault);
+            Assert.Equal("breaks off", Read(new byte[] { 0xff, 0xd8, 0xff, 0xd9 }).Fault);
+            Assert.Equal("breaks off", Read(new JpegMade(8, 8, 2).Pass(1).Lighter(9).Bytes()).Fault); // its second colour
+            Assert.Equal("breaks off", Read(new JpegMade(8, 8, 1, 2).Pass(1, 1, 5).Say(0).Bytes()).Fault); // the first step
+            Assert.Equal("is damaged", Read(new JpegMade(8, 8, 1, 2).Pass(1, 0, 0, 0x0e).Mean(9).Bytes()).Fault); // finer than there is
+            // What sharpens a square comes colour by colour.
+            Assert.Equal("is damaged", Read(new JpegMade(8, 8, 2, 2).Pass(2, 0, 0).Mean(9).Mean(9).Pass(2, 1, 5).Say(0, 0).Bytes()).Fault);
+        }
+
         [Fact]
         public void Where_the_count_begins_anew_nothing_before_it_counts()
         {
@@ -199,6 +270,11 @@ namespace CorelMcpHost.Tests
             Assert.Equal((null, "178 148 98"), (Read(Three(0, 1).Bytes()).Fault, Light(Read(Three(0, 1).Bytes()))));
             Assert.Equal("is damaged", Read(Three(0, 2).Bytes()).Fault); // one is lost
             Assert.Equal("is damaged", Read(Three(1, 2).Bytes()).Fault);
+            var whole = Three(0, 1).Bytes();
+            int second = whole.Length - 1 - Array.IndexOf(Enumerable.Reverse(whole).ToArray(), (byte)0xd1);
+            Assert.Equal("breaks off", Read(whole.Take(second - 1).ToArray()).Fault); // and nothing begins
+            var filled = Read(whole.Take(second - 1).Concat(new byte[] { 0xff, 0xff }).Concat(whole.Skip(second - 1)).ToArray());
+            Assert.Equal((null, "178 148 98"), (filled.Fault, Light(filled))); // a word may have more of its first byte before it
             var missing = new JpegMade(24, 8, 1).Part(0xdd, 0, 1).Pass(1).Lighter(50).Lighter(20).Lighter(-30);
             Assert.Equal("is damaged", Read(missing.Bytes()).Fault);
         }
@@ -208,6 +284,7 @@ namespace CorelMcpHost.Tests
         {
             var jpeg = Read(new JpegMade(60000, 60000, 1).Pass(1).Lighter(9).Bytes());
             Assert.Equal(("breaks off", 0), (jpeg.Fault, jpeg.Planes.Length));
+            Assert.True(Read(new JpegMade(65535, 65535, 3).Pass(3).Lighter(9).Bytes()).Closed);
         }
 
         [Fact]
@@ -215,6 +292,8 @@ namespace CorelMcpHost.Tests
         {
             foreach (var kind in new[] { 3, 5, 9, 10, 11, 15 })
                 Assert.True(Read(new JpegMade(8, 8, 1, kind).Pass(1).Lighter(9).Bytes()).Closed);
+            foreach (var frame in new[] { "FFC0000B 0C 0008 0008 01 011100", "FFC0000B 08 0000 0008 01 011100" }) // 12 bits a dot; its height is told at its end
+                Assert.True(Small_with(2, frame).Closed);
             Assert.False(Read(new JpegMade(8, 8, 1, 1).Pass(1).Lighter(9).Bytes()).Closed);
             Assert.False(Read(new JpegMade(8, 8, 1).Part(0xc8, 1).Pass(1).Lighter(9).Bytes()).Closed); // kept for later, it says nothing
         }
