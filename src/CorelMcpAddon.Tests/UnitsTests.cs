@@ -43,14 +43,14 @@ namespace CorelMcpAddon.Tests
         /// drawing in millimetres.
         /// </summary>
         [Theory]
-        [InlineData(corel.cdrUnit.cdrMillimeter, corel.cdrDimensionLinearUnits.cdrDimensionUnitMillimeters)]
-        [InlineData(corel.cdrUnit.cdrCentimeter, corel.cdrDimensionLinearUnits.cdrDimensionUnitCentimeters)]
-        [InlineData(corel.cdrUnit.cdrMeter, corel.cdrDimensionLinearUnits.cdrDimensionUnitMeters)]
-        [InlineData(corel.cdrUnit.cdrKilometer, corel.cdrDimensionLinearUnits.cdrDimensionUnitKilometers)]
-        [InlineData(corel.cdrUnit.cdrInch, corel.cdrDimensionLinearUnits.cdrDimensionUnitInches)]
-        [InlineData(corel.cdrUnit.cdrFoot, corel.cdrDimensionLinearUnits.cdrDimensionUnitFtX)]
-        [InlineData(corel.cdrUnit.cdrYard, corel.cdrDimensionLinearUnits.cdrDimensionUnitYards)]
-        [InlineData(corel.cdrUnit.cdrMile, corel.cdrDimensionLinearUnits.cdrDimensionUnitMiles)]
+        [InlineData(corel.cdrUnit.cdrMillimeter, corel.cdrDimensionLinearUnits.cdrDimensionUnitMM)]
+        [InlineData(corel.cdrUnit.cdrCentimeter, corel.cdrDimensionLinearUnits.cdrDimensionUnitCM)]
+        [InlineData(corel.cdrUnit.cdrMeter, corel.cdrDimensionLinearUnits.cdrDimensionUnitM)]
+        [InlineData(corel.cdrUnit.cdrKilometer, corel.cdrDimensionLinearUnits.cdrDimensionUnitKM)]
+        [InlineData(corel.cdrUnit.cdrInch, corel.cdrDimensionLinearUnits.cdrDimensionUnitIN)]
+        [InlineData(corel.cdrUnit.cdrFoot, corel.cdrDimensionLinearUnits.cdrDimensionUnitFT)]
+        [InlineData(corel.cdrUnit.cdrYard, corel.cdrDimensionLinearUnits.cdrDimensionUnitYDS)]
+        [InlineData(corel.cdrUnit.cdrMile, corel.cdrDimensionLinearUnits.cdrDimensionUnitMI)]
         [InlineData(corel.cdrUnit.cdrPoint, corel.cdrDimensionLinearUnits.cdrDimensionUnitPoints)]
         [InlineData(corel.cdrUnit.cdrPica, corel.cdrDimensionLinearUnits.cdrDimensionUnitPicas)]
         [InlineData(corel.cdrUnit.cdrCicero, corel.cdrDimensionLinearUnits.cdrDimensionUnitCiceros)]
@@ -63,7 +63,7 @@ namespace CorelMcpAddon.Tests
         [Fact]
         public void UnknownDocumentUnitFallsBackToMillimetres()
         {
-            Assert.Equal(corel.cdrDimensionLinearUnits.cdrDimensionUnitMillimeters,
+            Assert.Equal(corel.cdrDimensionLinearUnits.cdrDimensionUnitMM,
                 Units.DimensionUnits((corel.cdrUnit)12345));
         }
     }

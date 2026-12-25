@@ -34,9 +34,9 @@ namespace CorelMcp.Tools
                         else throw new ToolArgumentException("'gridType' must be 'dot' or 'line'.");
                     }
 
-                    var spacingX = ToolArgs.Number(args, "spacingX", 0);
-                    var spacingY = ToolArgs.Number(args, "spacingY", 0);
-                    if (spacingX < 0 || spacingY < 0)
+                    var spacingX = ToolArgs.Number(args, "spacingX", double.NaN);
+                    var spacingY = ToolArgs.Number(args, "spacingY", double.NaN);
+                    if (spacingX <= 0 || spacingY <= 0)
                         throw new ToolArgumentException("Grid spacing must be positive.");
 
                     return CorelBridge.Run<JsonValue>(() =>
@@ -80,6 +80,12 @@ namespace CorelMcp.Tools
                         throw new ToolArgumentException("'type' must be horizontal, vertical or slanted.");
 
                     var positions = new System.Collections.Generic.List<double>();
+                    if (type == "slanted") ToolArgs.Idle(args, "a slanted guide, which goes by 'x', 'y' and 'angle'", "position", "positions");
+                    else ToolArgs.Idle(args, "a " + type + " guide, which goes by 'position' or 'positions'", "x", "y", "angle");
+                    if (args.ContainsKey("position") && args.ContainsKey("positions"))
+                        throw new ToolArgumentException("Give 'position' or 'positions', one of them.");
+                    if (type == "slanted" && !args.ContainsKey("angle"))
+                        throw new ToolArgumentException("Give the 'angle' of a slanted guide.");
                     var list = args["positions"] as JsonArray;
                     if (list != null)
                     {

@@ -14,31 +14,35 @@ namespace CorelMcp.Tools
         {
             registry.Define(
                 "blend_shapes",
-                "Blend two shapes together. Use the selector, including 'indices', or select " +
-                "exactly two shapes; the first one receives the blend and the second is the destination.",
-                Schema.Object(new JsonObject
-                {
-                    ["steps"] = Schema.Integer("Number of intermediate shapes. Default 20."),
-                    ["blendMode"] = Schema.Str("'steps' (default) or 'spacing'."),
-                    ["spacing"] = Schema.Number("Spacing between intermediate shapes."),
-                    ["angle"] = Schema.Number("Blend rotation angle in degrees. Default 0."),
-                    ["loop"] = Schema.Bool("Loop the blend. Default false."),
-                    ["rotateShapes"] = Schema.Bool("Rotate the intermediate shapes. Default false.")
-                }).WithTarget(),
+                "Blend two shapes together, from the first to the second, straight or along a path (lamps along a letter's line). " +
+                "Use the selector, including 'indices', or select exactly two shapes.",
+                Schema.WithTarget(
+                    ("steps", Schema.Integer("Number of intermediate shapes. Default 20.")),
+                    ("angle", Schema.Number("Blend rotation angle in degrees. Default 0.")),
+                    ("loop", Schema.Bool("With 'angle': the intermediate shapes go round in an arc as they turn. Default false.")),
+                    ("pathIndex", Schema.Index("1-based index on the active layer of the curve the blend goes along.")),
+                    ("pathName", Schema.Name("Name of the curve the blend goes along.")),
+                    ("spacing", Schema.Number("Along a path, in place of 'steps': how far apart the shapes stand, in document units.")),
+                    ("fullPath", Schema.Bool("Along a path: spread over the whole of it. Default false.")),
+                    ("rotateShapes", Schema.Bool("Along a path: the intermediate shapes turn with it. Default false."))),
                 args =>
                 {
                     var steps = ToolArgs.Int(args, "steps", 20);
                     if (steps < 1) throw new ToolArgumentException("'steps' must be at least 1.");
-                    var spacing = ToolArgs.Number(args, "spacing", 0);
                     var angle = ToolArgs.Number(args, "angle", 0);
                     var loop = ToolArgs.Bool(args, "loop", false);
-                    var rotate = ToolArgs.Bool(args, "rotateShapes", false);
+                    if (angle == 0) ToolArgs.Idle(args, "a blend without an 'angle'", "loop");
 
-                    var mode = ToolArgs.String(args, "blendMode", "steps").Trim().ToLowerInvariant();
-                    corel.cdrBlendMode blendMode;
-                    if (mode == "steps") blendMode = corel.cdrBlendMode.cdrBlendSteps;
-                    else if (mode == "spacing") blendMode = corel.cdrBlendMode.cdrBlendSpacing;
-                    else throw new ToolArgumentException("'blendMode' must be 'steps' or 'spacing'.");
+                    var pathIndex = ToolArgs.Int(args, "pathIndex", 0);
+                    var pathName = ToolArgs.String(args, "pathName", null);
+                    var isAlong = pathIndex != 0 || pathName != null;
+                    if (!isAlong) ToolArgs.Idle(args, "a blend without 'pathIndex' or 'pathName'", "spacing", "fullPath", "rotateShapes");
+                    var isSpaced = args.ContainsKey("spacing");
+                    var spacing = ToolArgs.Number(args, "spacing", 0);
+                    if (isSpaced && spacing <= 0) throw new ToolArgumentException("'spacing' must be positive.");
+                    if (isSpaced) ToolArgs.Idle(args, "a blend by 'spacing'", "steps");
+                    var rotate = ToolArgs.Bool(args, "rotateShapes", false);
+                    var fullPath = ToolArgs.Bool(args, "fullPath", false);
 
                     return CorelBridge.Run<JsonValue>(() =>
                     {
@@ -46,11 +50,18 @@ namespace CorelMcp.Tools
                         if (shapes.Count != 2)
                             throw new ToolArgumentException(
                                 "Blend needs exactly two shapes; pass 'indices' with two entries or select exactly two.");
-                        shapes[0].CreateBlend(
-                            shapes[1], steps, corel.cdrFountainFillBlendType.cdrDirectFountainFillBlend,
-                            blendMode, spacing, angle, loop, null, rotate, 0, 0, false);
+                        var path = isAlong ? CorelJson.FindShape(ShapeTools.RequireActiveLayer(), pathIndex, pathName) : null;
+                        if (isAlong && path == null) throw new ToolArgumentException("The path shape was not found.");
+                        var made = shapes[1].CreateBlend( // what it is given is where the blend begins
+                            shapes[0], steps, corel.cdrFountainFillBlendType.cdrDirectFountainFillBlend,
+                            isSpaced ? corel.cdrBlendMode.cdrBlendSpacing : corel.cdrBlendMode.cdrBlendSteps, spacing,
+                            angle, loop, path, rotate, 0, 0, false);
+                        if (fullPath) made.Blend.FullPath = true;
                         Log.Info("Blended " + shapes.Count + " shapes.");
-                        return new JsonObject { ["blended"] = shapes.Count, ["steps"] = steps };
+                        var answer = new JsonObject { ["blended"] = shapes.Count };
+                        if (isSpaced) answer["spacing"] = spacing;
+                        else answer["steps"] = steps;
+                        return answer;
                     });
                 });
 
@@ -60,7 +71,8 @@ namespace CorelMcp.Tools
                 Schema.WithTarget(
                     ("direction", Schema.Str("inside (default), outside or toCenter.")),
                     ("offset", Schema.Number("Contour offset in document units. Default 1.")),
-                    ("steps", Schema.Integer("Number of contour steps. Default 3."))),
+                    ("steps", Schema.Integer("Number of contour steps. Default 3.")),
+                    ("corners", Schema.Str("mitered (default: as sharp as the shape's own), round or bevel."))),
                 args =>
                 {
                     var offset = ToolArgs.Number(args, "offset", 1);
@@ -75,13 +87,32 @@ namespace CorelMcp.Tools
                     else if (direction == "tocenter") directionValue = corel.cdrContourDirection.cdrContourToCenter;
                     else throw new ToolArgumentException("'direction' must be inside, outside or toCenter.");
 
+                    // The ends of an open line go with the corners.
+                    var corners = ToolArgs.String(args, "corners", "mitered").Trim().ToLowerInvariant();
+                    corel.cdrContourCornerType cornerType;
+                    corel.cdrContourEndCapType endType;
+                    if (corners == "mitered")
+                    {
+                        cornerType = corel.cdrContourCornerType.cdrContourCornerMiteredOffsetBevel;
+                        endType = corel.cdrContourEndCapType.cdrContourSquareCap;
+                    }
+                    else if (corners == "round")
+                    {
+                        cornerType = corel.cdrContourCornerType.cdrContourCornerRound;
+                        endType = corel.cdrContourEndCapType.cdrContourRoundCap;
+                    }
+                    else if (corners == "bevel")
+                    {
+                        cornerType = corel.cdrContourCornerType.cdrContourCornerBevel;
+                        endType = corel.cdrContourEndCapType.cdrContourButtCap;
+                    }
+                    else throw new ToolArgumentException("'corners' must be mitered, round or bevel.");
+
                     return CorelBridge.Run<JsonValue>(() =>
                         ShapeTarget.Apply(args, shape => shape.CreateContour(
                             directionValue, offset, steps,
                             corel.cdrFountainFillBlendType.cdrDirectFountainFillBlend,
-                            null, null, null, 0, 0,
-                            corel.cdrContourEndCapType.cdrContourButtCap,
-                            corel.cdrContourCornerType.cdrContourCornerMiteredBevel, 0)));
+                            null, null, null, 0, 0, endType, cornerType, 0)));
                 });
 
             registry.Define(
@@ -127,7 +158,7 @@ namespace CorelMcp.Tools
                         return ShapeTarget.Apply(args, shape => shape.CreateDropShadow(
                             type, opacity, feather, offsetX, offsetY, color,
                             corel.cdrFeatherType.cdrFeatherGaussianBlur,
-                            corel.cdrEdgeType.cdrEdgeLinear, 0, 0, 0,
+                            corel.cdrEdgeType.cdrEdgeLinear, -45, 1, 0, // one that lies aslant: how CorelDRAW lays it
                             corel.cdrMergeMode.cdrMergeNormal));
                     });
                 });
@@ -139,7 +170,7 @@ namespace CorelMcp.Tools
                 Schema.WithTarget(
                     ("mode", Schema.Str("horizontal (default), original, putty or vertical.")),
                     ("preset", Schema.Integer("Envelope preset index. Default 1.")),
-                    ("keepLines", Schema.Bool("Convert straight lines to curves. Default false."))),
+                    ("keepLines", Schema.Bool("Straight lines stay straight. Default false: they bend with the envelope."))),
                 args =>
                 {
                     var mode = ToolArgs.String(args, "mode", "horizontal").Trim().ToLowerInvariant();
@@ -166,9 +197,10 @@ namespace CorelMcp.Tools
                 "'bigBack', 'bigFront', 'backParallel' or 'frontParallel'.",
                 Schema.WithTarget(
                     ("extrudeType", Schema.Str("smallBack (default), smallFront, bigBack, bigFront, backParallel or frontParallel.")),
-                    ("depth", Schema.Number("Extrusion depth in document units. Default 5.")),
-                    ("vpX", Schema.Number("Vanishing point X coordinate, in document units.")),
-                    ("vpY", Schema.Number("Vanishing point Y coordinate, in document units.")),
+                    ("depth", Schema.Number("How far it goes towards the vanishing point, as the Depth box has it. Default 5. " +
+                                            "backParallel and frontParallel go by the point alone.")),
+                    ("vpX", Schema.Number("Vanishing point X coordinate, in document units. Default 0.")),
+                    ("vpY", Schema.Number("Vanishing point Y coordinate, in document units. Default 0.")),
                     ("shading", Schema.Str("objectFill (default), solidFill or colorShading.")),
                     ("bevelDepth", Schema.Number("Bevel depth, in document units. Default 0."))),
                 args =>
@@ -197,6 +229,7 @@ namespace CorelMcp.Tools
 
                     var depth = ToolArgs.Number(args, "depth", 5);
                     if (depth <= 0) throw new ToolArgumentException("'depth' must be positive.");
+                    if (type.EndsWith("parallel")) ToolArgs.Idle(args, "a parallel extrusion, which goes by 'vpX' and 'vpY'", "depth");
                     var vpX = ToolArgs.Number(args, "vpX", 0);
                     var vpY = ToolArgs.Number(args, "vpY", 0);
                     var bevelDepth = ToolArgs.Number(args, "bevelDepth", 0);
@@ -214,7 +247,10 @@ namespace CorelMcp.Tools
                 "'tintedGrayscale', 'heatMap', 'transparency' or 'customColorMap'.",
                 Schema.WithTarget(
                     ("lensType", Schema.Str("magnify (default), fishEye, wireframe, colorLimit, colorAdd, invert, brighten, tintedGrayscale, heatMap, transparency or customColorMap.")),
-                    ("rate", Schema.Number("Magnification (1-100) or effect rate (0-100). Default 1."))),
+                    ("rate", Schema.Number("How many times larger for magnify (1-100, default 2); else how strong, in percent (default 50).")),
+                    ("color", Schema.Str("The colour of colorLimit, colorAdd, tintedGrayscale and transparency, the first one of " +
+                                         "customColorMap: hex (\"#FFCC00\") or C,M,Y,K (\"0,25,90,20\").")),
+                    ("toColor", Schema.Str("The last colour of customColorMap."))),
                 args =>
                 {
                     var name = ToolArgs.String(args, "lensType", "magnify").Trim().ToLowerInvariant();
@@ -235,11 +271,24 @@ namespace CorelMcp.Tools
                         default: throw new ToolArgumentException("Unknown lens type '" + name + "'.");
                     }
 
-                    var rate = ToolArgs.Number(args, "rate", 1);
+                    var rate = ToolArgs.Number(args, "rate", name == "magnify" ? 2 : 50);
+                    if (!new[] { "colorlimit", "coloradd", "tintedgrayscale", "transparency", "customcolormap" }.Contains(name))
+                        ToolArgs.Idle(args, "this lens", "color");
+                    if (name != "customcolormap") ToolArgs.Idle(args, "this lens", "toColor");
+                    if (new[] { "wireframe", "invert", "tintedgrayscale", "heatmap", "customcolormap" }.Contains(name))
+                        ToolArgs.Idle(args, "this lens", "rate");
                     return CorelBridge.Run<JsonValue>(() =>
-                        ShapeTarget.Apply(args, shape => shape.CreateLens(
-                            lensType, rate, null, null,
-                            corel.cdrFountainFillBlendType.cdrDirectFountainFillBlend)));
+                    {
+                        var from = args.ContainsKey("color") ? ShapeTarget.ResolveColor(ShapeTarget.WithColor(args, "color")) : null;
+                        var to = args.ContainsKey("toColor") ? ShapeTarget.ResolveColor(ShapeTarget.WithColor(args, "toColor")) : null;
+                        return ShapeTarget.Apply(args, shape =>
+                        {
+                            // As it is made it takes the two colours of a map alone.
+                            var made = shape.CreateLens(lensType, rate, name == "customcolormap" ? from : null, to,
+                                corel.cdrFountainFillBlendType.cdrDirectFountainFillBlend);
+                            if (from != null && name != "customcolormap") made.Lens.Color = from;
+                        });
+                    });
                 });
 
             registry.Define(
@@ -248,11 +297,11 @@ namespace CorelMcp.Tools
                 "'twister' or 'zipper'.",
                 Schema.WithTarget(
                     ("distortType", Schema.Str("pushPull (default), twister or zipper.")),
-                    ("originX", Schema.Number("Distortion centre X coordinate, in document units.")),
-                    ("originY", Schema.Number("Distortion centre Y coordinate, in document units.")),
-                    ("amplitude", Schema.Integer("Push/pull amplitude, or zipper amplitude. Default 20.")),
+                    ("originX", Schema.Number("Its centre, counted to the right from the shape's own. Default 0.")),
+                    ("originY", Schema.Number("Its centre, counted upwards from the shape's own. Default 0.")),
+                    ("amplitude", Schema.Integer("Push/pull or zipper: how strong, 0-100. Default 20.")),
                     ("angle", Schema.Number("Twister rotation angle in degrees. Default 30.")),
-                    ("frequency", Schema.Integer("Zipper frequency. Default 10.")),
+                    ("frequency", Schema.Integer("Zipper: how many points, 0-100. Default 10.")),
                     ("random", Schema.Bool("Zipper: random offsets. Default false.")),
                     ("smooth", Schema.Bool("Zipper: smooth distortion. Default true.")),
                     ("local", Schema.Bool("Zipper: local distortion. Default false."))),
@@ -261,6 +310,9 @@ namespace CorelMcp.Tools
                     var name = ToolArgs.String(args, "distortType", "pushPull").Trim().ToLowerInvariant();
                     if (name != "pushpull" && name != "twister" && name != "zipper")
                         throw new ToolArgumentException("'distortType' must be pushPull, twister or zipper.");
+                    if (name == "twister") ToolArgs.Idle(args, "a twister", "amplitude");
+                    else ToolArgs.Idle(args, "a distortion that isn't 'twister'", "angle");
+                    if (name != "zipper") ToolArgs.Idle(args, "a distortion that isn't 'zipper'", "frequency", "random", "smooth", "local");
 
                     var originX = ToolArgs.Number(args, "originX", 0);
                     var originY = ToolArgs.Number(args, "originY", 0);
@@ -293,8 +345,8 @@ namespace CorelMcp.Tools
             registry.Define(
                 "adjust_color",
                 "Apply a colour adjustment (menu Effects > Adjust) to the selected shapes.",
-                Schema.WithTarget(
-                    ("adjustment", Schema.Str("invert, gamma, posterize, colorBalance, bci or hsl.")),
+                Schema.Required(
+                    ("adjustment", Schema.Str("invert, gamma, posterize, colorBalance, bci (brightness, contrast, intensity) or hsl."))).WithTarget(
                     ("gamma", Schema.Number("Gamma value for 'gamma'. Default 1.5.")),
                     ("levels", Schema.Integer("Posterize levels 2-32. Default 6.")),
                     ("cyan", Schema.Integer("Color balance cyan/red -100..100.")),
@@ -313,6 +365,13 @@ namespace CorelMcp.Tools
                 args =>
                 {
                     var adjustment = ToolArgs.String(args, "adjustment").Trim().ToLowerInvariant();
+                    if (Adjusted.TryGetValue(adjustment, out var own))
+                    {
+                        ToolArgs.Idle(args, "'" + adjustment + "'", Adjusted.Values.SelectMany(one => one).Except(own).ToArray());
+                        if (own.Length > 1 && own.All(one => ToolArgs.String(args, one, "0") == "0" || args[one].Type == JsonType.Boolean))
+                            throw new ToolArgumentException(
+                                "Give how much: " + string.Join(", ", own.Take(3).Select(one => "'" + one + "'")) + ".");
+                    }
                     switch (adjustment)
                     {
                         case "invert":
@@ -345,6 +404,8 @@ namespace CorelMcp.Tools
                             var midtones = ToolArgs.Bool(args, "midtones", true);
                             var highlights = ToolArgs.Bool(args, "highlights", true);
                             var preserve = ToolArgs.Bool(args, "preserveLuminosity", true);
+                            if (!shadows && !midtones && !highlights)
+                                throw new ToolArgumentException("Without 'shadows', 'midtones' and 'highlights' nothing is left to balance.");
                             return CorelBridge.Run<JsonValue>(() =>
                                 ShapeTarget.Apply(args, shape => shape.ApplyEffectColorBalance(
                                     cyan, magenta, yellow, shadows, midtones, highlights, preserve)));
@@ -362,12 +423,9 @@ namespace CorelMcp.Tools
 
                         case "hsl":
                         {
-                            var hue = ToolArgs.Number(args, "hue", 0);
-                            var saturation = ToolArgs.Number(args, "saturation", 0);
-                            var lightness = ToolArgs.Number(args, "lightness", 0);
-                            if (hue == 0 && saturation == 0 && lightness == 0)
-                                throw new ToolArgumentException(
-                                    "Give 'hue', 'saturation' and/or 'lightness' for the 'hsl' adjustment.");
+                            var hue = Clamp(ToolArgs.Number(args, "hue", 0), "hue", 180);
+                            var saturation = Clamp(ToolArgs.Number(args, "saturation", 0), "saturation");
+                            var lightness = Clamp(ToolArgs.Number(args, "lightness", 0), "lightness");
                             return CorelBridge.Run<JsonValue>(() =>
                                 ShapeTarget.Apply(args, shape =>
                                     shape.ApplyEffectHSL(hue, saturation, lightness)));
@@ -417,6 +475,7 @@ namespace CorelMcp.Tools
                             types.Add(corel.cdrEffectType.cdrTextOnPath);
                             types.Add(corel.cdrEffectType.cdrControlPath);
                             types.Add(corel.cdrEffectType.cdrInnerShadow);
+                            types.Add(corel.cdrEffectType.cdrCustomEffect);
                             break;
                         default: throw new ToolArgumentException("Unknown effect '" + name + "'.");
                     }
@@ -460,6 +519,17 @@ namespace CorelMcp.Tools
                     ShapeTarget.Apply(args, shape => shape.Separate())));
         }
 
+        /// <summary>What each adjustment of adjust_color goes by.</summary>
+        private static readonly Dictionary<string, string[]> Adjusted = new Dictionary<string, string[]>
+        {
+            ["invert"] = new string[0],
+            ["gamma"] = new[] { "gamma" },
+            ["posterize"] = new[] { "levels" },
+            ["colorbalance"] = new[] { "cyan", "magenta", "yellow", "shadows", "midtones", "highlights", "preserveLuminosity" },
+            ["bci"] = new[] { "brightness", "contrast", "intensity" },
+            ["hsl"] = new[] { "hue", "saturation", "lightness" }
+        };
+
         private static int Effects(corel.Shape shape)
         {
             return CorelJson.SafeInt(() => shape.Effects.Count) ?? 0;
@@ -467,8 +537,13 @@ namespace CorelMcp.Tools
 
         private static int Clamp(int value, string name)
         {
-            if (value < -100 || value > 100)
-                throw new ToolArgumentException("'" + name + "' must be between -100 and 100.");
+            return (int)Clamp((double)value, name);
+        }
+
+        private static double Clamp(double value, string name, int most = 100)
+        {
+            if (value < -most || value > most)
+                throw new ToolArgumentException("'" + name + "' must be between -" + most + " and " + most + ".");
             return value;
         }
 

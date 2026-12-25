@@ -28,7 +28,7 @@ namespace CorelMcp.Tools
                     double x = ToolArgs.Number(args, "x");
                     double y = ToolArgs.Number(args, "y");
                     var font = ToolArgs.String(args, "font", "");
-                    var size = (float)ToolArgs.Number(args, "size", 0);
+                    var size = Size(args);
                     var alignment = ParseAlignment(ToolArgs.String(args, "alignment", "left"));
                     return CorelBridge.Run<JsonValue>(() =>
                     {
@@ -88,7 +88,7 @@ namespace CorelMcp.Tools
                     var bottom = ToolArgs.Number(args, "bottom");
                     var text = ToolArgs.String(args, "text");
                     var font = ToolArgs.String(args, "font", "");
-                    var size = (float)ToolArgs.Number(args, "size", 0);
+                    var size = Size(args);
                     var alignment = ParseAlignment(ToolArgs.String(args, "alignment", "left"));
 
                     return CorelBridge.Run<JsonValue>(() =>
@@ -159,7 +159,10 @@ namespace CorelMcp.Tools
 
                         // The object model takes the text as the argument and the container as
                         // the receiver: container.PlaceTextInside(textShape).
-                        var text = ShapeTarget.Resolve(args)[0];
+                        var texts = ShapeTarget.Resolve(args);
+                        if (texts.Count > 1)
+                            throw new ToolArgumentException("One text goes into a shape, and this names " + texts.Count + ".");
+                        var text = texts[0];
                         if (text.Type != corel.cdrShapeType.cdrTextShape)
                             throw new ToolArgumentException(
                                 "The shape matched by 'index'/'name' is not a text object.");
@@ -249,6 +252,14 @@ namespace CorelMcp.Tools
                     Log.Info("Converted " + texts.Count + " text object(s) to curves.");
                     return new JsonObject { ["converted"] = texts.Count };
                 }));
+        }
+
+        /// <summary>A text's size in points; 0, CorelDRAW's own, when none is said.</summary>
+        private static float Size(JsonObject args)
+        {
+            var size = ToolArgs.Number(args, "size", 0);
+            if (args.ContainsKey("size") && size <= 0) throw new ToolArgumentException("'size' must be positive.");
+            return (float)size;
         }
 
         /// <summary>Map the "alignment" argument to a cdrAlignment.</summary>

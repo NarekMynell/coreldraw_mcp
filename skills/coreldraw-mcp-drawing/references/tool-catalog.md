@@ -55,8 +55,8 @@ default `range:"page"` renders the whole active page.
 | `create_rectangle` | `left`, `top`, `right`, `bottom` | `cornerRadius` | Create a rectangle on the active layer. Coordinates are in the document unit and measured from the page's bottom-left corner, with Y growing upwards. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill. |
 | `create_ellipse` | `left`, `top`, `right`, `bottom` | — | Create an ellipse on the active layer. Coordinates are in the document unit, with Y growing upwards from the page's bottom-left corner. The new shape carries CorelDRAW's default outline — call set_outline_none for a stroke-free fill. |
 | `create_line` | `startX`, `startY`, `endX`, `endY` | — | Create a straight line segment on the active layer. Coordinates are in the document unit. |
-| `create_polygon` | `cx`, `cy`, `radius`, `sides` | — | Create a regular polygon on the active layer. The first vertex lies on the positive X axis, so 'sides': 4 already yields a diamond (its vertices sit on the axes) — rotate by 45 for a square. |
-| `create_star` | `cx`, `cy`, `radius`, `points` | `innerRatio` | Create a star on the active layer. The outline is built from 2 x 'points' vertices alternating between 'radius' and 'radius' x 'innerRatio', with the first ray pointing straight up — the shape CorelDRAW's Star tool produces. |
+| `create_polygon` | `cx`, `cy`, `radius` | `sides` | Create a regular polygon on the active layer. The first vertex lies on the positive X axis, so 'sides': 4 already yields a diamond (its vertices sit on the axes) — rotate by 45 for a square. |
+| `create_star` | `cx`, `cy`, `radius` | `points`, `innerRatio` | Create a star on the active layer. The outline is built from 2 x 'points' vertices alternating between 'radius' and 'radius' x 'innerRatio', with the first ray pointing straight up — the shape CorelDRAW's Star tool produces. |
 | `create_spiral` | `left`, `top`, `right`, `bottom` | `revolutions`, `spiralType`, `growthRate` | Create a spiral on the active layer. Coordinates are in the document unit. |
 | `create_graph_paper` | `left`, `top`, `right`, `bottom` | `columns`, `rows` | Create graph paper (a grid of rectangles) on the active layer. |
 | `create_curve` | `points` | `mode`, `closed` | Create a polyline or Bezier curve on the active layer. 'points' is an array of points; each point is [x, y] or an object { x, y, c1x, c1y, c2x, c2y }, where c1x/c1y is that point's INCOMING control handle and c2x/c2y its OUTGOING one. A handle the caller omits is smoothed with a Catmull-Rom tangent through the neighbouring points, which reproduces the Freehand / Pen / Bezier tools; with 'closed' the closing seam is smoothed as well. |
@@ -87,16 +87,16 @@ default `range:"page"` renders the whole active page.
 |---|---|---|---|
 | `set_fill_color` | — | selector, `color`, `cmyk`, `gray`, `spot` | Apply a uniform fill: 'color', 'cmyk' or 'gray', or 'spot' for an ink or a cut line with a name of its own. |
 | `set_fill_none` | — | selector | Remove the fill so the shape becomes transparent inside. |
-| `set_fill_gradient` | — | selector, `from`, `to`, `gradientType`, `angle`, `steps`, `midpoint` | Apply a two-colour fountain (gradient) fill. |
-| `set_fill_pattern` | — | selector, `patternType`, `pattern`, `patternIndex`, `foreground`, `background`, `fillWidth` | Apply a pattern fill (two-colour, full-colour or bitmap pattern). |
-| `set_fill_texture` | — | selector, `library`, `texture` | Apply a texture fill from one of CorelDRAW's texture libraries. |
+| `set_fill_gradient` | `from`, `to` | selector, `gradientType`, `angle`, `steps`, `midpoint` | Apply a two-colour fountain (gradient) fill. |
+| `set_fill_pattern` | — | selector, `patternType`, `pattern`, `patternIndex`, `foreground`, `background`, `transformWithShape` | Apply a pattern fill (two-colour, full-colour or bitmap pattern). |
+| `set_fill_texture` | `texture` | selector, `library` | Apply a texture fill from one of CorelDRAW's texture libraries. |
 | `set_fill_postscript` | — | selector, `fill`, `fillIndex` | Apply a PostScript fill by name or by index. |
 | `set_outline_color` | — | selector, `color`, `cmyk`, `gray`, `spot` | Set the outline colour. Same colour arguments as set_fill_color. |
-| `set_outline_width` | — | selector, `width` | Set the outline width, in the document unit. |
+| `set_outline_width` | `width` | selector | Set the outline width, in the document unit. |
 | `set_outline_none` | — | selector | Remove the outline from shapes, leaving a pure fill. |
 | `list_arrowheads` | — | — | List the arrowhead presets CorelDRAW offers for outlines: index, name and display name. Use one of these with set_outline_arrow instead of drawing an arrowhead with extra line segments. |
 | `set_outline_arrow` | — | selector, `start`, `end` | Put a real CorelDRAW arrowhead on the start and/or end of the outline. This is the correct way to draw an arrow: do not add separate lines for the head. Use list_arrowheads for the available names; 'start' and 'end' accept a name, a display name or an index, and 'none' removes the arrowhead. Arrowheads scale with the outline width, so set_outline_width controls their size. |
-| `set_transparency` | — | selector, `percent` | Apply a uniform transparency to the fill. |
+| `set_transparency` | `percent` | selector | Apply a uniform transparency to the fill. |
 | `clear_transparency` | — | selector | Remove any transparency from the shapes. |
 | `get_shape_color` | — | selector | Report the fill and outline of the shapes that match the selector, including the colour values (hex, RGB and CMYK) of uniform and fountain fills. |
 
@@ -105,20 +105,20 @@ default `range:"page"` renders the whole active page.
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
 | `set_shape_position` | `x`, `y` | `index`, `name`, `layer`, `group` | Move a shape so that its bottom-left corner lies at x, y. |
-| `set_shape_size` | — | selector, `width`, `height` | Resize shapes to an absolute width and height, in the document unit. The bottom-left corner of each stays where it is. |
-| `scale_shape` | — | selector, `factor`, `factorY` | Scale shapes by a factor around their own centre. |
+| `set_shape_size` | `width`, `height` | selector | Resize shapes to an absolute width and height, in the document unit. The bottom-left corner of each stays where it is. |
+| `scale_shape` | `factor` | selector, `factorY` | Scale shapes by a factor around their own centre. |
 | `move_shape` | — | selector, `dx`, `dy` | Move shapes by a relative offset, in the document unit. |
-| `rotate_shape` | — | selector, `angle`, `centerX`, `centerY` | Rotate shapes by an angle in degrees (counter-clockwise). Optionally around an explicit point, otherwise around each shape's centre. |
-| `skew_shape` | — | selector, `angleX`, `angleY` | Free transform: skew shapes by horizontal and vertical angles in degrees. The other free transform handles are covered by move_shape / set_shape_size / rotate_shape. |
+| `rotate_shape` | `angle` | selector, `centerX`, `centerY` | Rotate shapes by an angle in degrees (counter-clockwise). Optionally around an explicit point, otherwise around each shape's centre. |
+| `skew_shape` | — | selector, `angleX`, `angleY` | Free transform: skew shapes about their centres by horizontal and vertical angles in degrees. The other free transform handles are covered by move_shape / set_shape_size / rotate_shape. |
 | `duplicate_shape` | — | selector, `count`, `offsetX`, `offsetY` | Duplicate shapes one or more times, each copy offset from the previous one. |
 | `clone_shape` | — | selector, `offsetX`, `offsetY` | Create a linked clone of each shape that matches the selector. Changes to the master are propagated to its clones. |
-| `order_shape` | — | selector, `position` | Move shapes in the stacking order: front, back, forward or backward. |
+| `order_shape` | — | selector, `position` | Move shapes in the stacking order: front, back, forward or backward. Several move together, and keep their order among themselves. |
 | `align_shapes` | — | selector, `align`, `to` | Align the shapes that match the selector against the page or the page centre. |
 | `copy_properties` | — | selector, `sourceIndex`, `sourceName`, `fill`, `outlineColor`, `outlinePen`, `textAttrs` | Attributes eyedropper: copy fill, outline and/or text attributes from a source shape onto the shapes that match the selector. |
-| `set_locked` | — | selector, `locked` | Lock or unlock the objects that match the selector (lock icon in the Objects docker). A locked object cannot be selected or edited, so unlock by passing 'index', 'name' or 'all' — a locked object can no longer be picked up by the current selection. |
-| `fillet_shape` | — | selector, `radius` | Round the corners (nodes) of the selected curves. |
-| `chamfer_shape` | — | selector, `distanceA`, `distanceB` | Chamfer (cut) the corners of the selected curves. |
-| `scallop_shape` | — | selector, `radius` | Scallop the corners of the selected curves. |
+| `set_locked` | `locked` | selector | Lock or unlock the objects that match the selector (lock icon in the Objects docker). A locked object cannot be selected or edited, so unlock by passing 'index', 'name' or 'all' — a locked object can no longer be picked up by the current selection. |
+| `fillet_shape` | `radius` | selector | Round the corners (nodes) of the selected curves. |
+| `chamfer_shape` | `distanceA` | selector, `distanceB` | Chamfer (cut) the corners of the selected curves. |
+| `scallop_shape` | `radius` | selector | Scallop the corners of the selected curves. |
 
 ## Selection, boolean and grouping
 
@@ -140,14 +140,14 @@ default `range:"page"` renders the whole active page.
 
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
-| `blend_shapes` | — | selector, `steps`, `blendMode`, `spacing`, `angle`, `loop`, `rotateShapes` | Blend two shapes together. Use the selector, including 'indices', or select exactly two shapes; the first one receives the blend and the second is the destination. |
-| `contour_shape` | — | selector, `direction`, `offset`, `steps` | Add a contour (offset outline) effect to the selected shapes. |
+| `blend_shapes` | — | selector, `steps`, `angle`, `loop`, `pathIndex`, `pathName`, `spacing`, `fullPath`, `rotateShapes` | Blend two shapes together, from the first to the second, straight or along a path (lamps along a letter's line). Use the selector, including 'indices', or select exactly two shapes. |
+| `contour_shape` | — | selector, `direction`, `offset`, `steps`, `corners` | Add a contour (offset outline) effect to the selected shapes. |
 | `drop_shadow` | — | selector, `shadowType`, `opacity`, `feather`, `offsetX`, `offsetY`, `color`, `cmyk`, `gray` | Add a drop shadow to the selected shapes. 'shadowType' is 'flat' (default), 'bottom', 'top', 'left' or 'right'. |
 | `envelope_shape` | — | selector, `mode`, `preset`, `keepLines` | Apply an envelope effect to the selected shapes. 'mode' is 'horizontal' (default), 'original', 'putty' or 'vertical'. |
 | `extrude_shape` | — | selector, `extrudeType`, `depth`, `vpX`, `vpY`, `shading`, `bevelDepth` | Extrude the selected shapes. 'extrudeType' is 'smallBack' (default), 'smallFront', 'bigBack', 'bigFront', 'backParallel' or 'frontParallel'. |
-| `lens_shape` | — | selector, `lensType`, `rate` | Apply a lens effect to the selected shapes. 'lensType' is 'magnify' (default), 'fishEye', 'wireframe', 'colorLimit', 'colorAdd', 'invert', 'brighten', 'tintedGrayscale', 'heatMap', 'transparency' or 'customColorMap'. |
+| `lens_shape` | — | selector, `lensType`, `rate`, `color`, `toColor` | Apply a lens effect to the selected shapes. 'lensType' is 'magnify' (default), 'fishEye', 'wireframe', 'colorLimit', 'colorAdd', 'invert', 'brighten', 'tintedGrayscale', 'heatMap', 'transparency' or 'customColorMap'. |
 | `distort_shape` | — | selector, `distortType`, `originX`, `originY`, `amplitude`, `angle`, `frequency`, `random`, `smooth`, `local` | Apply a distortion to the selected shapes. 'distortType' is 'pushPull' (default), 'twister' or 'zipper'. |
-| `adjust_color` | — | selector, `adjustment`, `gamma`, `levels`, `cyan`, `magenta`, `yellow`, `shadows`, `midtones`, `highlights`, `preserveLuminosity`, `brightness`, `contrast`, `intensity`, `hue`, `saturation`, `lightness` | Apply a colour adjustment (menu Effects > Adjust) to the selected shapes. |
+| `adjust_color` | `adjustment` | selector, `gamma`, `levels`, `cyan`, `magenta`, `yellow`, `shadows`, `midtones`, `highlights`, `preserveLuminosity`, `brightness`, `contrast`, `intensity`, `hue`, `saturation`, `lightness` | Apply a colour adjustment (menu Effects > Adjust) to the selected shapes. |
 | `clear_effect` | — | selector, `effect` | Remove an interactive effect from the selected shapes. 'effect' is 'blend', 'contour', 'distortion', 'dropShadow', 'envelope', 'extrude', 'lens', 'perspective', 'textOnPath', 'innerShadow', 'custom' or 'all'. |
 | `flatten_effects` | — | selector | Flatten every interactive effect on the selected shapes into plain curves. |
 | `separate_shape` | — | selector | Separate the selected shapes from their effects (the inverse of Apply). |
@@ -156,9 +156,9 @@ default `range:"page"` renders the whole active page.
 
 | Tool | Must pass | Optional | What it does |
 |---|---|---|---|
-| `convert_to_symbol` | `symbol` | selector | Convert the shapes that match the selector into a symbol (the Symbol Manager). |
+| `convert_to_symbol` | `symbol` | selector | Make one symbol (the Symbol Manager) of the shapes that match the selector. |
 | `revert_symbol_to_shapes` | — | selector | Revert the symbol instances that match the selector back to plain shapes. |
-| `place_in_powerclip` | — | selector, `containerIndex`, `containerName`, `center`, `lock` | Place the shapes that match the selector inside a PowerClip container. |
+| `place_in_powerclip` | — | selector, `containerIndex`, `containerName`, `center`, `lock` | Place the shapes that match the selector inside a PowerClip container. Several stay as they lie to each other. |
 | `extract_powerclip` | — | selector | Extract the contents of the PowerClip containers that match the selector. |
 
 ## Objects, names and groups

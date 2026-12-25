@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CorelMcp.Json;
 using CorelMcp.Corel;
 using corel = Corel.Interop.VGCore;
@@ -38,6 +39,7 @@ namespace CorelMcp.Tools
                     if (type == "symmetric") spiralType = corel.cdrSpiralType.cdrSymmetric;
                     else if (type == "logarithmic") spiralType = corel.cdrSpiralType.cdrLogarithmic;
                     else throw new ToolArgumentException("'spiralType' must be 'symmetric' or 'logarithmic'.");
+                    if (type == "symmetric") ToolArgs.Idle(args, "a symmetric spiral", "growthRate");
 
                     return CorelBridge.Run<JsonValue>(() =>
                     {
@@ -88,7 +90,7 @@ namespace CorelMcp.Tools
                 Schema.Required(
                     ("points", Schema.PointArray("Array of [x, y] pairs or { x, y, c1x, c1y, c2x, c2y } objects.")))
                     .WithOptional(
-                        ("mode", Schema.Str("'polyline' (default), 'smooth' or 'bezier'.")),
+                        ("mode", Schema.Str("'polyline' (default), 'smooth' or 'bezier' (the default when points have handles).")),
                         ("closed", Schema.Bool("Close the path. Default false."))),
                 args =>
                 {
@@ -96,9 +98,12 @@ namespace CorelMcp.Tools
                     if (points.Count < 2)
                         throw new ToolArgumentException("'points' must contain at least two points.");
 
-                    var mode = ToolArgs.String(args, "mode", "polyline").Trim().ToLowerInvariant();
+                    var hasHandles = points.Any(point => point.C1X.HasValue || point.C2X.HasValue);
+                    var mode = ToolArgs.String(args, "mode", hasHandles ? "bezier" : "polyline").Trim().ToLowerInvariant();
                     if (mode != "polyline" && mode != "smooth" && mode != "bezier")
                         throw new ToolArgumentException("'mode' must be 'polyline', 'smooth' or 'bezier'.");
+                    if (mode == "polyline" && hasHandles)
+                        throw new ToolArgumentException("A polyline has no handles: 'mode' 'bezier' has, or leave out c1x, c1y, c2x and c2y.");
                     var closed = ToolArgs.Bool(args, "closed", false);
 
                     return CorelBridge.Run<JsonValue>(() =>
@@ -192,7 +197,7 @@ namespace CorelMcp.Tools
             {
                 var plain = ToolPoints.Single(element, "points");
                 var item = element as JsonObject;
-                points.Add(new PathPoint
+                var point = new PathPoint
                 {
                     X = plain.X,
                     Y = plain.Y,
@@ -200,7 +205,10 @@ namespace CorelMcp.Tools
                     C1Y = item == null ? null : OptionalNumber(item["c1y"]),
                     C2X = item == null ? null : OptionalNumber(item["c2x"]),
                     C2Y = item == null ? null : OptionalNumber(item["c2y"])
-                });
+                };
+                if (point.C1X.HasValue != point.C1Y.HasValue || point.C2X.HasValue != point.C2Y.HasValue)
+                    throw new ToolArgumentException("A handle has both of its numbers: c1x and c1y, c2x and c2y.");
+                points.Add(point);
             }
             return points;
         }

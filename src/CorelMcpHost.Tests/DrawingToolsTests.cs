@@ -250,7 +250,7 @@ namespace CorelMcpHost.Tests
             Assert.Equal(new[]
                 {
                     "fill2.ApplyPatternFill(cdrTwoColorPattern, , 7, color, color, False)", "fill2.ApplyPostscriptFill(Bars)",
-                    "fill2.ApplyPostscriptFill(3)", "shape2.ConvertToSymbol(bolt)"
+                    "fill2.ApplyPostscriptFill(3)", "range.ConvertToSymbol(bolt)"
                 },
                 _fake.Calls.Where(call => call.StartsWith("fill") || call.Contains("Symbol")));
         }
@@ -325,7 +325,7 @@ namespace CorelMcpHost.Tests
             _fake.Layers = new[] { _fake.Layers[0], there };
             _fake.Rectangle(0, 0, 10, 10);
             Assert.Equal(1, Number(Call("move_shapes_to_layer", ("index", 1), ("layer", "Cut"))["moved"]));
-            Assert.Contains("shape1.MoveToLayer(there)", _fake.Calls);
+            Assert.Contains("range.MoveToLayer(there)", _fake.Calls);
         }
 
         private JsonObject Call(string name, params (string name, JsonValue value)[] given)

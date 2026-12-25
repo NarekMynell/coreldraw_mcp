@@ -219,7 +219,7 @@ Invoke-RestMethod $url -Method Post -ContentType 'application/json' -Body '{"jso
   shapes by index or name rather than by absolute coordinates.
 - Every `create_*` primitive keeps CorelDRAW's default hairline outline; call `set_outline_none`
   when a shape should be a pure fill. A `create_polygon` with `sides: 4` is already a diamond.
-- `create_dimension` positions the dimension line at `textX`/`textY`, which default to the
+- `create_dimension` draws its line through `textX`/`textY`, which default to the
   midpoint of the measured segment. `type` is `horizontal`, `vertical`, `slanted` or
   `angular`; the angular form takes three points (centre, first, second).
 - `place_text_inside` puts a **paragraph** text into a closed shape (CorelDRAW rejects

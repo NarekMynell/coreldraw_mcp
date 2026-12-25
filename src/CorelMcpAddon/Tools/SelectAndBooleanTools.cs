@@ -71,8 +71,8 @@ namespace CorelMcp.Tools
                 args => CorelBridge.Run<JsonValue>(() =>
                 {
                     var shapes = SelectionOrIndices(args);
-                    ShapeTarget.ToRange(shapes).Combine();
-                    return new JsonObject { ["combined"] = shapes.Count };
+                    var made = ShapeTarget.ToRange(shapes).Combine();
+                    return new JsonObject { ["combined"] = shapes.Count, ["result"] = CorelJson.ShapeWhereItIs(made) };
                 }));
 
             registry.Define(
@@ -111,7 +111,7 @@ namespace CorelMcp.Tools
             registry.Define(
                 "fillet_shape",
                 "Round the corners (nodes) of the selected curves.",
-                Schema.WithTarget(("radius", Schema.Number("Corner radius in document units."))),
+                Schema.Required(("radius", Schema.Number("Corner radius in document units."))).WithTarget(),
                 args =>
                 {
                     var radius = ToolArgs.Number(args, "radius");
@@ -123,8 +123,7 @@ namespace CorelMcp.Tools
             registry.Define(
                 "chamfer_shape",
                 "Chamfer (cut) the corners of the selected curves.",
-                Schema.WithTarget(
-                    ("distanceA", Schema.Number("Chamfer distance along the first edge, in document units.")),
+                Schema.Required(("distanceA", Schema.Number("Chamfer distance along the first edge, in document units."))).WithTarget(
                     ("distanceB", Schema.Number("Chamfer distance B. Defaults to A."))),
                 args =>
                 {
@@ -138,7 +137,7 @@ namespace CorelMcp.Tools
             registry.Define(
                 "scallop_shape",
                 "Scallop the corners of the selected curves.",
-                Schema.WithTarget(("radius", Schema.Number("Scallop radius in document units."))),
+                Schema.Required(("radius", Schema.Number("Scallop radius in document units."))).WithTarget(),
                 args =>
                 {
                     var radius = ToolArgs.Number(args, "radius");

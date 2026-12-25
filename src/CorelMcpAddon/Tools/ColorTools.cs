@@ -31,9 +31,9 @@ namespace CorelMcp.Tools
             registry.Define(
                 "set_fill_gradient",
                 "Apply a two-colour fountain (gradient) fill.",
-                Schema.WithTarget(
+                Schema.Required(
                     ("from", Schema.Str("Start colour: hex (\"#241238\") or C,M,Y,K (\"0,25,90,20\").")),
-                    ("to", Schema.Str("End colour, written the same two ways.")),
+                    ("to", Schema.Str("End colour, written the same two ways."))).WithTarget(
                     ("gradientType", Schema.Str("linear (default), radial, conical or square.")),
                     ("angle", Schema.Number("Angle in degrees for linear fills. Default 90.")),
                     ("steps", Schema.Integer("Gradient steps. Default 256.")),
@@ -57,7 +57,8 @@ namespace CorelMcp.Tools
                     var angle = ToolArgs.Number(args, "angle", 90.0);
                     var steps = ToolArgs.Int(args, "steps", 256);
                     if (steps < 2) throw new ToolArgumentException("'steps' must be at least 2.");
-                    var midpoint = (int)ToolArgs.Number(args, "midpoint", 50);
+                    var midpoint = ToolArgs.Int(args, "midpoint", 50);
+                    if (midpoint < 0 || midpoint > 100) throw new ToolArgumentException("'midpoint' must be between 0 and 100.");
 
                     return ShapeTarget.Apply(args, shape => shape.Fill.ApplyFountainFill(
                         start, end, fillType, angle, steps, 0, midpoint,
@@ -78,9 +79,9 @@ namespace CorelMcp.Tools
                     ("patternType", Schema.Str("twoColor (default), fullColor or bitmap.")),
                     ("pattern", Schema.Str("Pattern name, or the path of a bitmap pattern.")),
                     ("patternIndex", Schema.Index("Index of the pattern in the pattern list. Default 1.")),
-                    ("foreground", Schema.Str("Foreground colour: hex (\"#FFCC00\") or C,M,Y,K (\"0,25,90,20\").")),
+                    ("foreground", Schema.Str("Foreground of a two-colour pattern: hex (\"#FFCC00\") or C,M,Y,K (\"0,25,90,20\").")),
                     ("background", Schema.Str("Background colour, written the same two ways.")),
-                    ("fillWidth", Schema.Bool("Stretch the pattern to fill the shape. Default false."))),
+                    ("transformWithShape", Schema.Bool("The pattern is stretched and turned with the shape from now on. Default false."))),
                 args =>
                 {
                     var name = ToolArgs.String(args, "patternType", "twoColor").Trim().ToLowerInvariant();
@@ -89,32 +90,32 @@ namespace CorelMcp.Tools
                     else if (name == "fullcolor") type = corel.cdrPatternFillType.cdrFullColorPattern;
                     else if (name == "bitmap") type = corel.cdrPatternFillType.cdrBitmapPattern;
                     else throw new ToolArgumentException("'patternType' must be twoColor, fullColor or bitmap.");
+                    if (name != "twocolor") ToolArgs.Idle(args, "a pattern with colours of its own", "foreground", "background");
 
                     var pattern = AllowedPattern(ToolArgs.String(args, "pattern", ""));
                     var index = ToolArgs.Int(args, "patternIndex", 1);
-                    var fillWidth = ToolArgs.Bool(args, "fillWidth", false);
+                    var together = ToolArgs.Bool(args, "transformWithShape", false);
 
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var foreground = OptionalColor(args, "foreground", 0, 0, 0);
                         var background = OptionalColor(args, "background", 255, 255, 255);
                         return ShapeTarget.Apply(args, shape => shape.Fill.ApplyPatternFill(
-                            type, pattern, index, foreground, background, fillWidth));
+                            type, pattern, index, foreground, background, together));
                     });
                 });
 
             registry.Define(
                 "set_fill_texture",
                 "Apply a texture fill from one of CorelDRAW's texture libraries.",
-                Schema.WithTarget(
-                    ("library", Schema.Str("Texture library name, e.g. \"Samples 5\".")),
-                    ("texture", Schema.Str("Texture name, e.g. \"Water 2C\"."))),
+                Schema.Required(("texture", Schema.Name("Texture name, e.g. \"Water 2C\"."))).WithTarget(
+                    ("library", Schema.Str("Texture library name, e.g. \"Samples 5\". Default: CorelDRAW's own styles."))),
                 args =>
                 {
-                    var library = ToolArgs.String(args, "library");
+                    var library = ToolArgs.String(args, "library", "");
                     var texture = ToolArgs.String(args, "texture");
                     return CorelBridge.Run<JsonValue>(() =>
-                        ShapeTarget.Apply(args, shape => shape.Fill.ApplyTextureFill(library, texture)));
+                        ShapeTarget.Apply(args, shape => shape.Fill.ApplyTextureFill(texture, library)));
                 });
 
             registry.Define(
@@ -126,13 +127,12 @@ namespace CorelMcp.Tools
                 args =>
                 {
                     var name = ToolArgs.String(args, "fill", null);
-                    if (!string.IsNullOrEmpty(name))
+                    var index = ToolArgs.Int(args, "fillIndex", 0);
+                    if (string.IsNullOrEmpty(name) == index <= 0)
+                        throw new ToolArgumentException("Give 'fill' or a positive 'fillIndex', one of them.");
+                    if (index <= 0)
                         return CorelBridge.Run<JsonValue>(() =>
                             ShapeTarget.Apply(args, shape => shape.Fill.ApplyPostscriptFill(name)));
-
-                    var index = ToolArgs.Int(args, "fillIndex", 0);
-                    if (index <= 0)
-                        throw new ToolArgumentException("Give 'fill' or a positive 'fillIndex'.");
                     return CorelBridge.Run<JsonValue>(() =>
                         ShapeTarget.Apply(args, shape => shape.Fill.ApplyPostscriptFill(index)));
                 });
@@ -151,7 +151,7 @@ namespace CorelMcp.Tools
             registry.Define(
                 "set_outline_width",
                 "Set the outline width, in the document unit.",
-                Schema.WithTarget(("width", Schema.Number("Outline width in document units."))),
+                Schema.Required(("width", Schema.Number("Outline width in document units."))).WithTarget(),
                 args =>
                 {
                     var width = ToolArgs.Number(args, "width");
@@ -243,12 +243,13 @@ namespace CorelMcp.Tools
             registry.Define(
                 "set_transparency",
                 "Apply a uniform transparency to the fill.",
-                Schema.WithTarget(("percent", Schema.Number("Transparency 0 (opaque) to 100 (invisible)."))),
+                Schema.Required(("percent", Schema.Integer("Transparency 0 (opaque) to 100 (invisible)."))).WithTarget(),
                 args =>
                 {
-                    var percent = (int)ToolArgs.Number(args, "percent");
-                    if (percent < 0 || percent > 100)
-                        throw new ToolArgumentException("'percent' must be between 0 and 100.");
+                    var asked = ToolArgs.Number(args, "percent");
+                    var percent = (int)asked;
+                    if (percent != asked || percent < 0 || percent > 100)
+                        throw new ToolArgumentException("'percent' must be a whole number between 0 and 100.");
                     return CorelBridge.Run<JsonValue>(() =>
                         ShapeTarget.Apply(args, shape =>
                             shape.Transparency.ApplyUniformTransparency(percent)));

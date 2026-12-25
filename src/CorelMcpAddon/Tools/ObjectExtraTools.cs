@@ -13,7 +13,7 @@ namespace CorelMcp.Tools
         {
             registry.Define(
                 "convert_to_symbol",
-                "Convert the shapes that match the selector into a symbol (the Symbol Manager).",
+                "Make one symbol (the Symbol Manager) of the shapes that match the selector.",
                 Schema.Required(("symbol", Schema.Str("Name the symbol gets in the document library."))).WithTarget(),
                 args =>
                 {
@@ -21,14 +21,12 @@ namespace CorelMcp.Tools
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var shapes = ShapeTarget.Resolve(args);
-                        var names = new JsonArray();
-                        foreach (var shape in shapes)
+                        var instance = ShapeTarget.ToRange(shapes).ConvertToSymbol(name);
+                        var symbolName = CorelJson.Safe(() => instance.Symbol.Definition.Name);
+                        return new JsonObject
                         {
-                            var instance = shape.ConvertToSymbol(name);
-                            var symbolName = CorelJson.Safe(() => instance.Symbol.Definition.Name);
-                            names.Add(string.IsNullOrEmpty(symbolName) ? name : symbolName);
-                        }
-                        return new JsonObject { ["converted"] = names.Count, ["symbols"] = names };
+                            ["converted"] = shapes.Count, ["symbol"] = string.IsNullOrEmpty(symbolName) ? name : symbolName
+                        };
                     });
                 });
 
@@ -53,7 +51,8 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "place_in_powerclip",
-                "Place the shapes that match the selector inside a PowerClip container.",
+                "Place the shapes that match the selector inside a PowerClip container. Several stay as they lie to " +
+                "each other.",
                 Schema.WithTarget(
                     ("containerIndex", Schema.Index("1-based index of the container shape on the active layer.")),
                     ("containerName", Schema.Name("Name of the container shape.")),
@@ -72,8 +71,9 @@ namespace CorelMcp.Tools
                     {
                         var container = FindContainer(containerIndex, containerName);
                         var shapes = ShapeTarget.Resolve(args);
-                        foreach (var shape in shapes)
-                            shape.AddToPowerClip(container, center ? corel.cdrTriState.cdrTrue : corel.cdrTriState.cdrFalse);
+                        // Together: each of several would be centred by itself, one over the other.
+                        ShapeTarget.ToRange(shapes).AddToPowerClip(
+                            container, center ? corel.cdrTriState.cdrTrue : corel.cdrTriState.cdrFalse);
                         if (locked) container.PowerClip.ContentsLocked = true;
                         return new JsonObject
                         {
@@ -119,13 +119,9 @@ namespace CorelMcp.Tools
                     var offsetY = ToolArgs.Number(args, "offsetY", 0);
                     return CorelBridge.Run<JsonValue>(() =>
                     {
-                        var shapes = ShapeTarget.Resolve(args);
+                        var made = ShapeTarget.ToRange(ShapeTarget.Resolve(args)).Clone(offsetX, offsetY);
                         var clones = new JsonArray();
-                        foreach (var shape in shapes)
-                        {
-                            var clone = shape.Clone(offsetX, offsetY);
-                            clones.Add(CorelJson.ShapeToJson(clone, -1));
-                        }
+                        for (var i = 1; i <= made.Count; i++) clones.Add(CorelJson.ShapeWhereItIs(made[i]));
                         return new JsonObject { ["cloned"] = clones.Count, ["clones"] = clones };
                     });
                 });
@@ -175,11 +171,9 @@ namespace CorelMcp.Tools
                 "docker). A locked object cannot be selected or edited, so unlock by passing " +
                 "'index', 'name' or 'all' — a locked object can no longer be picked up by the " +
                 "current selection.",
-                Schema.WithTarget(("locked", Schema.Bool("true locks the objects, false unlocks them."))),
+                Schema.Required(("locked", Schema.Bool("true locks the objects, false unlocks them."))).WithTarget(),
                 args =>
                 {
-                    if (!args.ContainsKey("locked"))
-                        throw new ToolArgumentException("Missing required argument 'locked'.");
                     var locked = ToolArgs.Bool(args, "locked", true);
 
                     return CorelBridge.Run<JsonValue>(() =>

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using CorelMcp.Json;
 using CorelMcp.Corel;
 using corel = Corel.Interop.VGCore;
@@ -58,6 +59,8 @@ namespace CorelMcp.Tools
                 args =>
                 {
                     var name = ToolArgs.String(args, "name");
+                    if (!new[] { "visible", "editable", "printable", "rename" }.Any(args.ContainsKey))
+                        throw new ToolArgumentException("Say what to change: 'visible', 'editable', 'printable' or 'rename'.");
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var layer = FindLayer(name);
@@ -105,7 +108,7 @@ namespace CorelMcp.Tools
                     {
                         var target = FindLayer(layerName);
                         var shapes = ShapeTarget.Resolve(chosen);
-                        foreach (var shape in shapes) shape.MoveToLayer(target);
+                        ShapeTarget.ToRange(shapes).MoveToLayer(target); // together: one by one, the lowest would land on top
                         return new JsonObject { ["moved"] = shapes.Count, ["layer"] = CorelJson.Safe(() => target.Name) };
                     });
                 });

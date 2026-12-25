@@ -1,0 +1,1555 @@
+# The drawing tools, call by call (ToolCallsTests). A line that begins at the margin is a call; under it stand the methods
+# called on CorelDRAW and the properties set, in order, then the answer after "=", or the refusal after "!".
+#
+# To change or add calls: write the line, run the tests, read what they wrote beside the test program (ToolCalls.now.txt)
+# against Corel's words on the object model (search_api, the Macros help), and only then put it here.
+#
+# The drawing: "Layer 1" with a plate (a frame that holds the slot), a hole, which is selected, a title and a logo of two
+# shapes, "mark" and one without a name; "Cut" with a slot; a level guide and an upright one; on the second page, "Back", a
+# note.
+
+# ------------------------------------------------------------ documents and pages
+
+list_documents {}
+  = {"count":1,"documents":[{"name":"Untitled-1","fileName":null,"path":null,"active":true,"unit":"cdrMillimeter","pages":2.0,"origin":"page bottom-left corner, Y up; a shape's position is its own bottom-left corner"}]}
+get_document_info {}
+  = {"name":"Untitled-1","fileName":null,"path":null,"active":true,"unit":"cdrMillimeter","pages":2.0,"origin":"page bottom-left corner, Y up; a shape's position is its own bottom-left corner"}
+get_document_state {}
+  = {"document":{"name":"Untitled-1","fileName":null,"path":null,"active":true,"unit":"cdrMillimeter","pages":2.0,"origin":"page bottom-left corner, Y up; a shape's position is its own bottom-left corner"},"activePage":{"index":1.0,"name":"Page 1","width":210.0,"height":297.0,"active":true},"pages":[{"index":1.0,"name":"Page 1","width":210.0,"height":297.0,"active":true},{"index":2.0,"name":"Back","width":90.0,"height":50.0,"active":false}],"activeLayer":{"name":"Layer 1","index":1},"layers":[{"index":1,"name":"Layer 1","visible":true,"editable":false,"printable":true,"active":true,"shapeCount":4},{"index":2,"name":"Cut","visible":true,"editable":false,"printable":false,"active":false,"shapeCount":1}],"shapeCount":4,"shapeLimit":200,"shapesTruncated":false,"shapes":[{"index":1,"type":"rectangle","name":"plate","positionX":10.0,"positionY":20.0,"width":100.0,"height":50.0},{"index":2,"type":"ellipse","name":"hole","positionX":30.0,"positionY":30.0,"width":10.0,"height":20.0},{"index":3,"type":"text","name":"title","positionX":10.0,"positionY":80.0,"width":60.0,"height":10.0,"text":"Steel, steel"},{"index":4,"type":"group","name":"logo","positionX":120.0,"positionY":20.0,"width":45.0,"height":30.0}]}
+get_document_state {"includeShapes": false}
+  = {"document":{"name":"Untitled-1","fileName":null,"path":null,"active":true,"unit":"cdrMillimeter","pages":2.0,"origin":"page bottom-left corner, Y up; a shape's position is its own bottom-left corner"},"activePage":{"index":1.0,"name":"Page 1","width":210.0,"height":297.0,"active":true},"pages":[{"index":1.0,"name":"Page 1","width":210.0,"height":297.0,"active":true},{"index":2.0,"name":"Back","width":90.0,"height":50.0,"active":false}],"activeLayer":{"name":"Layer 1","index":1},"layers":[{"index":1,"name":"Layer 1","visible":true,"editable":false,"printable":true,"active":true,"shapeCount":4},{"index":2,"name":"Cut","visible":true,"editable":false,"printable":false,"active":false,"shapeCount":1}],"shapeCount":4,"shapeLimit":200,"shapesTruncated":false,"shapes":[]}
+get_document_state {"shapeLimit": 1}
+  = {"document":{"name":"Untitled-1","fileName":null,"path":null,"active":true,"unit":"cdrMillimeter","pages":2.0,"origin":"page bottom-left corner, Y up; a shape's position is its own bottom-left corner"},"activePage":{"index":1.0,"name":"Page 1","width":210.0,"height":297.0,"active":true},"pages":[{"index":1.0,"name":"Page 1","width":210.0,"height":297.0,"active":true},{"index":2.0,"name":"Back","width":90.0,"height":50.0,"active":false}],"activeLayer":{"name":"Layer 1","index":1},"layers":[{"index":1,"name":"Layer 1","visible":true,"editable":false,"printable":true,"active":true,"shapeCount":4},{"index":2,"name":"Cut","visible":true,"editable":false,"printable":false,"active":false,"shapeCount":1}],"shapeCount":4,"shapeLimit":1,"shapesTruncated":true,"shapes":[{"index":1,"type":"rectangle","name":"plate","positionX":10.0,"positionY":20.0,"width":100.0,"height":50.0}]}
+get_document_state {"shapeLimit": 1000}
+  = {"document":{"name":"Untitled-1","fileName":null,"path":null,"active":true,"unit":"cdrMillimeter","pages":2.0,"origin":"page bottom-left corner, Y up; a shape's position is its own bottom-left corner"},"activePage":{"index":1.0,"name":"Page 1","width":210.0,"height":297.0,"active":true},"pages":[{"index":1.0,"name":"Page 1","width":210.0,"height":297.0,"active":true},{"index":2.0,"name":"Back","width":90.0,"height":50.0,"active":false}],"activeLayer":{"name":"Layer 1","index":1},"layers":[{"index":1,"name":"Layer 1","visible":true,"editable":false,"printable":true,"active":true,"shapeCount":4},{"index":2,"name":"Cut","visible":true,"editable":false,"printable":false,"active":false,"shapeCount":1}],"shapeCount":4,"shapeLimit":1000,"shapesTruncated":false,"shapes":[{"index":1,"type":"rectangle","name":"plate","positionX":10.0,"positionY":20.0,"width":100.0,"height":50.0},{"index":2,"type":"ellipse","name":"hole","positionX":30.0,"positionY":30.0,"width":10.0,"height":20.0},{"index":3,"type":"text","name":"title","positionX":10.0,"positionY":80.0,"width":60.0,"height":10.0,"text":"Steel, steel"},{"index":4,"type":"group","name":"logo","positionX":120.0,"positionY":20.0,"width":45.0,"height":30.0}]}
+get_document_state {"shapeLimit": 0}
+  ! 'shapeLimit' must be between 1 and 1000.
+get_document_state {"shapeLimit": 1001}
+  ! 'shapeLimit' must be between 1 and 1000.
+get_pages {}
+  = {"count":2,"pages":[{"index":1.0,"name":"Page 1","width":210.0,"height":297.0},{"index":2.0,"name":"Back","width":90.0,"height":50.0}]}
+add_page {}
+  doc.AddPages(1)
+  = {"added":1,"pages":2}
+add_page {"count": 3}
+  doc.AddPages(3)
+  = {"added":3,"pages":2}
+add_page {"count": 0}
+  ! 'count' must be 1 or more, not 0. Nothing was done.
+set_document_unit {"unit": "mm"}
+  doc.set_Unit(cdrMillimeter)
+  = {"unit":"cdrMillimeter","requested":"mm"}
+set_document_unit {"unit": "cm"}
+  doc.set_Unit(cdrCentimeter)
+  = {"unit":"cdrMillimeter","requested":"cm"}
+set_document_unit {"unit": "inch"}
+  doc.set_Unit(cdrInch)
+  = {"unit":"cdrMillimeter","requested":"inch"}
+set_document_unit {"unit": "px"}
+  doc.set_Unit(cdrPixel)
+  = {"unit":"cdrMillimeter","requested":"px"}
+set_document_unit {"unit": "pt"}
+  doc.set_Unit(cdrPoint)
+  = {"unit":"cdrMillimeter","requested":"pt"}
+set_document_unit {"unit": "ell"}
+  ! Unknown unit 'ell'. Use mm, cm, inch, px or pt.
+set_page_size {"width": 90, "height": 50}
+  page.SetSize(90, 50)
+  = {"width":210.0,"height":297.0,"orientation":"cdrPortrait"}
+set_page_size {"width": 0, "height": 50}
+  ! Page size must be positive.
+set_page_size {"width": 90, "height": 0}
+  ! Page size must be positive.
+set_page_orientation {"orientation": "portrait"}
+  page.set_Orientation(cdrPortrait)
+  = {"width":210.0,"height":297.0,"orientation":"cdrPortrait"}
+set_page_orientation {"orientation": "Landscape"}
+  page.set_Orientation(cdrLandscape)
+  = {"width":210.0,"height":297.0,"orientation":"cdrLandscape"}
+set_page_orientation {"orientation": "aslant"}
+  ! 'orientation' must be portrait or landscape.
+set_active_page {"index": 2}
+  back.Activate()
+  = {"index":2.0,"name":"Back","width":90.0,"height":50.0}
+set_active_page {"name": "Back"}
+  back.Activate()
+  = {"index":2.0,"name":"Back","width":90.0,"height":50.0}
+set_active_page {"index": 3}
+  ! 'index' is beyond the last page (2).
+set_active_page {"name": "Front"}
+  ! No page named 'Front'.
+set_active_page {}
+  ! Give either 'index' or 'name'.
+
+# ------------------------------------------------------------ the view, the grid and the guides
+
+set_zoom {"percent": 200}
+  doc.ActiveWindow.ActiveView.set_Zoom(200)
+  = {"percent":200.0,"originX":0.0,"originY":0.0}
+set_zoom {"percent": 1}
+  doc.ActiveWindow.ActiveView.set_Zoom(1)
+  = {"percent":1.0,"originX":0.0,"originY":0.0}
+set_zoom {"percent": 0.5}
+  ! 'percent' must be at least 1.
+set_zoom {"fit": "page"}
+  doc.ActiveWindow.ActiveView.ToFitPage()
+  = {"percent":0.0,"originX":0.0,"originY":0.0}
+set_zoom {"fit": "pageWidth"}
+  doc.ActiveWindow.ActiveView.ToFitPageWidth()
+  = {"percent":0.0,"originX":0.0,"originY":0.0}
+set_zoom {"fit": "pageHeight"}
+  doc.ActiveWindow.ActiveView.ToFitPageHeight()
+  = {"percent":0.0,"originX":0.0,"originY":0.0}
+set_zoom {"fit": "selection"}
+  doc.ActiveWindow.ActiveView.ToFitSelection()
+  = {"percent":0.0,"originX":0.0,"originY":0.0}
+set_zoom {"fit": "allObjects"}
+  doc.ActiveWindow.ActiveView.ToFitAllObjects()
+  = {"percent":0.0,"originX":0.0,"originY":0.0}
+set_zoom {"fit": "allPages"}
+  doc.ActiveWindow.ActiveView.ToFitAllPages()
+  = {"percent":0.0,"originX":0.0,"originY":0.0}
+set_zoom {"fit": "actual"}
+  doc.ActiveWindow.ActiveView.SetActualSize()
+  = {"percent":0.0,"originX":0.0,"originY":0.0}
+set_zoom {"fit": "wall"}
+  ! 'fit' must be page, pageWidth, pageHeight, selection, allObjects, allPages or actual.
+set_zoom {"originX": 10, "originY": 20}
+  doc.ActiveWindow.ActiveView.set_OriginX(10)
+  doc.ActiveWindow.ActiveView.set_OriginY(20)
+  = {"percent":0.0,"originX":10.0,"originY":20.0}
+set_zoom {"originX": 10}
+  ! Give both 'originX' and 'originY', or neither.
+set_zoom {"originY": 20}
+  ! Give both 'originX' and 'originY', or neither.
+set_zoom {}
+  ! Give 'percent', 'fit' and/or 'originX' + 'originY'.
+set_grid {"visible": true, "spacingX": 5, "spacingY": 10, "gridType": "line", "snap": true}
+  doc.Grid.set_Visible(True)
+  doc.Grid.set_Snap(True)
+  doc.Grid.set_Type(cdrGridLine)
+  doc.Grid.set_SpacingX(5)
+  doc.Grid.set_SpacingY(10)
+  = {"visible":true,"snap":true,"spacingX":5.0,"spacingY":10.0,"gridType":"cdrGridLine"}
+set_grid {"visible": false, "gridType": "dot", "snap": false}
+  doc.Grid.set_Visible(False)
+  doc.Grid.set_Snap(False)
+  doc.Grid.set_Type(cdrGridDot)
+  = {"visible":false,"snap":false,"spacingX":0.0,"spacingY":0.0,"gridType":"cdrGridDot"}
+set_grid {"gridType": "cross"}
+  ! 'gridType' must be 'dot' or 'line'.
+set_grid {"spacingX": 0}
+  ! Grid spacing must be positive.
+set_grid {"spacingY": 0}
+  ! Grid spacing must be positive.
+add_guide {"position": 25}
+  page.GuidesLayer.CreateGuide(0, 25, 210, 25)
+  = {"added":1,"type":"horizontal","guides":2}
+add_guide {"type": "vertical", "position": 25}
+  page.GuidesLayer.CreateGuide(25, 0, 25, 297)
+  = {"added":1,"type":"vertical","guides":2}
+add_guide {"type": "vertical", "positions": [10, 20]}
+  page.GuidesLayer.CreateGuide(10, 0, 10, 297)
+  page.GuidesLayer.CreateGuide(20, 0, 20, 297)
+  = {"added":2,"type":"vertical","guides":2}
+add_guide {"type": "slanted", "x": 10, "y": 20, "angle": 45}
+  page.GuidesLayer.CreateGuideAngle(10, 20, 45)
+  = {"added":1,"type":"slanted","guides":2}
+add_guide {"type": "slanted", "x": 10, "y": 20}
+  ! Give the 'angle' of a slanted guide.
+add_guide {"type": "slanted", "position": 10, "angle": 45}
+  ! 'position' says nothing about a slanted guide, which goes by 'x', 'y' and 'angle'. Nothing was done.
+add_guide {"position": 25, "angle": 45}
+  ! 'angle' says nothing about a horizontal guide, which goes by 'position' or 'positions'. Nothing was done.
+add_guide {"position": 25, "positions": [10, 20]}
+  ! Give 'position' or 'positions', one of them.
+add_guide {"type": "round", "position": 25}
+  ! 'type' must be horizontal, vertical or slanted.
+add_guide {}
+  ! Give 'position' or 'positions'.
+list_guides {}
+  = {"count":2,"guides":[{"name":"","type":"cdrHorizontalGuide","point1X":0.0,"point1Y":50.0,"point2X":210.0,"point2Y":50.0,"angle":0.0},{"name":"","type":"cdrVerticalGuide","point1X":40.0,"point1Y":0.0,"point2X":40.0,"point2Y":297.0,"angle":0.0}]}
+list_guides {"type": "horizontal"}
+  = {"count":1,"guides":[{"name":"","type":"cdrHorizontalGuide","point1X":0.0,"point1Y":50.0,"point2X":210.0,"point2Y":50.0,"angle":0.0}]}
+list_guides {"type": "vertical"}
+  = {"count":1,"guides":[{"name":"","type":"cdrVerticalGuide","point1X":40.0,"point1Y":0.0,"point2X":40.0,"point2Y":297.0,"angle":0.0}]}
+list_guides {"type": "slanted"}
+  = {"count":0,"guides":[]}
+list_guides {"type": "round"}
+  ! 'type' must be horizontal, vertical, slanted or all.
+delete_guides {}
+  level.Delete()
+  upright.Delete()
+  = {"deleted":2}
+delete_guides {"type": "vertical"}
+  upright.Delete()
+  = {"deleted":1}
+
+# ------------------------------------------------------------ layers
+
+list_layers {}
+  = {"count":2,"layers":[{"index":1,"name":"Layer 1","visible":true,"editable":false,"printable":true,"active":true,"shapeCount":4},{"index":2,"name":"Cut","visible":true,"editable":false,"printable":false,"active":false,"shapeCount":1}]}
+create_layer {"name": "Bends"}
+  page.CreateLayer(Bends)
+  = {"created":true,"name":null}
+set_layer {"name": "Cut", "visible": false, "editable": false, "printable": false, "rename": "Laser"}
+  layers.Find(Cut)
+  cut.set_Visible(False)
+  cut.set_Editable(False)
+  cut.set_Printable(False)
+  cut.set_Name(Laser)
+  = {"name":"Cut"}
+set_layer {"name": "cut", "visible": true}
+  layers.Find(cut)
+  cut.set_Visible(True)
+  = {"name":"Cut"}
+set_layer {"name": "Cut"}
+  ! Say what to change: 'visible', 'editable', 'printable' or 'rename'.
+set_layer {"name": "Bends", "visible": true}
+  layers.Find(Bends)
+  ! No layer named 'Bends' on the active page.
+set_active_layer {"name": "Cut"}
+  layers.Find(Cut)
+  cut.Activate()
+  = {"active":"Cut"}
+set_active_layer {"name": "Bends"}
+  layers.Find(Bends)
+  ! No layer named 'Bends' on the active page.
+delete_layer {"name": "Cut"}
+  layers.Find(Cut)
+  cut.Delete()
+  = {"deleted":"Cut"}
+delete_layer {"name": "Bends"}
+  layers.Find(Bends)
+  ! No layer named 'Bends' on the active page.
+move_shapes_to_layer {"layer": "Cut", "indices": [1, 3]}
+  layers.Find(Cut)
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Add(title)
+  range.MoveToLayer(cut)
+  = {"moved":2,"layer":"Cut"}
+move_shapes_to_layer {"layer": "Layer 1", "from": "Cut", "name": "slot"}
+  layers.Find(Layer 1)
+  layers.Find(Cut)
+  app.CreateShapeRange()
+  range.Add(slot)
+  range.MoveToLayer(layer)
+  = {"moved":1,"layer":"Layer 1"}
+move_shapes_to_layer {"layer": "Bends", "all": true}
+  layers.Find(Bends)
+  ! No layer named 'Bends' on the active page.
+move_shapes_to_layer {"layer": "Cut"}
+  layers.Find(Cut)
+  app.CreateShapeRange()
+  range.Add(hole)
+  range.MoveToLayer(cut)
+  = {"moved":1,"layer":"Cut"}
+
+# ------------------------------------------------------------ what is there
+
+list_shapes {}
+  = {"layer":"Layer 1","count":4,"shapes":[{"index":1,"type":"rectangle","name":"plate","positionX":10.0,"positionY":20.0,"width":100.0,"height":50.0},{"index":2,"type":"ellipse","name":"hole","positionX":30.0,"positionY":30.0,"width":10.0,"height":20.0},{"index":3,"type":"text","name":"title","positionX":10.0,"positionY":80.0,"width":60.0,"height":10.0,"text":"Steel, steel"},{"index":4,"type":"group","name":"logo","positionX":120.0,"positionY":20.0,"width":45.0,"height":30.0}]}
+list_shapes {"layer": "Cut"}
+  layers.Find(Cut)
+  = {"layer":"Cut","count":1,"shapes":[{"index":1,"type":"curve","name":"slot","positionX":0.0,"positionY":0.0,"width":5.0,"height":40.0}]}
+list_objects {}
+  = {"layer":"Layer 1","group":null,"count":4,"objects":[{"index":1,"type":"rectangle","name":"plate","positionX":10.0,"positionY":20.0,"width":100.0,"height":50.0,"path":"Layer 1 / plate"},{"index":2,"type":"ellipse","name":"hole","positionX":30.0,"positionY":30.0,"width":10.0,"height":20.0,"path":"Layer 1 / hole"},{"index":3,"type":"text","name":"title","positionX":10.0,"positionY":80.0,"width":60.0,"height":10.0,"text":"Steel, steel","path":"Layer 1 / title"},{"index":4,"type":"group","name":"logo","positionX":120.0,"positionY":20.0,"width":45.0,"height":30.0,"path":"Layer 1 / logo","children":[{"index":1,"type":"curve","name":"mark","positionX":120.0,"positionY":20.0,"width":30.0,"height":30.0,"path":"Layer 1 / logo / mark"},{"index":2,"type":"rectangle","name":"","positionX":155.0,"positionY":20.0,"width":10.0,"height":10.0,"path":"Layer 1 / logo / [2]"}]}]}
+list_objects {"layer": "Cut"}
+  layers.Find(Cut)
+  = {"layer":"Cut","group":null,"count":1,"objects":[{"index":1,"type":"curve","name":"slot","positionX":0.0,"positionY":0.0,"width":5.0,"height":40.0,"path":"Cut / slot"}]}
+list_objects {"group": "logo"}
+  = {"layer":"Layer 1","group":"logo","count":2,"objects":[{"index":1,"type":"curve","name":"mark","positionX":120.0,"positionY":20.0,"width":30.0,"height":30.0,"path":"Layer 1 / logo / mark"},{"index":2,"type":"rectangle","name":"","positionX":155.0,"positionY":20.0,"width":10.0,"height":10.0,"path":"Layer 1 / logo / [2]"}]}
+list_objects {"group": "logo / no such"}
+  ! No object 'no such' in path 'logo / no such'.
+get_shape_info {"index": 1}
+  = {"index":1,"type":"rectangle","name":"plate","positionX":10.0,"positionY":20.0,"width":100.0,"height":50.0}
+get_shape_info {"name": "slot", "layer": "Cut"}
+  layers.Find(Cut)
+  layers.Find(Cut)
+  = {"index":1,"type":"curve","name":"slot","positionX":0.0,"positionY":0.0,"width":5.0,"height":40.0}
+get_shape_info {"name": "mark", "group": "logo"}
+  = {"index":1,"type":"curve","name":"mark","positionX":120.0,"positionY":20.0,"width":30.0,"height":30.0}
+get_shape_info {}
+  ! Say which shape: 'index' or 'name'.
+get_shape_info {"name": "no such"}
+  ! No shapes matched in layer 'Layer 1'.
+get_selection {}
+  = {"count":1,"shapes":[{"index":1,"type":"ellipse","name":"hole","positionX":30.0,"positionY":30.0,"width":10.0,"height":20.0}]}
+clear_selection {}
+  doc.ClearSelection()
+  = {"selected":0}
+select_shapes {"indices": [3, 1, 3]}
+  app.CreateShapeRange()
+  range.Add(title)
+  range.Add(plate)
+  range.CreateSelection()
+  = {"selected":2}
+select_shapes {"index": 1}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.CreateSelection()
+  = {"selected":1}
+select_shapes {"name": "plate"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.CreateSelection()
+  = {"selected":1}
+select_shapes {"type": "group"}
+  app.CreateShapeRange()
+  range.Add(logo)
+  range.CreateSelection()
+  = {"selected":1}
+select_shapes {"all": true}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Add(hole)
+  range.Add(title)
+  range.Add(logo)
+  range.CreateSelection()
+  = {"selected":4}
+select_shapes {"layer": "Cut", "all": true}
+  layers.Find(Cut)
+  app.CreateShapeRange()
+  range.Add(slot)
+  range.CreateSelection()
+  = {"selected":1}
+select_shapes {"layer": "Cut"}
+  ! 'layer' and 'group' only say where to look. Say which shapes: 'all': true for every one there, or 'indices', 'index', 'name' or 'type'.
+select_shapes {"group": "logo", "all": true}
+  ! Objects inside group 'logo' cannot be put into a CorelDRAW selection. Ungroup it first, or address the group itself.
+select_shapes {}
+  app.CreateShapeRange()
+  range.Add(hole)
+  range.CreateSelection()
+  = {"selected":1}
+set_object_name {"index": 1, "name": "sheet"}
+  layers.Find([1])
+  plate.set_Name(sheet)
+  = {"path":"Layer 1 / [1]","previousName":"plate","name":"sheet"}
+set_object_name {"index": 1, "layer": "Cut", "name": "sheet"}
+  layers.Find([1])
+  layers.Find(Cut)
+  slot.set_Name(sheet)
+  = {"path":"Cut / [1]","previousName":"slot","name":"sheet"}
+set_object_name {"path": "Layer 1 / logo / [2]", "name": "dot"}
+  layers.Find(Layer 1)
+  bare.set_Name(dot)
+  = {"path":"Layer 1 / logo / [2]","previousName":"","name":"dot"}
+set_object_name {"path": "logo / mark", "name": "dot"}
+  layers.Find(logo)
+  mark.set_Name(dot)
+  = {"path":"Layer 1 / logo / mark","previousName":"mark","name":"dot"}
+set_object_name {"path": "slot", "layer": "Cut", "name": "dot"}
+  layers.Find(slot)
+  layers.Find(Cut)
+  slot.set_Name(dot)
+  = {"path":"Cut / slot","previousName":"slot","name":"dot"}
+set_object_name {"path": "logo", "index": 1, "name": "dot"}
+  ! Say which object: 'index' or 'path', one of them.
+set_object_name {"path": "Cut", "name": "dot"}
+  layers.Find(Cut)
+  ! 'path' must name an object or a group, not just a layer.
+set_object_name {"path": "logo / [3]", "name": "dot"}
+  layers.Find(logo)
+  ! No object '[3]' in path 'logo / [3]'.
+set_object_name {"name": "dot"}
+  ! Say which object: 'index' or 'path', one of them.
+
+# ------------------------------------------------------------ drawing
+
+create_rectangle {"left": 10, "top": 60, "right": 110, "bottom": 20}
+  layer.CreateRectangle(10, 60, 110, 20, 0, 0, 0, 0)
+  = {"index":5,"type":"rectangle","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_rectangle {"left": 10, "top": 60, "right": 110, "bottom": 20, "cornerRadius": 20}
+  layer.CreateRectangle(10, 60, 110, 20, 0, 0, 0, 0)
+  made.Rectangle.SetRadius(20)
+  = {"index":5,"type":"rectangle","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_rectangle {"left": 10, "top": 60, "right": 110, "bottom": 20, "cornerRadius": 20.5}
+  ! 'cornerRadius' goes from 0 to half the shorter side.
+create_rectangle {"left": 10, "top": 60, "right": 110, "bottom": 20, "cornerRadius": -1}
+  ! 'cornerRadius' goes from 0 to half the shorter side.
+create_ellipse {"left": 10, "top": 60, "right": 110, "bottom": 20}
+  layer.CreateEllipse(10, 60, 110, 20, 0, 0, False)
+  = {"index":5,"type":"ellipse","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_line {"startX": 1, "startY": 2, "endX": 3, "endY": 4}
+  layer.CreateLineSegment(1, 2, 3, 4)
+  = {"index":5,"type":"curve","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_polygon {"cx": 50, "cy": 60, "radius": 10}
+  layer.CreatePolygon2(50, 60, 10, 6, 0, 0, False, 2)
+  = {"index":5,"type":"polygon","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_polygon {"cx": 50, "cy": 60, "radius": 10, "sides": 3}
+  layer.CreatePolygon2(50, 60, 10, 3, 0, 0, False, 2)
+  = {"index":5,"type":"polygon","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_polygon {"cx": 50, "cy": 60, "radius": 10, "sides": 500}
+  layer.CreatePolygon2(50, 60, 10, 500, 0, 0, False, 2)
+  = {"index":5,"type":"polygon","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_polygon {"cx": 50, "cy": 60, "radius": 10, "sides": 2}
+  ! 'sides' must be between 3 and 500.
+create_polygon {"cx": 50, "cy": 60, "radius": 10, "sides": 501}
+  ! 'sides' must be between 3 and 500.
+create_polygon {"cx": 50, "cy": 60, "radius": 0}
+  ! 'radius' must be positive.
+create_star {"cx": 0, "cy": 0, "radius": 10}
+  app.CreateCurve(doc)
+  curve.CreateSubPath(6.12303176911189E-16, 10)
+  path.AppendLineSegment(-2.35114100916989, 3.23606797749979, False)
+  path.AppendLineSegment(-9.51056516295153, 3.09016994374947, False)
+  path.AppendLineSegment(-3.80422606518061, -1.23606797749979, False)
+  path.AppendLineSegment(-5.87785252292473, -8.09016994374947, False)
+  path.AppendLineSegment(-7.34763812293426E-16, -4, False)
+  path.AppendLineSegment(5.87785252292473, -8.09016994374948, False)
+  path.AppendLineSegment(3.80422606518061, -1.23606797749979, False)
+  path.AppendLineSegment(9.51056516295154, 3.09016994374947, False)
+  path.AppendLineSegment(2.35114100916989, 3.23606797749979, False)
+  path.set_Closed(True)
+  layer.CreateCurve(curve)
+  = {"index":5,"type":"curve","name":null,"positionX":0.0,"positionY":0.0,"width":1.0,"height":1.0}
+create_star {"cx": 0, "cy": 0, "radius": 10, "points": 3, "innerRatio": 0.5}
+  app.CreateCurve(doc)
+  curve.CreateSubPath(6.12303176911189E-16, 10)
+  path.AppendLineSegment(-4.33012701892219, 2.5, False)
+  path.AppendLineSegment(-8.66025403784439, -5, False)
+  path.AppendLineSegment(-9.18454765366783E-16, -5, False)
+  path.AppendLineSegment(8.66025403784438, -5, False)
+  path.AppendLineSegment(4.3301270189222, 2.5, False)
+  path.set_Closed(True)
+  layer.CreateCurve(curve)
+  = {"index":5,"type":"curve","name":null,"positionX":0.0,"positionY":0.0,"width":1.0,"height":1.0}
+create_star {"cx": 0, "cy": 0, "radius": 10, "points": 2}
+  ! 'points' must be at least 3.
+create_star {"cx": 0, "cy": 0, "radius": 0}
+  ! 'radius' must be positive.
+create_star {"cx": 0, "cy": 0, "radius": 10, "innerRatio": 0}
+  ! 'innerRatio' must be between 0 and 1 (exclusive).
+create_star {"cx": 0, "cy": 0, "radius": 10, "innerRatio": 1}
+  ! 'innerRatio' must be between 0 and 1 (exclusive).
+create_spiral {"left": 10, "top": 60, "right": 50, "bottom": 20}
+  layer.CreateSpiral(10, 60, 50, 20, 4, cdrSymmetric, 30)
+  = {"index":5,"type":"curve","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_spiral {"left": 10, "top": 60, "right": 50, "bottom": 20, "revolutions": 1, "spiralType": "logarithmic", "growthRate": 50}
+  layer.CreateSpiral(10, 60, 50, 20, 1, cdrLogarithmic, 50)
+  = {"index":5,"type":"curve","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_spiral {"left": 10, "top": 60, "right": 50, "bottom": 20, "growthRate": 50}
+  ! 'growthRate' says nothing about a symmetric spiral. Nothing was done.
+create_spiral {"left": 10, "top": 60, "right": 50, "bottom": 20, "revolutions": 0}
+  ! 'revolutions' must be at least 1.
+create_spiral {"left": 10, "top": 60, "right": 50, "bottom": 20, "spiralType": "square"}
+  ! 'spiralType' must be 'symmetric' or 'logarithmic'.
+create_graph_paper {"left": 10, "top": 60, "right": 50, "bottom": 20}
+  layer.CreateGridBoxes(10, 60, 50, 20, 4, 4)
+  = {"index":5,"type":"group","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_graph_paper {"left": 10, "top": 60, "right": 50, "bottom": 20, "columns": 1, "rows": 2}
+  layer.CreateGridBoxes(10, 60, 50, 20, 1, 2)
+  = {"index":5,"type":"group","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_graph_paper {"left": 10, "top": 60, "right": 50, "bottom": 20, "columns": 0}
+  ! 'columns' and 'rows' must be at least 1.
+create_graph_paper {"left": 10, "top": 60, "right": 50, "bottom": 20, "rows": 0}
+  ! 'columns' and 'rows' must be at least 1.
+create_curve {"points": [[0, 0], [10, 0], {"x": 10, "y": 5}]}
+  app.CreateCurve(doc)
+  curve.CreateSubPath(0, 0)
+  path.AppendLineSegment(10, 0, False)
+  path.AppendLineSegment(10, 5, False)
+  layer.CreateCurve(curve)
+  = {"index":5,"type":"curve","name":null,"positionX":0.0,"positionY":0.0,"width":1.0,"height":1.0}
+create_curve {"points": [[0, 0], [10, 0], [10, 5]], "closed": true}
+  app.CreateCurve(doc)
+  curve.CreateSubPath(0, 0)
+  path.AppendLineSegment(10, 0, False)
+  path.AppendLineSegment(10, 5, False)
+  path.set_Closed(True)
+  layer.CreateCurve(curve)
+  = {"index":5,"type":"curve","name":null,"positionX":0.0,"positionY":0.0,"width":1.0,"height":1.0}
+create_curve {"points": [[0, 0], [10, 0], [10, 10], [0, 10]], "mode": "smooth", "closed": true}
+  app.CreateCurve(doc)
+  curve.CreateSubPath(0, 0)
+  path.AppendCurveSegment2(10, 0, 1.66666666666667, -1.66666666666667, 8.33333333333333, -1.66666666666667, False)
+  path.AppendCurveSegment2(10, 10, 11.6666666666667, 1.66666666666667, 11.6666666666667, 8.33333333333333, False)
+  path.AppendCurveSegment2(0, 10, 8.33333333333333, 11.6666666666667, 1.66666666666667, 11.6666666666667, False)
+  path.AppendCurveSegment2(0, 0, -1.66666666666667, 8.33333333333333, -1.66666666666667, 1.66666666666667, False)
+  path.set_Closed(True)
+  layer.CreateCurve(curve)
+  = {"index":5,"type":"curve","name":null,"positionX":0.0,"positionY":0.0,"width":1.0,"height":1.0}
+create_curve {"points": [{"x": 0, "y": 0, "c2x": 3, "c2y": 4}, {"x": 10, "y": 0, "c1x": 7, "c1y": 4}]}
+  app.CreateCurve(doc)
+  curve.CreateSubPath(0, 0)
+  path.AppendCurveSegment2(10, 0, 3, 4, 7, 4, False)
+  layer.CreateCurve(curve)
+  = {"index":5,"type":"curve","name":null,"positionX":0.0,"positionY":0.0,"width":1.0,"height":1.0}
+create_curve {"points": [{"x": 0, "y": 0, "c2x": 3, "c2y": 4}, {"x": 10, "y": 0, "c1x": 7, "c1y": 4}], "mode": "polyline"}
+  ! A polyline has no handles: 'mode' 'bezier' has, or leave out c1x, c1y, c2x and c2y.
+create_curve {"points": [{"x": 0, "y": 0, "c2x": 3}, [10, 0]]}
+  ! A handle has both of its numbers: c1x and c1y, c2x and c2y.
+create_curve {"points": [{"x": 0, "y": 0, "c1y": 3}, [10, 0]]}
+  ! A handle has both of its numbers: c1x and c1y, c2x and c2y.
+create_curve {"points": [[0, 0]]}
+  ! 'points' must contain at least two points.
+create_curve {"points": [[0, 0], [10]]}
+  ! Every point in 'points' needs an x and a y value.
+create_curve {"points": [[0, 0], {"x": 10}]}
+  ! Missing required argument 'y' in 'points' 2. Nothing was done.
+create_curve {"points": [[0, 0], [10, "far"]]}
+  ! A point coordinate is not a number.
+create_curve {"points": [[0, 0], [10, 0]], "mode": "zigzag"}
+  ! 'mode' must be 'polyline', 'smooth' or 'bezier'.
+create_connector {"from": [0, 0], "to": {"x": 10, "y": 20}}
+  app.CreateSnapPoint(0, 0)
+  app.CreateSnapPoint(10, 20)
+  layer.CreateConnectorEx(cdrConnectorStraight, app.CreateSnapPoint(), app.CreateSnapPoint())
+  = {"index":5,"type":"cdrConnectorShape","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_connector {"from": [0, 0], "to": [10, 20], "type": "rightAngle"}
+  app.CreateSnapPoint(0, 0)
+  app.CreateSnapPoint(10, 20)
+  layer.CreateRightAngleConnector(app.CreateSnapPoint(), app.CreateSnapPoint(), 0)
+  = {"index":5,"type":"cdrConnectorShape","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_connector {"from": [0, 0], "to": [10, 20], "type": "rightAngle", "cornerRadius": 2}
+  app.CreateSnapPoint(0, 0)
+  app.CreateSnapPoint(10, 20)
+  layer.CreateRightAngleConnector(app.CreateSnapPoint(), app.CreateSnapPoint(), 2)
+  = {"index":5,"type":"cdrConnectorShape","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_connector {"from": [0, 0], "to": [10, 20], "type": "bspline"}
+  app.CreateSnapPoint(0, 0)
+  app.CreateSnapPoint(10, 20)
+  layer.CreateConnectorEx(cdrConnectorBSpline, app.CreateSnapPoint(), app.CreateSnapPoint())
+  = {"index":5,"type":"cdrConnectorShape","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_connector {"from": [0, 0], "to": [10, 20], "type": "bezier"}
+  app.CreateSnapPoint(0, 0)
+  app.CreateSnapPoint(10, 20)
+  layer.CreateConnectorEx(cdrConnectorBezier, app.CreateSnapPoint(), app.CreateSnapPoint())
+  = {"index":5,"type":"cdrConnectorShape","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_connector {"from": [0, 0], "to": [10, 20], "cornerRadius": 2}
+  ! 'cornerRadius' says nothing about a connector that isn't 'rightAngle'. Nothing was done.
+create_connector {"from": [0, 0], "to": [10, 20], "type": "wavy"}
+  ! 'type' must be straight, rightAngle, bspline or bezier.
+create_dimension {"points": [[0, 0], [100, 40]]}
+  app.CreateRGBColor(0, 0, 0)
+  app.CreateSnapPoint(0, 0)
+  app.CreateSnapPoint(100, 40)
+  layer.CreateLinearDimension(cdrDimensionHorizontal, app.CreateSnapPoint(), app.CreateSnapPoint(), True, 50, 20, cdrDimensionStyleDecimal, 2, True, cdrDimensionUnitMM, cdrDimensionAboveLine, True, False, True, , , 0.2, , color, , 10, color)
+  = {"index":5,"type":"cdrLinearDimensionShape","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_dimension {"points": [[0, 0], [100, 40]], "type": "vertical", "textX": 120, "textY": 25, "precision": 0, "placement": "within"}
+  app.CreateRGBColor(0, 0, 0)
+  app.CreateSnapPoint(0, 0)
+  app.CreateSnapPoint(100, 40)
+  layer.CreateLinearDimension(cdrDimensionVertical, app.CreateSnapPoint(), app.CreateSnapPoint(), True, 120, 25, cdrDimensionStyleDecimal, 0, True, cdrDimensionUnitMM, cdrDimensionWithinLine, True, False, True, , , 0.2, , color, , 10, color)
+  = {"index":5,"type":"cdrLinearDimensionShape","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_dimension {"points": [[0, 0], [100, 40]], "type": "slanted", "precision": 9, "placement": "below", "prefix": "~", "suffix": " net", "textSize": 8}
+  app.CreateRGBColor(0, 0, 0)
+  app.CreateSnapPoint(0, 0)
+  app.CreateSnapPoint(100, 40)
+  layer.CreateLinearDimension(cdrDimensionSlanted, app.CreateSnapPoint(), app.CreateSnapPoint(), True, 50, 20, cdrDimensionStyleDecimal, 9, True, cdrDimensionUnitMM, cdrDimensionBelowLine, True, False, True, ~,  net, 0.2, , color, , 8, color)
+  = {"index":5,"type":"cdrLinearDimensionShape","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_dimension {"points": [[0, 0], [100, 0], [0, 100]], "type": "angular"}
+  app.CreateRGBColor(0, 0, 0)
+  app.CreateSnapPoint(0, 0)
+  app.CreateSnapPoint(100, 0)
+  app.CreateSnapPoint(0, 100)
+  layer.CreateAngularDimension(app.CreateSnapPoint(), app.CreateSnapPoint(), app.CreateSnapPoint(), 33.3333333333333, 33.3333333333333, 2, True, cdrDimensionUnitDegrees, False, True, , , 0.2, , color, , 10, color)
+  = {"index":5,"type":"cdrLinearDimensionShape","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_dimension {"points": [[0, 0], [100, 0], [0, 100]], "type": "angular", "textX": 20, "textY": 30}
+  app.CreateRGBColor(0, 0, 0)
+  app.CreateSnapPoint(0, 0)
+  app.CreateSnapPoint(100, 0)
+  app.CreateSnapPoint(0, 100)
+  layer.CreateAngularDimension(app.CreateSnapPoint(), app.CreateSnapPoint(), app.CreateSnapPoint(), 20, 30, 2, True, cdrDimensionUnitDegrees, False, True, , , 0.2, , color, , 10, color)
+  = {"index":5,"type":"cdrLinearDimensionShape","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_dimension {"points": [[0, 0], [100, 0], [0, 100]], "type": "angular", "placement": "below"}
+  ! 'placement' says nothing about an angular dimension. Nothing was done.
+create_dimension {"points": [[0, 0], [100, 0]], "type": "angular"}
+  ! 'points' must contain at least 3 point(s).
+create_dimension {"points": [[0, 0], [100, 0], [0, 100]]}
+  ! 'points' has 3 points, and this dimension goes by two.
+create_dimension {"points": [[0, 0]]}
+  ! 'points' must contain at least 2 point(s).
+create_dimension {"points": [[0, 0], [100, 40]], "type": "round"}
+  ! 'type' must be horizontal, vertical, slanted or angular.
+create_dimension {"points": [[0, 0], [100, 40]], "precision": -1}
+  ! 'precision' must be between 0 and 9.
+create_dimension {"points": [[0, 0], [100, 40]], "precision": 10}
+  ! 'precision' must be between 0 and 9.
+create_dimension {"points": [[0, 0], [100, 40]], "placement": "beside"}
+  ! 'placement' must be above, within or below.
+create_dimension {"points": [[0, 0], [100, 40]], "textSize": 0}
+  ! 'textSize' must be positive.
+
+# ------------------------------------------------------------ text
+
+create_text {"text": "Պողպատ", "x": 10, "y": 20}
+  layer.CreateArtisticText(10, 20, Պողպատ, cdrLanguageMixed, cdrCharSetMixed, , 0, cdrUndefined, cdrUndefined, cdrMixedFontLine, cdrLeftAlignment)
+  = {"index":5,"type":"text","name":null,"positionX":10.0,"positionY":20.0,"width":60.0,"height":10.0}
+create_text {"text": "Steel", "x": 10, "y": 20, "font": "Arial", "size": 24.5, "alignment": "center"}
+  layer.CreateArtisticText(10, 20, Steel, cdrLanguageMixed, cdrCharSetMixed, Arial, 24.5, cdrUndefined, cdrUndefined, cdrMixedFontLine, cdrCenterAlignment)
+  = {"index":5,"type":"text","name":null,"positionX":10.0,"positionY":20.0,"width":60.0,"height":10.0}
+create_text {"text": "Steel", "x": 10, "y": 20, "alignment": "right"}
+  layer.CreateArtisticText(10, 20, Steel, cdrLanguageMixed, cdrCharSetMixed, , 0, cdrUndefined, cdrUndefined, cdrMixedFontLine, cdrRightAlignment)
+  = {"index":5,"type":"text","name":null,"positionX":10.0,"positionY":20.0,"width":60.0,"height":10.0}
+create_text {"text": "Steel", "x": 10, "y": 20, "alignment": "justify"}
+  layer.CreateArtisticText(10, 20, Steel, cdrLanguageMixed, cdrCharSetMixed, , 0, cdrUndefined, cdrUndefined, cdrMixedFontLine, cdrFullJustifyAlignment)
+  = {"index":5,"type":"text","name":null,"positionX":10.0,"positionY":20.0,"width":60.0,"height":10.0}
+create_text {"text": "Steel", "x": 10, "y": 20, "alignment": "aslant"}
+  ! 'alignment' must be 'left', 'center', 'right' or 'justify'.
+create_text {"text": "Steel", "x": 10, "y": 20, "size": 0}
+  ! 'size' must be positive.
+create_paragraph_text {"left": 10, "top": 60, "right": 110, "bottom": 20, "text": "Steel"}
+  layer.CreateParagraphText(10, 60, 110, 20, Steel, cdrLanguageMixed, cdrCharSetMixed, , 0, cdrUndefined, cdrUndefined, cdrMixedFontLine, cdrLeftAlignment)
+  = {"index":5,"type":"text","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_paragraph_text {"left": 10, "top": 60, "right": 110, "bottom": 20, "text": "Steel", "font": "Arial", "size": 12, "alignment": "right"}
+  layer.CreateParagraphText(10, 60, 110, 20, Steel, cdrLanguageMixed, cdrCharSetMixed, Arial, 12, cdrUndefined, cdrUndefined, cdrMixedFontLine, cdrRightAlignment)
+  = {"index":5,"type":"text","name":"made","positionX":1.0,"positionY":2.0,"width":3.0,"height":4.0}
+create_paragraph_text {"left": 10, "top": 60, "right": 110, "bottom": 20, "text": "Steel", "size": -1}
+  ! 'size' must be positive.
+get_text {}
+  = {"count":2,"texts":[{"name":"title","isArtistic":true,"text":"Steel, steel"},{"name":"note","isArtistic":false,"text":"Cut from steel"}]}
+replace_text {"find": "teel", "replace": "tone"}
+  title.Text.Story.set_Text(Stone, stone)
+  note.Text.Story.set_Text(Cut from stone)
+  = {"shapesChanged":2,"occurrencesChanged":3}
+replace_text {"find": "wood", "replace": "stone"}
+  = {"shapesChanged":0,"occurrencesChanged":0}
+replace_text {"find": "", "replace": "stone"}
+  ! 'find' must not be empty.
+fit_text_to_path {"name": "title", "pathIndex": 2}
+  title.Text.FitToPath(hole)
+  = {"shapesChanged":1}
+fit_text_to_path {"name": "title", "pathName": "hole"}
+  title.Text.FitToPath(hole)
+  = {"shapesChanged":1}
+fit_text_to_path {"name": "title", "pathName": "title"}
+  ! The path must not be a text object.
+fit_text_to_path {"name": "title", "pathName": "no such"}
+  ! The path shape was not found.
+fit_text_to_path {"name": "plate", "pathName": "hole"}
+  ! The shape is not a text object.
+fit_text_to_path {"name": "title"}
+  ! Give 'pathIndex' or 'pathName'.
+place_text_inside {"name": "title", "containerIndex": 1}
+  plate.PlaceTextInside(title)
+  = {"placed":1,"container":"plate"}
+place_text_inside {"name": "title", "containerName": "plate"}
+  plate.PlaceTextInside(title)
+  = {"placed":1,"container":"plate"}
+place_text_inside {"name": "title", "containerName": "no such"}
+  ! The container shape was not found.
+place_text_inside {"name": "hole", "containerName": "plate"}
+  ! The shape matched by 'index'/'name' is not a text object.
+place_text_inside {"all": true, "containerName": "plate"}
+  ! One text goes into a shape, and this names 4.
+place_text_inside {"name": "title"}
+  ! Give 'containerIndex' or 'containerName'.
+convert_text_type {"name": "title", "textType": "artistic"}
+  title.Text.ConvertToArtistic()
+  = {"shapesChanged":1}
+convert_text_type {"name": "title"}
+  title.Text.ConvertToParagraph()
+  = {"shapesChanged":1}
+convert_text_type {"name": "title", "textType": "sonnet"}
+  ! 'textType' must be 'artistic' or 'paragraph'.
+convert_text_type {"name": "plate"}
+  ! The shape is not a text object.
+convert_text_to_curves {}
+  title.ConvertToCurves()
+  note.ConvertToCurves()
+  = {"converted":2}
+convert_text_to_curves {"name": "title"}
+  title.ConvertToCurves()
+  = {"converted":1}
+convert_text_to_curves {"name": "plate"}
+  ! There is no text among the chosen shapes.
+
+# ------------------------------------------------------------ fills, outlines and transparency
+
+set_fill_color {"index": 1, "color": "#FC0"}
+  app.CreateRGBColor(255, 204, 0)
+  plate.Fill.ApplyUniformFill(color)
+  = {"shapesChanged":1}
+set_fill_color {"index": 1, "color": "1A2b3C"}
+  app.CreateRGBColor(26, 43, 60)
+  plate.Fill.ApplyUniformFill(color)
+  = {"shapesChanged":1}
+set_fill_color {"index": 1, "cmyk": "0, 25.4, 90%, 120"}
+  app.CreateCMYKColor(0, 25, 90, 100)
+  plate.Fill.ApplyUniformFill(color)
+  = {"shapesChanged":1}
+set_fill_color {"index": 1, "gray": 50}
+  app.CreateGrayColor(128)
+  plate.Fill.ApplyUniformFill(color)
+  = {"shapesChanged":1}
+set_fill_color {"index": 1, "gray": 0}
+  app.CreateGrayColor(0)
+  plate.Fill.ApplyUniformFill(color)
+  = {"shapesChanged":1}
+set_fill_color {"index": 1, "color": "#FFCC0"}
+  ! 'color' must be hex like "#FFCC00" or "FFCC00".
+set_fill_color {"index": 1, "color": "#GGCC00"}
+  ! 'color' must be hex like "#FFCC00".
+set_fill_color {"index": 1, "cmyk": "0,25,90"}
+  ! 'cmyk' must be four values, e.g. "0,80,60,10".
+set_fill_color {"index": 1, "cmyk": "0,25,90,black"}
+  ! 'cmyk' contains a non-numeric value: "black".
+set_fill_color {"index": 1, "color": "#FC0", "cmyk": "0,25,90,20"}
+  ! One colour is asked for: give 'color' or 'cmyk', one of them.
+set_fill_color {"index": 1, "color": "#FC0", "gray": 50}
+  ! One colour is asked for: give 'color' or 'gray', one of them.
+set_fill_color {"index": 1, "spot": "PANTONE 286 C"}
+  palette Document palette.FindColor(PANTONE 286 C)
+  palettes.GetPalette(1)
+  palette PANTONE Solid Coated.FindColor(PANTONE 286 C)
+  plate.Fill.ApplyUniformFill(PANTONE 286 C)
+  = {"shapesChanged":1,"spot":"PANTONE 286 C","palette":"PANTONE Solid Coated"}
+set_fill_color {"index": 1, "spot": "Dieline"}
+  palette Document palette.FindColor(Dieline)
+  plate.Fill.ApplyUniformFill(Dieline)
+  = {"shapesChanged":1,"spot":"Dieline","palette":"Document palette"}
+set_fill_color {"index": 1, "spot": "PANTONE 286 C", "gray": 50}
+  ! How a spot colour looks is said by 'cmyk' or 'color', not 'gray'.
+set_fill_color {"index": 1, "spot": "PANTONE 286 C", "color": "#FC0", "cmyk": "0,25,90,20"}
+  ! One colour is asked for: give 'color' or 'cmyk', one of them.
+set_fill_color {"index": 1}
+  ! No colour given. Use 'color' (hex), 'cmyk' ("C,M,Y,K") or 'gray' (0-100).
+set_fill_gradient {"index": 1, "from": "#241238", "to": "0,25,90,20"}
+  app.CreateRGBColor(36, 18, 56)
+  app.CreateCMYKColor(0, 25, 90, 20)
+  plate.Fill.ApplyFountainFill(color, color, cdrLinearFountainFill, 90, 256, 0, 50, cdrDirectFountainFillBlend, 0, 0)
+  = {"shapesChanged":1}
+set_fill_gradient {"index": 1, "from": "#241238", "to": "#FFCC00", "gradientType": "radial", "angle": 0, "steps": 2, "midpoint": 0}
+  app.CreateRGBColor(36, 18, 56)
+  app.CreateRGBColor(255, 204, 0)
+  plate.Fill.ApplyFountainFill(color, color, cdrRadialFountainFill, 0, 2, 0, 0, cdrDirectFountainFillBlend, 0, 0)
+  = {"shapesChanged":1}
+set_fill_gradient {"index": 1, "from": "#241238", "to": "#FFCC00", "gradientType": "conical", "midpoint": 100}
+  app.CreateRGBColor(36, 18, 56)
+  app.CreateRGBColor(255, 204, 0)
+  plate.Fill.ApplyFountainFill(color, color, cdrConicalFountainFill, 90, 256, 0, 100, cdrDirectFountainFillBlend, 0, 0)
+  = {"shapesChanged":1}
+set_fill_gradient {"index": 1, "from": "#241238", "to": "#FFCC00", "gradientType": "square"}
+  app.CreateRGBColor(36, 18, 56)
+  app.CreateRGBColor(255, 204, 0)
+  plate.Fill.ApplyFountainFill(color, color, cdrSquareFountainFill, 90, 256, 0, 50, cdrDirectFountainFillBlend, 0, 0)
+  = {"shapesChanged":1}
+set_fill_gradient {"index": 1, "from": "#241238", "to": "#FFCC00", "gradientType": "wavy"}
+  app.CreateRGBColor(36, 18, 56)
+  app.CreateRGBColor(255, 204, 0)
+  ! Unknown gradient type 'wavy'.
+set_fill_gradient {"index": 1, "from": "#241238", "to": "#FFCC00", "steps": 1}
+  app.CreateRGBColor(36, 18, 56)
+  app.CreateRGBColor(255, 204, 0)
+  ! 'steps' must be at least 2.
+set_fill_gradient {"index": 1, "from": "#241238", "to": "#FFCC00", "midpoint": 101}
+  app.CreateRGBColor(36, 18, 56)
+  app.CreateRGBColor(255, 204, 0)
+  ! 'midpoint' must be between 0 and 100.
+set_fill_gradient {"index": 1, "from": "#241238", "to": "#FFCC00", "midpoint": -1}
+  app.CreateRGBColor(36, 18, 56)
+  app.CreateRGBColor(255, 204, 0)
+  ! 'midpoint' must be between 0 and 100.
+set_fill_none {"index": 1}
+  plate.Fill.ApplyNoFill()
+  = {"shapesChanged":1}
+set_fill_pattern {"index": 1}
+  app.CreateRGBColor(0, 0, 0)
+  app.CreateRGBColor(255, 255, 255)
+  plate.Fill.ApplyPatternFill(cdrTwoColorPattern, , 1, color, color, False)
+  = {"shapesChanged":1}
+set_fill_pattern {"index": 1, "patternType": "fullColor", "pattern": "bricks", "patternIndex": 3, "transformWithShape": true}
+  app.CreateRGBColor(0, 0, 0)
+  app.CreateRGBColor(255, 255, 255)
+  plate.Fill.ApplyPatternFill(cdrFullColorPattern, bricks, 3, color, color, True)
+  = {"shapesChanged":1}
+set_fill_pattern {"index": 1, "foreground": "#FFCC00", "background": "0,0,0,100"}
+  app.CreateRGBColor(255, 204, 0)
+  app.CreateCMYKColor(0, 0, 0, 100)
+  plate.Fill.ApplyPatternFill(cdrTwoColorPattern, , 1, color, color, False)
+  = {"shapesChanged":1}
+set_fill_pattern {"index": 1, "patternType": "fullColor", "foreground": "#FFCC00"}
+  ! 'foreground' says nothing about a pattern with colours of its own. Nothing was done.
+set_fill_pattern {"index": 1, "patternType": "bitmap", "background": "#FFCC00"}
+  ! 'background' says nothing about a pattern with colours of its own. Nothing was done.
+set_fill_pattern {"index": 1, "patternType": "bitmap"}
+  app.CreateRGBColor(0, 0, 0)
+  app.CreateRGBColor(255, 255, 255)
+  plate.Fill.ApplyPatternFill(cdrBitmapPattern, , 1, color, color, False)
+  = {"shapesChanged":1}
+set_fill_pattern {"index": 1, "patternType": "striped"}
+  ! 'patternType' must be twoColor, fullColor or bitmap.
+set_fill_texture {"index": 1, "library": "Samples 5", "texture": "Water 2C"}
+  plate.Fill.ApplyTextureFill(Water 2C, Samples 5)
+  = {"shapesChanged":1}
+set_fill_texture {"index": 1, "texture": "Water 2C"}
+  plate.Fill.ApplyTextureFill(Water 2C, )
+  = {"shapesChanged":1}
+set_fill_postscript {"index": 1, "fill": "Bars"}
+  plate.Fill.ApplyPostscriptFill(Bars)
+  = {"shapesChanged":1}
+set_fill_postscript {"index": 1, "fillIndex": 4}
+  plate.Fill.ApplyPostscriptFill(4)
+  = {"shapesChanged":1}
+set_fill_postscript {"index": 1, "fill": "Bars", "fillIndex": 4}
+  ! Give 'fill' or a positive 'fillIndex', one of them.
+set_fill_postscript {"index": 1}
+  ! Give 'fill' or a positive 'fillIndex', one of them.
+set_outline_color {"index": 1, "color": "#FFCC00"}
+  app.CreateRGBColor(255, 204, 0)
+  plate.Outline.set_Type(cdrOutline)
+  plate.Outline.set_Color(color)
+  = {"shapesChanged":1}
+set_outline_color {"index": 1, "cmyk": "0,25,90,20"}
+  app.CreateCMYKColor(0, 25, 90, 20)
+  plate.Outline.set_Type(cdrOutline)
+  plate.Outline.set_Color(color)
+  = {"shapesChanged":1}
+set_outline_color {"index": 1, "gray": 100}
+  app.CreateGrayColor(255)
+  plate.Outline.set_Type(cdrOutline)
+  plate.Outline.set_Color(color)
+  = {"shapesChanged":1}
+set_outline_color {"index": 1, "spot": "PANTONE 286 C"}
+  palette Document palette.FindColor(PANTONE 286 C)
+  palettes.GetPalette(1)
+  palette PANTONE Solid Coated.FindColor(PANTONE 286 C)
+  plate.Outline.set_Type(cdrOutline)
+  plate.Outline.set_Color(PANTONE 286 C)
+  = {"shapesChanged":1,"spot":"PANTONE 286 C","palette":"PANTONE Solid Coated"}
+set_outline_width {"index": 1, "width": 0.5}
+  plate.Outline.set_Type(cdrOutline)
+  plate.Outline.set_Width(0.5)
+  = {"shapesChanged":1}
+set_outline_width {"index": 1, "width": 0}
+  ! 'width' must be greater than zero.
+set_outline_none {"index": 1}
+  plate.Outline.set_Type(cdrNoOutline)
+  = {"shapesChanged":1}
+list_arrowheads {}
+  = {"count":3,"arrowheads":[{"index":1,"name":"Arrowhead 1","displayName":"Open"},{"index":2,"name":"Arrowhead 2","displayName":"Filled"},{"index":3,"name":"Arrowhead 3","displayName":"Round"}]}
+set_outline_arrow {"index": 1, "start": "2"}
+  plate.Outline.set_StartArrow(head2)
+  = {"shapesChanged":1,"shapes":[{"name":"plate","startArrow":"Arrowhead 3","endArrow":"Arrowhead 2"}]}
+set_outline_arrow {"index": 1, "end": "arrowhead 3"}
+  plate.Outline.set_EndArrow(head3)
+  = {"shapesChanged":1,"shapes":[{"name":"plate","startArrow":"Arrowhead 3","endArrow":"Arrowhead 2"}]}
+set_outline_arrow {"index": 1, "start": "Open", "end": "round"}
+  plate.Outline.set_StartArrow(head1)
+  plate.Outline.set_EndArrow(head3)
+  = {"shapesChanged":1,"shapes":[{"name":"plate","startArrow":"Arrowhead 3","endArrow":"Arrowhead 2"}]}
+set_outline_arrow {"index": 1, "start": "none"}
+  plate.Outline.set_Type(cdrNoOutline)
+  plate.Outline.set_Type(cdrOutline)
+  plate.Outline.set_Width(0.5)
+  plate.Outline.set_Color(plate.Outline.Color)
+  plate.Outline.set_Style(plate.Outline.Style)
+  plate.Outline.set_BehindFill(False)
+  plate.Outline.set_ScaleWithShape(False)
+  plate.Outline.set_LineCaps(cdrOutlineButtLineCaps)
+  plate.Outline.set_LineJoin(cdrOutlineMiterLineJoin)
+  plate.Outline.set_NibAngle(0)
+  plate.Outline.set_NibStretch(0)
+  plate.Outline.set_DashDotLength(0)
+  plate.Outline.set_PenWidth(0)
+  plate.Outline.set_MiterLimit(45)
+  plate.Outline.set_EndArrow(head2)
+  = {"shapesChanged":1,"shapes":[{"name":"plate","startArrow":"Arrowhead 3","endArrow":"Arrowhead 2"}]}
+set_outline_arrow {"index": 1, "end": "none"}
+  plate.Outline.set_Type(cdrNoOutline)
+  plate.Outline.set_Type(cdrOutline)
+  plate.Outline.set_Width(0.5)
+  plate.Outline.set_Color(plate.Outline.Color)
+  plate.Outline.set_Style(plate.Outline.Style)
+  plate.Outline.set_BehindFill(False)
+  plate.Outline.set_ScaleWithShape(False)
+  plate.Outline.set_LineCaps(cdrOutlineButtLineCaps)
+  plate.Outline.set_LineJoin(cdrOutlineMiterLineJoin)
+  plate.Outline.set_NibAngle(0)
+  plate.Outline.set_NibStretch(0)
+  plate.Outline.set_DashDotLength(0)
+  plate.Outline.set_PenWidth(0)
+  plate.Outline.set_MiterLimit(45)
+  plate.Outline.set_StartArrow(head3)
+  = {"shapesChanged":1,"shapes":[{"name":"plate","startArrow":"Arrowhead 3","endArrow":"Arrowhead 2"}]}
+set_outline_arrow {"index": 3, "start": "1"}
+  title.Outline.set_Type(cdrOutline)
+  title.Outline.set_StartArrow(head1)
+  = {"shapesChanged":1,"shapes":[{"name":"title","startArrow":"Arrowhead 1","endArrow":null}]}
+set_outline_arrow {"index": 3, "start": "none"}
+  = {"shapesChanged":1,"shapes":[{"name":"title","startArrow":null,"endArrow":null}]}
+set_outline_arrow {"index": 1, "start": "4"}
+  ! No arrowhead at index 4 (CorelDRAW has 3).
+set_outline_arrow {"index": 1, "start": "0"}
+  ! No arrowhead at index 0 (CorelDRAW has 3).
+set_outline_arrow {"index": 1, "start": "bow"}
+  ! Unknown arrowhead 'bow'. Call list_arrowheads for the available names.
+set_outline_arrow {"index": 1}
+  ! Give 'start' and/or 'end' (a name, index or 'none').
+set_transparency {"index": 1, "percent": 0}
+  plate.Transparency.ApplyUniformTransparency(0)
+  = {"shapesChanged":1}
+set_transparency {"index": 1, "percent": 100}
+  plate.Transparency.ApplyUniformTransparency(100)
+  = {"shapesChanged":1}
+set_transparency {"index": 1, "percent": 0.5}
+  ! 'percent' must be a whole number between 0 and 100.
+set_transparency {"index": 1, "percent": -1}
+  ! 'percent' must be a whole number between 0 and 100.
+set_transparency {"index": 1, "percent": 101}
+  ! 'percent' must be a whole number between 0 and 100.
+clear_transparency {"index": 1}
+  plate.Transparency.ApplyNoTransparency()
+  = {"shapesChanged":1}
+get_shape_color {"indices": [1, 2, 3]}
+  plate.Fill.UniformColor.GetCopy()
+  plate.Fill.UniformColor.GetCopy().ConvertToRGB()
+  plate.Fill.UniformColor.GetCopy()
+  plate.Fill.UniformColor.GetCopy().ConvertToCMYK()
+  plate.Outline.Color.GetCopy()
+  plate.Outline.Color.GetCopy().ConvertToRGB()
+  plate.Outline.Color.GetCopy()
+  plate.Outline.Color.GetCopy().ConvertToCMYK()
+  hole.Fill.Fountain.StartColor.GetCopy()
+  hole.Fill.Fountain.StartColor.GetCopy().ConvertToRGB()
+  hole.Fill.Fountain.StartColor.GetCopy()
+  hole.Fill.Fountain.StartColor.GetCopy().ConvertToCMYK()
+  hole.Fill.Fountain.EndColor.GetCopy()
+  hole.Fill.Fountain.EndColor.GetCopy().ConvertToRGB()
+  hole.Fill.Fountain.EndColor.GetCopy()
+  hole.Fill.Fountain.EndColor.GetCopy().ConvertToCMYK()
+  hole.Outline.Color.GetCopy()
+  hole.Outline.Color.GetCopy().ConvertToRGB()
+  hole.Outline.Color.GetCopy()
+  hole.Outline.Color.GetCopy().ConvertToCMYK()
+  title.Fill.Pattern.FrontColor.GetCopy()
+  title.Fill.Pattern.FrontColor.GetCopy().ConvertToRGB()
+  title.Fill.Pattern.FrontColor.GetCopy()
+  title.Fill.Pattern.FrontColor.GetCopy().ConvertToCMYK()
+  title.Fill.Pattern.BackColor.GetCopy()
+  title.Fill.Pattern.BackColor.GetCopy().ConvertToRGB()
+  title.Fill.Pattern.BackColor.GetCopy()
+  title.Fill.Pattern.BackColor.GetCopy().ConvertToCMYK()
+  title.Outline.Color.GetCopy()
+  title.Outline.Color.GetCopy().ConvertToRGB()
+  title.Outline.Color.GetCopy()
+  title.Outline.Color.GetCopy().ConvertToCMYK()
+  = {"count":3,"shapes":[{"name":"plate","type":"rectangle","fillType":"cdrUniformFill","fill":{"color":{"model":"0","hex":null,"rgb":[0,0,0],"cmyk":[0,0,0,0]}},"filled":true,"outlineType":"cdrOutline","outlineWidth":0.5,"outline":{"color":{"model":"0","hex":null,"rgb":[0,0,0],"cmyk":[0,0,0,0]},"style":"plate.Outline.Style","startArrow":"Arrowhead 3","endArrow":"Arrowhead 2"},"outlined":true,"transparency":"cdrNoTransparency","transparencyUniform":0,"transparencyFrozen":false,"transparencyAppliedTo":"cdrApplyToFill","transparencyMergeMode":"cdrMergeNormal"},{"name":"hole","type":"ellipse","fillType":"cdrFountainFill","fill":{"from":{"model":"0","hex":null,"rgb":[0,0,0],"cmyk":[0,0,0,0]},"to":{"model":"0","hex":null,"rgb":[0,0,0],"cmyk":[0,0,0,0]},"angle":90.0,"midpoint":50},"filled":true,"outlineType":"cdrOutline","outlineWidth":0.0,"outline":{"color":{"model":"0","hex":null,"rgb":[0,0,0],"cmyk":[0,0,0,0]},"style":"hole.Outline.Style","startArrow":null,"endArrow":null},"outlined":true,"transparency":"cdrNoTransparency","transparencyUniform":0,"transparencyFrozen":false,"transparencyAppliedTo":"cdrApplyToFill","transparencyMergeMode":"cdrMergeNormal"},{"name":"title","type":"text","fillType":"cdrPatternFill","fill":{"front":{"model":"0","hex":null,"rgb":[0,0,0],"cmyk":[0,0,0,0]},"back":{"model":"0","hex":null,"rgb":[0,0,0],"cmyk":[0,0,0,0]}},"filled":true,"outlineType":"cdrNoOutline","outlineWidth":0.0,"outline":{"color":{"model":"0","hex":null,"rgb":[0,0,0],"cmyk":[0,0,0,0]},"style":"title.Outline.Style","startArrow":null,"endArrow":null},"outlined":false,"transparency":"cdrNoTransparency","transparencyUniform":0,"transparencyFrozen":false,"transparencyAppliedTo":"cdrApplyToFill","transparencyMergeMode":"cdrMergeNormal"}]}
+get_shape_color {"group": "logo", "all": true}
+  mark.Outline.Color.GetCopy()
+  mark.Outline.Color.GetCopy().ConvertToRGB()
+  mark.Outline.Color.GetCopy()
+  mark.Outline.Color.GetCopy().ConvertToCMYK()
+  bare.Outline.Color.GetCopy()
+  bare.Outline.Color.GetCopy().ConvertToRGB()
+  bare.Outline.Color.GetCopy()
+  bare.Outline.Color.GetCopy().ConvertToCMYK()
+  = {"count":2,"shapes":[{"name":"mark","type":"curve","fillType":"cdrTextureFill","fill":{"library":null,"texture":null},"filled":true,"outlineType":"cdrNoOutline","outlineWidth":0.0,"outline":{"color":{"model":"0","hex":null,"rgb":[0,0,0],"cmyk":[0,0,0,0]},"style":"mark.Outline.Style","startArrow":null,"endArrow":null},"outlined":false,"transparency":"cdrNoTransparency","transparencyUniform":0,"transparencyFrozen":false,"transparencyAppliedTo":"cdrApplyToFill","transparencyMergeMode":"cdrMergeNormal"},{"name":"","type":"rectangle","fillType":"cdrPostscriptFill","fill":{"name":null},"filled":true,"outlineType":"cdrNoOutline","outlineWidth":0.0,"outline":{"color":{"model":"0","hex":null,"rgb":[0,0,0],"cmyk":[0,0,0,0]},"style":"bare.Outline.Style","startArrow":null,"endArrow":null},"outlined":false,"transparency":"cdrNoTransparency","transparencyUniform":0,"transparencyFrozen":false,"transparencyAppliedTo":"cdrApplyToFill","transparencyMergeMode":"cdrMergeNormal"}]}
+
+# ------------------------------------------------------------ place, size and order
+
+set_shape_position {"index": 1, "x": 5, "y": 6}
+  plate.SetPositionEx(cdrBottomLeft, 5, 6)
+  = {"index":1,"type":"rectangle","name":"plate","positionX":10.0,"positionY":20.0,"width":100.0,"height":50.0}
+set_shape_position {"name": "slot", "layer": "Cut", "x": 5, "y": 6}
+  layers.Find(Cut)
+  layers.Find(Cut)
+  slot.SetPositionEx(cdrBottomLeft, 5, 6)
+  = {"index":1,"type":"curve","name":"slot","positionX":0.0,"positionY":0.0,"width":5.0,"height":40.0}
+set_shape_position {"name": "mark", "group": "logo", "x": 5, "y": 6}
+  mark.SetPositionEx(cdrBottomLeft, 5, 6)
+  = {"index":1,"type":"curve","name":"mark","positionX":120.0,"positionY":20.0,"width":30.0,"height":30.0}
+set_shape_position {"x": 5, "y": 6}
+  ! Say which shape: 'index' or 'name'.
+set_shape_size {"index": 1, "width": 200, "height": 100}
+  plate.SetSizeEx(10, 20, 200, 100)
+  = {"shapesChanged":1}
+set_shape_size {"index": 1, "width": 0, "height": 100}
+  ! 'width' and 'height' must be positive.
+set_shape_size {"index": 1, "width": 200, "height": 0}
+  ! 'width' and 'height' must be positive.
+scale_shape {"index": 1, "factor": 2}
+  plate.SetSizeEx(60, 45, 200, 100)
+  = {"shapesChanged":1}
+scale_shape {"index": 1, "factor": 2, "factorY": 0.5}
+  plate.SetSizeEx(60, 45, 200, 25)
+  = {"shapesChanged":1}
+scale_shape {"index": 1, "factor": 0}
+  ! 'factor' must be positive.
+scale_shape {"index": 1, "factor": 2, "factorY": 0}
+  ! 'factorY' must be positive.
+move_shape {"index": 1, "dx": 5, "dy": -6}
+  plate.Move(5, -6)
+  = {"shapesChanged":1}
+move_shape {"index": 1, "dx": 5}
+  plate.Move(5, 0)
+  = {"shapesChanged":1}
+move_shape {"index": 1, "dy": 5}
+  plate.Move(0, 5)
+  = {"shapesChanged":1}
+move_shape {"index": 1}
+  ! Give 'dx' and/or 'dy'.
+rotate_shape {"index": 1, "angle": 30}
+  plate.RotateEx(30, 60, 45)
+  = {"shapesChanged":1}
+rotate_shape {"index": 1, "angle": 30, "centerX": 0, "centerY": 10}
+  plate.RotateEx(30, 0, 10)
+  = {"shapesChanged":1}
+rotate_shape {"index": 1, "angle": 30, "centerX": 0}
+  ! Give both 'centerX' and 'centerY', or neither.
+rotate_shape {"index": 1, "angle": 30, "centerY": 0}
+  ! Give both 'centerX' and 'centerY', or neither.
+skew_shape {"index": 1, "angleX": 10}
+  plate.SkewEx(10, 0, 60, 45)
+  = {"shapesChanged":1}
+skew_shape {"index": 1, "angleY": 10}
+  plate.SkewEx(0, 10, 60, 45)
+  = {"shapesChanged":1}
+skew_shape {"index": 1}
+  ! Give 'angleX' and/or 'angleY'.
+align_shapes {"indices": [1, 3], "align": "right"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Add(title)
+  range.AlignToPage(cdrAlignRight, cdrTextAlignBoundingBox)
+  = {"aligned":2,"align":"right","to":"page"}
+align_shapes {"index": 1}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.AlignToPage(cdrAlignLeft, cdrTextAlignBoundingBox)
+  = {"aligned":1,"align":"left","to":"page"}
+align_shapes {"index": 1, "align": "hcenter", "to": "pagecenter"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.AlignToPageCenter(cdrAlignHCenter, cdrTextAlignBoundingBox)
+  = {"aligned":1,"align":"hcenter","to":"pagecenter"}
+align_shapes {"index": 1, "align": "top"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.AlignToPage(cdrAlignTop, cdrTextAlignBoundingBox)
+  = {"aligned":1,"align":"top","to":"page"}
+align_shapes {"index": 1, "align": "bottom"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.AlignToPage(cdrAlignBottom, cdrTextAlignBoundingBox)
+  = {"aligned":1,"align":"bottom","to":"page"}
+align_shapes {"index": 1, "align": "vcenter"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.AlignToPage(cdrAlignVCenter, cdrTextAlignBoundingBox)
+  = {"aligned":1,"align":"vcenter","to":"page"}
+align_shapes {"index": 1, "align": "middle"}
+  ! Unknown align 'middle'.
+align_shapes {"index": 1, "to": "margin"}
+  ! 'to' must be 'page' or 'pagecenter'.
+align_shapes {"group": "logo", "all": true}
+  ! Objects inside group 'logo' cannot be put into a CorelDRAW selection. Ungroup it first, or address the group itself.
+order_shape {"indices": [1, 3]}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Add(title)
+  range.OrderToFront()
+  = {"shapesChanged":2}
+order_shape {"index": 1, "position": "back"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.OrderToBack()
+  = {"shapesChanged":1}
+order_shape {"index": 1, "position": "forward"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.OrderForwardOne()
+  = {"shapesChanged":1}
+order_shape {"index": 1, "position": "backward"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.OrderBackOne()
+  = {"shapesChanged":1}
+order_shape {"index": 1, "position": "sideways"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  ! Unknown position 'sideways'.
+duplicate_shape {"indices": [1, 3], "count": 2, "offsetX": 10, "offsetY": 5}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Add(title)
+  range.Duplicate(10, 5)
+  range.Duplicate().Duplicate(10, 5)
+  = {"duplicated":4,"from":2}
+duplicate_shape {"index": 1}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Duplicate(0, 0)
+  = {"duplicated":1,"from":1}
+duplicate_shape {"index": 1, "count": 0}
+  ! 'count' must be between 1 and 500.
+duplicate_shape {"index": 1, "count": 501}
+  ! 'count' must be between 1 and 500.
+clone_shape {"indices": [1, 3], "offsetX": 10, "offsetY": 5}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Add(title)
+  range.Clone(10, 5)
+  = {"cloned":2,"clones":[{"index":1,"type":"curve","name":"slot","positionX":0.0,"positionY":0.0,"width":5.0,"height":40.0},{"index":1,"type":"rectangle","name":"plate","positionX":10.0,"positionY":20.0,"width":100.0,"height":50.0}]}
+delete_shape {"indices": [1, 3]}
+  plate.Delete()
+  title.Delete()
+  = {"deleted":2,"remaining":4}
+delete_shape {"layer": "Cut", "all": true}
+  layers.Find(Cut)
+  layers.Find(Cut)
+  slot.Delete()
+  = {"deleted":1,"remaining":1}
+delete_shape {}
+  ! Say which shapes: 'index', 'indices', 'name', 'type' or 'all'.
+set_locked {"index": 1, "locked": true}
+  plate.set_Locked(True)
+  = {"locked":true,"shapesChanged":1}
+set_locked {"index": 1, "locked": false}
+  plate.set_Locked(False)
+  = {"locked":false,"shapesChanged":1}
+
+# ------------------------------------------------------------ groups, symbols and frames
+
+group_shapes {"indices": [1, 3]}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Add(title)
+  range.Group()
+  = {"grouped":2,"name":"logo"}
+group_shapes {"index": 1}
+  ! Grouping needs at least two shapes.
+ungroup_shapes {"name": "logo"}
+  app.CreateShapeRange()
+  range.Add(logo)
+  range.Ungroup()
+  = {"ungrouped":1,"children":2,"deep":false}
+ungroup_shapes {"path": "Layer 1 / logo", "deep": true}
+  layers.Find(Layer 1)
+  app.CreateShapeRange()
+  range.Add(logo)
+  range.UngroupAll()
+  = {"ungrouped":1,"children":2,"deep":true}
+ungroup_shapes {"path": "slot", "layer": "Cut"}
+  layers.Find(Cut)
+  layers.Find(slot)
+  ! None of the matched shapes is a group. Give a group path, or select a group.
+ungroup_shapes {"path": "logo", "index": 1}
+  ! Say which group by its 'path' or by the selector, one of them.
+ungroup_shapes {"path": "mark", "group": "logo"}
+  ! Say which group by its 'path' or by the selector, one of them.
+convert_to_symbol {"indices": [1, 3], "symbol": "bolt"}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Add(title)
+  range.ConvertToSymbol(bolt)
+  = {"converted":2,"symbol":"bolt (2)"}
+revert_symbol_to_shapes {"all": true}
+  title.Symbol.RevertToShapes()
+  = {"reverted":1}
+revert_symbol_to_shapes {"index": 1}
+  ! None of the matched shapes is a symbol instance.
+place_in_powerclip {"indices": [2, 3], "containerIndex": 1}
+  app.CreateShapeRange()
+  range.Add(hole)
+  range.Add(title)
+  range.AddToPowerClip(plate, cdrTrue)
+  = {"placed":2,"container":"plate"}
+place_in_powerclip {"indices": [2, 3], "containerName": "plate", "center": false, "lock": true}
+  app.CreateShapeRange()
+  range.Add(hole)
+  range.Add(title)
+  range.AddToPowerClip(plate, cdrFalse)
+  plate.PowerClip.set_ContentsLocked(True)
+  = {"placed":2,"container":"plate"}
+place_in_powerclip {"index": 2, "containerName": "no such"}
+  ! The source/container shape was not found on the active layer.
+place_in_powerclip {"index": 2}
+  ! Give 'containerIndex' or 'containerName'.
+extract_powerclip {"all": true}
+  plate.PowerClip.ExtractShapes()
+  = {"extracted":1}
+extract_powerclip {"index": 1}
+  plate.PowerClip.ExtractShapes()
+  = {"extracted":1}
+copy_properties {"indices": [1, 2], "sourceIndex": 3}
+  plate.CopyPropertiesFrom(title, 7)
+  hole.CopyPropertiesFrom(title, 7)
+  = {"copied":1,"from":"title"}
+copy_properties {"index": 1, "sourceName": "title", "fill": false, "outlineColor": false, "outlinePen": false, "textAttrs": true}
+  plate.CopyPropertiesFrom(title, cdrCopyTextAttrs)
+  = {"copied":1,"from":"title"}
+copy_properties {"index": 1, "sourceIndex": 3, "fill": false, "outlineColor": false, "outlinePen": false}
+  ! Nothing selected to copy.
+copy_properties {"index": 1}
+  ! Give 'sourceIndex' or 'sourceName'.
+
+# ------------------------------------------------------------ one shape by others
+
+combine_shapes {"indices": [1, 2]}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Add(hole)
+  range.Combine()
+  = {"combined":2,"result":{"index":1,"type":"curve","name":"slot","positionX":0.0,"positionY":0.0,"width":5.0,"height":40.0}}
+combine_shapes {"index": 1}
+  ! Select at least two shapes first, or pass 'indices' with at least two entries.
+break_apart_shapes {"index": 1}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.BreakApartEx()
+  = {"brokenApart":1,"into":2}
+weld_shapes {"indices": [1, 2, 3]}
+  plate.Weld(hole, False, False)
+  hole.Weld(title, False, False)
+  = {"operation":"weld","shapes":3,"result":{"index":1,"type":"curve","name":"slot","positionX":0.0,"positionY":0.0,"width":5.0,"height":40.0}}
+intersect_shapes {"indices": [1, 2]}
+  plate.Intersect(hole, False, False)
+  = {"operation":"intersect","shapes":2,"result":{"index":2,"type":"ellipse","name":"hole","positionX":30.0,"positionY":30.0,"width":10.0,"height":20.0}}
+intersect_shapes {"indices": [3, 1]}
+  title.Intersect(plate, False, False)
+  = {"operation":"intersect","shapes":2,"result":{"index":-1,"type":"cdrNoShape","name":null,"positionX":0.0,"positionY":0.0,"width":0.0,"height":0.0}}
+trim_shapes {"indices": [1, 2, 3]}
+  plate.Trim(hole, True, False)
+  plate.Trim(title, True, False)
+  plate.Delete()
+  = {"operation":"trim","cut":2,"results":[{"index":1,"type":"curve","name":"slot","positionX":0.0,"positionY":0.0,"width":5.0,"height":40.0},{"index":1,"type":"curve","name":"slot","positionX":0.0,"positionY":0.0,"width":5.0,"height":40.0}]}
+trim_shapes {"indices": [3, 1]}
+  title.Trim(plate, True, False)
+  title.Delete()
+  = {"operation":"trim","cut":1,"results":[{"index":-1,"type":"cdrNoShape","name":null,"positionX":0.0,"positionY":0.0,"width":0.0,"height":0.0}]}
+fillet_shape {"index": 1, "radius": 5}
+  plate.Fillet(5, True)
+  = {"shapesChanged":1}
+fillet_shape {"index": 1, "radius": 0}
+  ! 'radius' must be positive.
+chamfer_shape {"index": 1, "distanceA": 5}
+  plate.Chamfer(5, 5, True)
+  = {"shapesChanged":1}
+chamfer_shape {"index": 1, "distanceA": 5, "distanceB": 8}
+  plate.Chamfer(5, 8, True)
+  = {"shapesChanged":1}
+chamfer_shape {"index": 1, "distanceA": 0}
+  ! Chamfer distances must be positive.
+chamfer_shape {"index": 1, "distanceA": 5, "distanceB": 0}
+  ! Chamfer distances must be positive.
+scallop_shape {"index": 1, "radius": 5}
+  app.CreateShapeRange()
+  range.Add(plate)
+  range.Scallop(5, True)
+  = {"scalloped":1}
+scallop_shape {"index": 1, "radius": 0}
+  ! 'radius' must be positive.
+
+# ------------------------------------------------------------ effects
+
+blend_shapes {"indices": [1, 3]}
+  title.CreateBlend(plate, 20, cdrDirectFountainFillBlend, cdrBlendSteps, 0, 0, False, , False, 0, 0, False)
+  = {"blended":2,"steps":20}
+blend_shapes {"indices": [1, 3], "steps": 1, "angle": 90, "loop": true}
+  title.CreateBlend(plate, 1, cdrDirectFountainFillBlend, cdrBlendSteps, 0, 90, True, , False, 0, 0, False)
+  = {"blended":2,"steps":1}
+blend_shapes {"indices": [1, 3], "pathIndex": 2, "spacing": 5, "fullPath": true, "rotateShapes": true}
+  title.CreateBlend(plate, 20, cdrDirectFountainFillBlend, cdrBlendSpacing, 5, 0, False, hole, True, 0, 0, False)
+  title.CreateBlend().Blend.set_FullPath(True)
+  = {"blended":2,"spacing":5.0}
+blend_shapes {"indices": [1, 3], "pathName": "hole", "steps": 5}
+  title.CreateBlend(plate, 5, cdrDirectFountainFillBlend, cdrBlendSteps, 0, 0, False, hole, False, 0, 0, False)
+  = {"blended":2,"steps":5}
+blend_shapes {"indices": [1, 3], "pathName": "no such"}
+  ! The path shape was not found.
+blend_shapes {"indices": [1, 3], "spacing": 5}
+  ! 'spacing' says nothing about a blend without 'pathIndex' or 'pathName'. Nothing was done.
+blend_shapes {"indices": [1, 3], "fullPath": true, "rotateShapes": true}
+  ! 'fullPath', 'rotateShapes' says nothing about a blend without 'pathIndex' or 'pathName'. Nothing was done.
+blend_shapes {"indices": [1, 3], "pathIndex": 2, "spacing": 5, "steps": 5}
+  ! 'steps' says nothing about a blend by 'spacing'. Nothing was done.
+blend_shapes {"indices": [1, 3], "pathIndex": 2, "spacing": 0}
+  ! 'spacing' must be positive.
+blend_shapes {"indices": [1, 3], "steps": 0}
+  ! 'steps' must be at least 1.
+blend_shapes {"indices": [1, 3], "loop": true}
+  ! 'loop' says nothing about a blend without an 'angle'. Nothing was done.
+blend_shapes {"indices": [1, 2, 3]}
+  ! Blend needs exactly two shapes; pass 'indices' with two entries or select exactly two.
+contour_shape {"index": 1}
+  plate.CreateContour(cdrContourInside, 1, 3, cdrDirectFountainFillBlend, , , , 0, 0, cdrContourSquareCap, cdrContourCornerMiteredOffsetBevel, 0)
+  = {"shapesChanged":1}
+contour_shape {"index": 1, "direction": "outside", "offset": 2.5, "steps": 1, "corners": "round"}
+  plate.CreateContour(cdrContourOutside, 2.5, 1, cdrDirectFountainFillBlend, , , , 0, 0, cdrContourRoundCap, cdrContourCornerRound, 0)
+  = {"shapesChanged":1}
+contour_shape {"index": 1, "direction": "toCenter", "corners": "bevel"}
+  plate.CreateContour(cdrContourToCenter, 1, 3, cdrDirectFountainFillBlend, , , , 0, 0, cdrContourButtCap, cdrContourCornerBevel, 0)
+  = {"shapesChanged":1}
+contour_shape {"index": 1, "direction": "beside"}
+  ! 'direction' must be inside, outside or toCenter.
+contour_shape {"index": 1, "corners": "sharp"}
+  ! 'corners' must be mitered, round or bevel.
+contour_shape {"index": 1, "offset": 0}
+  ! 'offset' must be positive.
+contour_shape {"index": 1, "steps": 0}
+  ! 'steps' must be at least 1.
+drop_shadow {"index": 1}
+  app.CreateRGBColor(0, 0, 0)
+  plate.CreateDropShadow(cdrDropShadowFlat, 50, 15, 2, -2, color, cdrFeatherGaussianBlur, cdrEdgeLinear, -45, 1, 0, cdrMergeNormal)
+  = {"shapesChanged":1}
+drop_shadow {"index": 1, "shadowType": "bottom", "opacity": 0, "feather": 0, "offsetX": 1, "offsetY": -1, "color": "#102030"}
+  app.CreateRGBColor(16, 32, 48)
+  plate.CreateDropShadow(cdrDropShadowBottom, 0, 0, 1, -1, color, cdrFeatherGaussianBlur, cdrEdgeLinear, -45, 1, 0, cdrMergeNormal)
+  = {"shapesChanged":1}
+drop_shadow {"index": 1, "shadowType": "top", "opacity": 100, "feather": 100, "cmyk": "0,0,0,100"}
+  app.CreateCMYKColor(0, 0, 0, 100)
+  plate.CreateDropShadow(cdrDropShadowTop, 100, 100, 2, -2, color, cdrFeatherGaussianBlur, cdrEdgeLinear, -45, 1, 0, cdrMergeNormal)
+  = {"shapesChanged":1}
+drop_shadow {"index": 1, "shadowType": "left", "gray": 50}
+  app.CreateGrayColor(128)
+  plate.CreateDropShadow(cdrDropShadowLeft, 50, 15, 2, -2, color, cdrFeatherGaussianBlur, cdrEdgeLinear, -45, 1, 0, cdrMergeNormal)
+  = {"shapesChanged":1}
+drop_shadow {"index": 1, "shadowType": "right"}
+  app.CreateRGBColor(0, 0, 0)
+  plate.CreateDropShadow(cdrDropShadowRight, 50, 15, 2, -2, color, cdrFeatherGaussianBlur, cdrEdgeLinear, -45, 1, 0, cdrMergeNormal)
+  = {"shapesChanged":1}
+drop_shadow {"index": 1, "shadowType": "inside"}
+  ! 'shadowType' must be flat, bottom, top, left or right.
+drop_shadow {"index": 1, "opacity": -1}
+  ! 'opacity' must be between 0 and 100.
+drop_shadow {"index": 1, "opacity": 101}
+  ! 'opacity' must be between 0 and 100.
+drop_shadow {"index": 1, "feather": -1}
+  ! 'feather' must be between 0 and 100.
+drop_shadow {"index": 1, "feather": 101}
+  ! 'feather' must be between 0 and 100.
+envelope_shape {"index": 1}
+  plate.CreateEnvelope(1, cdrEnvelopeHorizontal, False)
+  = {"shapesChanged":1}
+envelope_shape {"index": 1, "mode": "original", "preset": 2, "keepLines": true}
+  plate.CreateEnvelope(2, cdrEnvelopeOriginal, True)
+  = {"shapesChanged":1}
+envelope_shape {"index": 1, "mode": "putty"}
+  plate.CreateEnvelope(1, cdrEnvelopePutty, False)
+  = {"shapesChanged":1}
+envelope_shape {"index": 1, "mode": "vertical"}
+  plate.CreateEnvelope(1, cdrEnvelopeVertical, False)
+  = {"shapesChanged":1}
+envelope_shape {"index": 1, "mode": "sealed"}
+  ! 'mode' must be horizontal, original, putty or vertical.
+extrude_shape {"index": 1}
+  plate.CreateExtrude(cdrExtrudeSmallBack, cdrVPLockedToShape, 0, 0, 5, cdrExtrudeObjectFill, , , 0, 45, , False)
+  = {"shapesChanged":1}
+extrude_shape {"index": 1, "extrudeType": "smallFront", "depth": 20, "vpX": 100, "vpY": 200, "shading": "solidFill", "bevelDepth": 2}
+  plate.CreateExtrude(cdrExtrudeSmallFront, cdrVPLockedToShape, 100, 200, 20, cdrExtrudeSolidFill, , , 2, 45, , False)
+  = {"shapesChanged":1}
+extrude_shape {"index": 1, "extrudeType": "bigBack", "shading": "colorShading"}
+  plate.CreateExtrude(cdrExtrudeBigBack, cdrVPLockedToShape, 0, 0, 5, cdrExtrudeColorShading, , , 0, 45, , False)
+  = {"shapesChanged":1}
+extrude_shape {"index": 1, "extrudeType": "bigFront"}
+  plate.CreateExtrude(cdrExtrudeBigFront, cdrVPLockedToShape, 0, 0, 5, cdrExtrudeObjectFill, , , 0, 45, , False)
+  = {"shapesChanged":1}
+extrude_shape {"index": 1, "extrudeType": "backParallel", "vpX": 20, "vpY": 20}
+  plate.CreateExtrude(cdrExtrudeBackParallel, cdrVPLockedToShape, 20, 20, 5, cdrExtrudeObjectFill, , , 0, 45, , False)
+  = {"shapesChanged":1}
+extrude_shape {"index": 1, "extrudeType": "frontParallel"}
+  plate.CreateExtrude(cdrExtrudeFrontParallel, cdrVPLockedToShape, 0, 0, 5, cdrExtrudeObjectFill, , , 0, 45, , False)
+  = {"shapesChanged":1}
+extrude_shape {"index": 1, "extrudeType": "backParallel", "depth": 5}
+  ! 'depth' says nothing about a parallel extrusion, which goes by 'vpX' and 'vpY'. Nothing was done.
+extrude_shape {"index": 1, "extrudeType": "aslant"}
+  ! 'extrudeType' must be smallBack, smallFront, bigBack, bigFront, backParallel or frontParallel.
+extrude_shape {"index": 1, "shading": "none"}
+  ! 'shading' must be objectFill, solidFill or colorShading.
+extrude_shape {"index": 1, "depth": 0}
+  ! 'depth' must be positive.
+lens_shape {"index": 1}
+  plate.CreateLens(cdrLensMagnify, 2, , , cdrDirectFountainFillBlend)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "fishEye", "rate": 80}
+  plate.CreateLens(cdrLensFishEye, 80, , , cdrDirectFountainFillBlend)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "brighten"}
+  plate.CreateLens(cdrLensBrighten, 50, , , cdrDirectFountainFillBlend)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "colorLimit", "color": "#FFCC00"}
+  app.CreateRGBColor(255, 204, 0)
+  plate.CreateLens(cdrLensColorLimit, 50, , , cdrDirectFountainFillBlend)
+  plate.CreateLens().Lens.set_Color(color)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "colorAdd", "color": "0,25,90,20", "rate": 30}
+  app.CreateCMYKColor(0, 25, 90, 20)
+  plate.CreateLens(cdrLensColorAdd, 30, , , cdrDirectFountainFillBlend)
+  plate.CreateLens().Lens.set_Color(color)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "transparency"}
+  plate.CreateLens(cdrLensTransparency, 50, , , cdrDirectFountainFillBlend)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "tintedGrayscale", "color": "#FFCC00"}
+  app.CreateRGBColor(255, 204, 0)
+  plate.CreateLens(cdrLensTintedGrayscale, 50, , , cdrDirectFountainFillBlend)
+  plate.CreateLens().Lens.set_Color(color)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "customColorMap", "color": "#FFCC00", "toColor": "#102030"}
+  app.CreateRGBColor(255, 204, 0)
+  app.CreateRGBColor(16, 32, 48)
+  plate.CreateLens(cdrLensCustomColorMap, 50, color, color, cdrDirectFountainFillBlend)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "wireframe"}
+  plate.CreateLens(cdrLensWireframe, 50, , , cdrDirectFountainFillBlend)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "invert"}
+  plate.CreateLens(cdrLensInvert, 50, , , cdrDirectFountainFillBlend)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "heatMap"}
+  plate.CreateLens(cdrLensHeatMap, 50, , , cdrDirectFountainFillBlend)
+  = {"shapesChanged":1}
+lens_shape {"index": 1, "lensType": "magnify", "color": "#FFCC00"}
+  ! 'color' says nothing about this lens. Nothing was done.
+lens_shape {"index": 1, "lensType": "colorAdd", "toColor": "#FFCC00"}
+  ! 'toColor' says nothing about this lens. Nothing was done.
+lens_shape {"index": 1, "lensType": "invert", "rate": 30}
+  ! 'rate' says nothing about this lens. Nothing was done.
+lens_shape {"index": 1, "lensType": "contact"}
+  ! Unknown lens type 'contact'.
+distort_shape {"index": 1}
+  plate.CreatePushPullDistortion(0, 0, 20)
+  = {"shapesChanged":1}
+distort_shape {"index": 1, "originX": 5, "originY": 6, "amplitude": 50}
+  plate.CreatePushPullDistortion(5, 6, 50)
+  = {"shapesChanged":1}
+distort_shape {"index": 1, "distortType": "twister"}
+  plate.CreateTwisterDistortion(0, 0, 30)
+  = {"shapesChanged":1}
+distort_shape {"index": 1, "distortType": "twister", "angle": 90, "originX": 5, "originY": 6}
+  plate.CreateTwisterDistortion(5, 6, 90)
+  = {"shapesChanged":1}
+distort_shape {"index": 1, "distortType": "zipper"}
+  plate.CreateZipperDistortion(0, 0, 20, 10, False, True, False)
+  = {"shapesChanged":1}
+distort_shape {"index": 1, "distortType": "zipper", "originX": 5, "originY": 6, "amplitude": 50, "frequency": 20, "random": true, "smooth": false, "local": true}
+  plate.CreateZipperDistortion(5, 6, 50, 20, True, False, True)
+  = {"shapesChanged":1}
+distort_shape {"index": 1, "distortType": "twister", "amplitude": 50}
+  ! 'amplitude' says nothing about a twister. Nothing was done.
+distort_shape {"index": 1, "angle": 50}
+  ! 'angle' says nothing about a distortion that isn't 'twister'. Nothing was done.
+distort_shape {"index": 1, "frequency": 20}
+  ! 'frequency' says nothing about a distortion that isn't 'zipper'. Nothing was done.
+distort_shape {"index": 1, "distortType": "melt"}
+  ! 'distortType' must be pushPull, twister or zipper.
+adjust_color {"index": 1, "adjustment": "invert"}
+  plate.ApplyEffectInvert()
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "gamma"}
+  plate.ApplyEffectGamma(1.5)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "gamma", "gamma": 2}
+  plate.ApplyEffectGamma(2)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "gamma", "gamma": 0}
+  ! 'gamma' must be positive.
+adjust_color {"index": 1, "adjustment": "posterize"}
+  plate.ApplyEffectPosterize(6)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "posterize", "levels": 2}
+  plate.ApplyEffectPosterize(2)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "posterize", "levels": 32}
+  plate.ApplyEffectPosterize(32)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "posterize", "levels": 1}
+  ! 'levels' must be between 2 and 32.
+adjust_color {"index": 1, "adjustment": "posterize", "levels": 33}
+  ! 'levels' must be between 2 and 32.
+adjust_color {"index": 1, "adjustment": "colorBalance", "cyan": 100, "magenta": -100, "yellow": 5}
+  plate.ApplyEffectColorBalance(100, -100, 5, True, True, True, True)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "colorBalance", "cyan": 10, "shadows": false, "midtones": false, "preserveLuminosity": false}
+  plate.ApplyEffectColorBalance(10, 0, 0, False, False, True, False)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "colorBalance", "cyan": 10, "highlights": false}
+  plate.ApplyEffectColorBalance(10, 0, 0, True, True, False, True)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "colorBalance", "cyan": 10, "shadows": false, "midtones": false, "highlights": false}
+  ! Without 'shadows', 'midtones' and 'highlights' nothing is left to balance.
+adjust_color {"index": 1, "adjustment": "colorBalance", "shadows": false}
+  ! Give how much: 'cyan', 'magenta', 'yellow'.
+adjust_color {"index": 1, "adjustment": "colorBalance", "cyan": 101}
+  ! 'cyan' must be between -100 and 100.
+adjust_color {"index": 1, "adjustment": "colorBalance", "magenta": -101}
+  ! 'magenta' must be between -100 and 100.
+adjust_color {"index": 1, "adjustment": "bci", "brightness": 10, "contrast": 20, "intensity": 30}
+  plate.ApplyEffectBCI(10, 20, 30)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "bci", "brightness": 101}
+  ! 'brightness' must be between -100 and 100.
+adjust_color {"index": 1, "adjustment": "bci", "contrast": -101}
+  ! 'contrast' must be between -100 and 100.
+adjust_color {"index": 1, "adjustment": "bci", "intensity": 101}
+  ! 'intensity' must be between -100 and 100.
+adjust_color {"index": 1, "adjustment": "bci", "brightness": 0}
+  ! Give how much: 'brightness', 'contrast', 'intensity'.
+adjust_color {"index": 1, "adjustment": "hsl", "hue": 10, "saturation": 20, "lightness": -30}
+  plate.ApplyEffectHSL(10, 20, -30)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "hsl", "hue": -180}
+  plate.ApplyEffectHSL(-180, 0, 0)
+  = {"shapesChanged":1}
+adjust_color {"index": 1, "adjustment": "hsl", "hue": 181}
+  ! 'hue' must be between -180 and 180.
+adjust_color {"index": 1, "adjustment": "hsl", "saturation": 101}
+  ! 'saturation' must be between -100 and 100.
+adjust_color {"index": 1, "adjustment": "hsl", "lightness": -101}
+  ! 'lightness' must be between -100 and 100.
+adjust_color {"index": 1, "adjustment": "hsl"}
+  ! Give how much: 'hue', 'saturation', 'lightness'.
+adjust_color {"index": 1, "adjustment": "hsl", "hue": 10, "contrast": 20}
+  ! 'contrast' says nothing about 'hsl'. Nothing was done.
+adjust_color {"index": 1, "adjustment": "sepia"}
+  ! 'adjustment' must be invert, gamma, posterize, colorBalance, bci or hsl.
+clear_effect {"index": 1}
+  plate.ClearEffect(cdrBlend)
+  plate.ClearEffect(cdrContour)
+  plate.ClearEffect(cdrDistortion)
+  plate.ClearEffect(cdrDropShadow)
+  plate.ClearEffect(cdrEnvelope)
+  plate.ClearEffect(cdrExtrude)
+  plate.ClearEffect(cdrLens)
+  plate.ClearEffect(cdrPerspective)
+  plate.ClearEffect(cdrTextOnPath)
+  plate.ClearEffect(cdrControlPath)
+  plate.ClearEffect(cdrInnerShadow)
+  plate.ClearEffect(cdrCustomEffect)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "blend"}
+  plate.ClearEffect(cdrBlend)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "contour"}
+  plate.ClearEffect(cdrContour)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "distortion"}
+  plate.ClearEffect(cdrDistortion)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "dropShadow"}
+  plate.ClearEffect(cdrDropShadow)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "envelope"}
+  plate.ClearEffect(cdrEnvelope)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "extrude"}
+  plate.ClearEffect(cdrExtrude)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "lens"}
+  plate.ClearEffect(cdrLens)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "perspective"}
+  plate.ClearEffect(cdrPerspective)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "textOnPath"}
+  plate.ClearEffect(cdrTextOnPath)
+  plate.ClearEffect(cdrControlPath)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "innerShadow"}
+  plate.ClearEffect(cdrInnerShadow)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "custom"}
+  plate.ClearEffect(cdrCustomEffect)
+  = {"shapes":1,"effectsBefore":0,"effectsLeft":0}
+clear_effect {"index": 1, "effect": "sparkle"}
+  ! Unknown effect 'sparkle'.
+flatten_effects {"index": 1}
+  plate.FlattenEffects()
+  = {"shapesChanged":1}
+separate_shape {"index": 1}
+  plate.Separate()
+  = {"shapesChanged":1}

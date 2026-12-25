@@ -221,9 +221,17 @@ namespace CorelMcpHost.Tests
                     if (!counted && !key.EndsWith("Name") &&
                         !new[] { "name", "type", "layer", "group", "page" }.Contains(key)) continue;
                     looked++;
+                    // All it can't do without is given, so that nothing but the empty one is refused.
+                    var given = new JsonObject();
+                    foreach (var asked in (tool.InputSchema["required"] as JsonArray ?? new JsonArray()).Select(one => one.AsString()))
+                    {
+                        var kind = tool.InputSchema["properties"][asked]["type"]?.AsString();
+                        given[asked] = kind == "string" ? "x" : kind == "boolean" ? true : kind == "array" ? new JsonArray() : (JsonValue)1;
+                    }
+                    given[key] = counted ? (JsonValue)0 : "";
                     try
                     {
-                        tool.Check(new JsonObject { [key] = counted ? (JsonValue)0 : "" });
+                        tool.Check(given);
                         taken.Add(tool.Name + "." + key);
                     }
                     catch (ToolArgumentException) { }

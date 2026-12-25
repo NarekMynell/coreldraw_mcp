@@ -14,9 +14,9 @@ namespace CorelMcp.Tools
                 "set_shape_size",
                 "Resize shapes to an absolute width and height, in the document unit. The bottom-left corner " +
                 "of each stays where it is.",
-                Schema.WithTarget(
+                Schema.Required(
                     ("width", Schema.Number("New width, in document units.")),
-                    ("height", Schema.Number("New height, in document units."))),
+                    ("height", Schema.Number("New height, in document units."))).WithTarget(),
                 args =>
                 {
                     var w = ToolArgs.Number(args, "width");
@@ -29,14 +29,14 @@ namespace CorelMcp.Tools
             registry.Define(
                 "scale_shape",
                 "Scale shapes by a factor around their own centre.",
-                Schema.WithTarget(
-                    ("factor", Schema.Number("Uniform scale factor, e.g. 1.5.")),
+                Schema.Required(("factor", Schema.Number("Uniform scale factor, e.g. 1.5."))).WithTarget(
                     ("factorY", Schema.Number("Optional separate vertical factor."))),
                 args =>
                 {
                     var fx = ToolArgs.Number(args, "factor");
                     if (fx <= 0) throw new ToolArgumentException("'factor' must be positive.");
                     var fy = ToolArgs.Number(args, "factorY", fx);
+                    if (fy <= 0) throw new ToolArgumentException("'factorY' must be positive.");
                     return CorelBridge.Run<JsonValue>(() =>
                         ShapeTarget.Apply(args, shape => shape.SetSizeEx(
                             shape.CenterX, shape.CenterY, shape.SizeWidth * fx, shape.SizeHeight * fy)));
@@ -46,30 +46,22 @@ namespace CorelMcp.Tools
                 "move_shape",
                 "Move shapes by a relative offset, in the document unit.",
                 Schema.WithTarget(
-                    ("dx", Schema.Number("Offset along X, in document units.")),
-                    ("dy", Schema.Number("Offset along Y, in document units."))),
+                    ("dx", Schema.Number("Offset to the right, in document units. Default 0.")),
+                    ("dy", Schema.Number("Offset upwards, in document units. Default 0."))),
                 args =>
                 {
-                    var dx = ToolArgs.Number(args, "dx");
-                    var dy = ToolArgs.Number(args, "dy");
+                    var dx = ToolArgs.Number(args, "dx", 0);
+                    var dy = ToolArgs.Number(args, "dy", 0);
+                    if (dx == 0 && dy == 0) throw new ToolArgumentException("Give 'dx' and/or 'dy'.");
                     return CorelBridge.Run<JsonValue>(() =>
-                        ShapeTarget.Apply(args, shape =>
-                        {
-                            // PositionX/PositionY are measured from the document reference point,
-                            // and SetPosition writes in that same frame only by assumption. Read and
-                            // write the very same properties instead, so the offset is applied in one
-                            // frame regardless of the reference point setting.
-                            shape.PositionX = shape.PositionX + dx;
-                            shape.PositionY = shape.PositionY + dy;
-                        }));
+                        ShapeTarget.Apply(args, shape => shape.Move(dx, dy)));
                 });
 
             registry.Define(
                 "rotate_shape",
                 "Rotate shapes by an angle in degrees (counter-clockwise). " +
                 "Optionally around an explicit point, otherwise around each shape's centre.",
-                Schema.WithTarget(
-                    ("angle", Schema.Number("Rotation angle in degrees.")),
+                Schema.Required(("angle", Schema.Number("Rotation angle in degrees."))).WithTarget(
                     ("centerX", Schema.Number("Optional rotation centre X.")),
                     ("centerY", Schema.Number("Optional rotation centre Y."))),
                 args =>
@@ -103,39 +95,35 @@ namespace CorelMcp.Tools
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var shapes = ShapeTarget.Resolve(args);
-                        var created = 0;
-                        foreach (var shape in shapes)
-                        {
-                            var current = shape;
-                            for (var i = 0; i < count; i++)
-                            {
-                                current = current.Duplicate(ox, oy);
-                                created++;
-                            }
-                        }
-                        return new JsonObject { ["duplicated"] = created, ["from"] = shapes.Count };
+                        // Together: copied one by one, the lowest of them would lie on top.
+                        var current = ShapeTarget.ToRange(shapes);
+                        for (var i = 0; i < count; i++) current = current.Duplicate(ox, oy);
+                        return new JsonObject { ["duplicated"] = shapes.Count * count, ["from"] = shapes.Count };
                     });
                 });
 
             registry.Define(
                 "order_shape",
-                "Move shapes in the stacking order: front, back, forward or backward.",
+                "Move shapes in the stacking order: front, back, forward or backward. Several move together, and keep " +
+                "their order among themselves.",
                 Schema.WithTarget(("position", Schema.Str("front, back, forward or backward. Default front."))),
                 args =>
                 {
                     var position = ToolArgs.String(args, "position", "front").ToLowerInvariant();
                     return CorelBridge.Run<JsonValue>(() =>
-                        ShapeTarget.Apply(args, shape =>
+                    {
+                        var shapes = ShapeTarget.Resolve(args);
+                        var range = ShapeTarget.ToRange(shapes);
+                        switch (position)
                         {
-                            switch (position)
-                            {
-                                case "front": shape.OrderToFront(); break;
-                                case "back": shape.OrderToBack(); break;
-                                case "forward": shape.OrderForwardOne(); break;
-                                case "backward": shape.OrderBackOne(); break;
-                                default: throw new ToolArgumentException("Unknown position '" + position + "'.");
-                            }
-                        }));
+                            case "front": range.OrderToFront(); break;
+                            case "back": range.OrderToBack(); break;
+                            case "forward": range.OrderForwardOne(); break;
+                            case "backward": range.OrderBackOne(); break;
+                            default: throw new ToolArgumentException("Unknown position '" + position + "'.");
+                        }
+                        return new JsonObject { ["shapesChanged"] = shapes.Count };
+                    });
                 });
 
             registry.Define(
@@ -162,7 +150,7 @@ namespace CorelMcp.Tools
                 Schema.WithTarget(
                     ("path", Schema.Str(
                         "Path of one group to break, as reported by list_objects, e.g. \"Logo / Icon\". " +
-                        "Overrides the shape selector.")),
+                        "Given in place of the shape selector; 'layer' beside it is where the path begins.")),
                     ("deep", Schema.Bool(
                         "Break every nesting level, not just one. Default false. This also dissolves " +
                         "text-on-path and effect groups, so use it only when asked to fully flatten."))),
@@ -170,6 +158,8 @@ namespace CorelMcp.Tools
                 {
                     var path = ToolArgs.String(args, "path", null);
                     var deep = ToolArgs.Bool(args, "deep", false);
+                    if (!string.IsNullOrEmpty(path) && (ShapeTarget.IsChosen(args) || args.ContainsKey("group")))
+                        throw new ToolArgumentException("Say which group by its 'path' or by the selector, one of them.");
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var shapes = string.IsNullOrEmpty(path)
@@ -209,7 +199,7 @@ namespace CorelMcp.Tools
                 "align_shapes",
                 "Align the shapes that match the selector against the page or the page centre.",
                 Schema.WithTarget(
-                    ("align", Schema.Str("left, right, hcenter, top, bottom or vcenter.")),
+                    ("align", Schema.Str("left (default), right, hcenter, top, bottom or vcenter.")),
                     ("to", Schema.Str("'page' (default) or 'pagecenter'."))),
                 args =>
                 {
@@ -227,6 +217,8 @@ namespace CorelMcp.Tools
                         case "vcenter": type = corel.cdrAlignType.cdrAlignVCenter; break;
                         default: throw new ToolArgumentException("Unknown align '" + align + "'.");
                     }
+                    if (to != "page" && to != "pagecenter")
+                        throw new ToolArgumentException("'to' must be 'page' or 'pagecenter'.");
 
                     return CorelBridge.Run<JsonValue>(() =>
                     {

@@ -22,18 +22,22 @@ namespace CorelMcp.Tools
                     ("top", Schema.Number("Top edge Y coordinate, in document units.")),
                     ("right", Schema.Number("Right edge X coordinate, in document units.")),
                     ("bottom", Schema.Number("Bottom edge Y coordinate, in document units.")))
-                    .WithOptional(("cornerRadius", Schema.Integer("Corner roundness 0-100. Default 0."))),
+                    .WithOptional(("cornerRadius", Schema.Number(
+                        "Radius of its corners, in document units; at most half the shorter side. Default 0."))),
                 args =>
                 {
                     double left = ToolArgs.Number(args, "left");
                     double top = ToolArgs.Number(args, "top");
                     double right = ToolArgs.Number(args, "right");
                     double bottom = ToolArgs.Number(args, "bottom");
-                    int radius = ToolArgs.Int(args, "cornerRadius", 0);
+                    double radius = ToolArgs.Number(args, "cornerRadius", 0);
+                    if (radius < 0 || radius > Math.Min(Math.Abs(right - left), Math.Abs(top - bottom)) / 2)
+                        throw new ToolArgumentException("'cornerRadius' goes from 0 to half the shorter side.");
                     return CorelBridge.Run<JsonValue>(() =>
                     {
                         var layer = RequireActiveLayer();
-                        var shape = layer.CreateRectangle(left, top, right, bottom, radius, radius, radius, radius);
+                        var shape = layer.CreateRectangle(left, top, right, bottom, 0, 0, 0, 0);
+                        if (radius > 0) shape.Rectangle.SetRadius(radius);
                         return CorelJson.ShapeToJson(shape, CorelJson.IndexOn(layer, shape));
                     });
                 });
@@ -117,12 +121,11 @@ namespace CorelMcp.Tools
                 "get_shape_info",
                 "Get one shape's properties, selected by 1-based index or by name.",
                 Schema.WithOne(),
-                args =>
+                args => CorelBridge.Run<JsonValue>(() =>
                 {
-                    int index = ToolArgs.Int(args, "index", 0);
-                    return CorelBridge.Run<JsonValue>(() =>
-                        CorelJson.ShapeToJson(ShapeTarget.ResolveOne(args), index > 0 ? index : -1));
-                });
+                    var shape = ShapeTarget.ResolveOne(args, out var index);
+                    return CorelJson.ShapeToJson(shape, index);
+                }));
 
             registry.Define(
                 "set_shape_position",
@@ -132,14 +135,13 @@ namespace CorelMcp.Tools
                     ("y", Schema.Number("Y of its bottom edge, in document units."))).WithOne(),
                 args =>
                 {
-                    int index = ToolArgs.Int(args, "index", 0);
                     double x = ToolArgs.Number(args, "x");
                     double y = ToolArgs.Number(args, "y");
                     return CorelBridge.Run<JsonValue>(() =>
                     {
-                        var shape = ShapeTarget.ResolveOne(args);
+                        var shape = ShapeTarget.ResolveOne(args, out var index);
                         shape.SetPositionEx(corel.cdrReferencePoint.cdrBottomLeft, x, y);
-                        return CorelJson.ShapeToJson(shape, index > 0 ? index : -1);
+                        return CorelJson.ShapeToJson(shape, index);
                     });
                 });
 
@@ -171,15 +173,15 @@ namespace CorelMcp.Tools
                 Schema.Required(
                     ("cx", Schema.Number("Centre X coordinate, in document units.")),
                     ("cy", Schema.Number("Centre Y coordinate, in document units.")),
-                    ("radius", Schema.Number("Circumscribed radius (centre to vertex), in document units.")),
-                    ("sides", Schema.Integer("Number of sides, 3 or more."))),
+                    ("radius", Schema.Number("Circumscribed radius (centre to vertex), in document units.")))
+                    .WithOptional(("sides", Schema.Integer("Number of sides, 3 to 500. Default 6."))),
                 args =>
                 {
                     var cx = ToolArgs.Number(args, "cx");
                     var cy = ToolArgs.Number(args, "cy");
                     var radius = ToolArgs.Number(args, "radius");
                     var sides = ToolArgs.Int(args, "sides", 6);
-                    if (sides < 3) throw new ToolArgumentException("'sides' must be at least 3.");
+                    if (sides < 3 || sides > 500) throw new ToolArgumentException("'sides' must be between 3 and 500.");
                     if (radius <= 0) throw new ToolArgumentException("'radius' must be positive.");
 
                     return CorelBridge.Run<JsonValue>(() =>
@@ -202,9 +204,9 @@ namespace CorelMcp.Tools
                 Schema.Required(
                     ("cx", Schema.Number("Centre X coordinate, in document units.")),
                     ("cy", Schema.Number("Centre Y coordinate, in document units.")),
-                    ("radius", Schema.Number("Outer radius, in document units.")),
-                    ("points", Schema.Integer("Number of points (rays), 3 or more.")))
+                    ("radius", Schema.Number("Outer radius, in document units.")))
                     .WithOptional(
+                        ("points", Schema.Integer("Number of points (rays), 3 or more. Default 5.")),
                         ("innerRatio", Schema.Number(
                             "Inner radius as a fraction of 'radius'. Default 0.4."))),
                 args =>

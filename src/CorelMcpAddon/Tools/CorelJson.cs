@@ -174,16 +174,22 @@ namespace CorelMcp.Tools
         /// </summary>
         public static int IndexOn(corel.Layer layer, corel.Shape shape)
         {
-            if (layer == null || shape == null) return -1;
+            return IndexIn(layer?.Shapes, shape);
+        }
+
+        /// <summary>The same among the shapes of a layer or of a group.</summary>
+        internal static int IndexIn(corel.Shapes shapes, corel.Shape shape)
+        {
+            if (shapes == null || shape == null) return -1;
 
             var id = SafeInt(() => shape.StaticID);
             if (id == null) return -1;
 
-            int count = layer.Shapes.Count;
+            int count = shapes.Count;
             for (int i = 1; i <= count; i++)
             {
                 corel.Shape candidate = null;
-                try { candidate = layer.Shapes[i]; } catch { }
+                try { candidate = shapes[i]; } catch { }
                 if (candidate == null) continue;
                 if (SafeInt(() => candidate.StaticID) == id) return i;
             }

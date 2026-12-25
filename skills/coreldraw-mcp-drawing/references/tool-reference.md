@@ -21,9 +21,11 @@ from the page's bottom-left.
   is `patternIndex` in `set_fill_pattern` and `fill`/`fillIndex` in `set_fill_postscript`, the new
   symbol's name `symbol` in `convert_to_symbol`. The one exception is `move_shapes_to_layer`: `layer`
   is where the shapes go, `from` the layer they are looked for on.
+- **An argument that says nothing beside the others is refused** too: `steps` with `spacing`, `foreground`
+  with a bitmap pattern, `rate` with an invert lens.
 - `rotate_shape` turns each shape round its own centre, or round `centerX`, `centerY`, which go
-  together. `extrude_shape` (`vpX`/`vpY`) and `distort_shape` (`originX`/`originY`) take the page
-  origin (0, 0) when they are left out.
+  together. `extrude_shape` goes towards `vpX`, `vpY` on the page, its origin when they are left out;
+  `distort_shape` counts `originX`, `originY` from the shape's own centre.
 
 ## Object paths
 
@@ -47,6 +49,10 @@ a linear one needs exactly two.
   and `break_apart_shapes` take the standard selector, including `indices`; with no selector they act
   on the current selection. Boolean tools need at least two shapes, blend exactly two, breaking apart
   one. `select_shapes` is only needed to show the user the highlight.
+- `blend_shapes` goes from the first shape to the second. Along a path (`pathName`) it takes `spacing` in place of
+  `steps`, and `fullPath`: lamps along a letter's line.
+- `duplicate_shape`, `clone_shape`, `order_shape`, `move_shapes_to_layer`, `place_in_powerclip` and
+  `convert_to_symbol` take several shapes as one: they keep their order and lie to each other as they did.
 - **`trim_shapes` cuts the first shape out of each of the others** and deletes it; its `results` are
   the shapes that were cut. Shapes with no common area give nothing back, and the answer says so.
 - **`group_shapes` restructures, it does not rebuild.** The matched shapes are moved into the new

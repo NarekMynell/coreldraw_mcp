@@ -178,6 +178,15 @@ versions merge:
 - Shapes a call names are what is shown or exported, without `range` too (the page was), and what was selected is so again
   afterwards. What CorelDRAW leaves out of a selection, locked or hidden, is a failure and no smaller file; anything else
   it leaves out is told by name (`leftOut`), for only an effect goes out with the shape it is on.
+- What each drawing tool asks of CorelDRAW was read against Corel's help, and where the two differed the help was
+  followed: `set_zoom` made the page a hundredth of the size, `set_fill_texture` gave the texture's name as its
+  library's, a rectangle's `cornerRadius` was a share of its side, `blend_shapes` went from the second shape to the first
+  and took a spacing without a path, a perspective shadow lay flat, a lens had no colour, `distort_shape` counted its
+  centre from the page's corner, `skew_shape` leaned about the document's reference point.
+- Several shapes that are copied, ordered, moved to a layer, framed or made a symbol go together and keep their order: one
+  by one the lowest ended on top, and each was centred in the frame by itself.
+- Arguments that say nothing beside the others (`steps` with `spacing`, a pattern's colours with a bitmap) are refused, and
+  all that a call lacks is named at once, in a batch before its first step.
 - `list_shapes`, `get_shape_info`, `set_shape_position` and `delete_shape` know every layer, and `delete_shape` more than
   one shape; it never takes the selection for them. `set_object_name` takes an index too.
 - What belongs to the whole document is the master page's as well: its texts are found, replaced and made curves.
@@ -198,8 +207,10 @@ dotnet test src/CorelMcpHost.Tests/CorelMcpHost.Tests.csproj -p:CorelDrawVersion
 ```
 
 `CorelDrawVersion` is 25 for CorelDRAW 2024, 26 for 2025, 27 for 2026. The tests need its interop assembly and no
-CorelDRAW running: they use one that isn't there (`FakeCorel`) and real message boxes on a hidden desktop. A new version
-of the compiler is one change in three places: `build.ps1` (its version and hash) and both `.csproj` files.
+CorelDRAW running: they use one that isn't there (`FakeCorel`) and real message boxes on a hidden desktop. `ToolCalls.txt`
+there has what every drawing tool asks of CorelDRAW and answers, call by call: whoever changes one reads the difference
+against Corel's help (`search_api`) and writes it down. A new version of the compiler is one change in three places:
+`build.ps1` (its version and hash) and both `.csproj` files.
 
 ## What is proven
 

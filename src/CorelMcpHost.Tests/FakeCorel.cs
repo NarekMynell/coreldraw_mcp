@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -69,6 +70,15 @@ namespace CorelMcpHost.Tests
                 return file.ToArray();
             }
         }
+
+        /// <summary>What a member of one of its objects answers before all else, by its name: "page.get_GuidesLayer".</summary>
+        public readonly Dictionary<string, Func<object[], object>> Answers = new Dictionary<string, Func<object[], object>>();
+
+        /// <summary>
+        /// Whether what nobody answers for is there all the same, an object called after the way to it: "shape1.Fill". Else
+        /// it is nothing.
+        /// </summary>
+        public bool IsDeep;
 
         /// <summary>The font a text gets when none is named.</summary>
         public string UsualFont = "Arial";
@@ -315,8 +325,15 @@ namespace CorelMcpHost.Tests
         public corel.Shape Shape(corel.cdrShapeType type, double x, double y, double width, double height,
             corel.Text text = null, params (string member, Func<object[], object> answer)[] answers)
         {
+            return Called("shape" + (Shapes.Count + 1), type, x, y, width, height, text, answers);
+        }
+
+        /// <summary>A shape that <see cref="Calls"/> tell of by this name.</summary>
+        public corel.Shape Called(string called, corel.cdrShapeType type, double x, double y, double width, double height,
+            corel.Text text = null, params (string member, Func<object[], object> answer)[] answers)
+        {
             var number = Shapes.Count + 1;
-            var shape = Make<corel.Shape>("shape" + number, new (string, Func<object[], object>)[]
+            var shape = Make<corel.Shape>(called, new (string, Func<object[], object>)[]
             {
                 ("get_StaticID", _ => number), ("get_Type", _ => type), ("get_LeftX", _ => x), ("get_BottomY", _ => y),
                 ("get_RightX", _ => x + width), ("get_TopY", _ => y + height), ("get_CenterX", _ => x + width / 2),
@@ -360,21 +377,21 @@ namespace CorelMcpHost.Tests
         {
             var last = new Dictionary<string, Func<object[], object>>();
             foreach (var one in answers) last[one.member] = one.answer;
-            return (T)new Proxy(typeof(T), name, Calls, last).GetTransparentProxy();
+            return (T)new Proxy(this, typeof(T), name, last).GetTransparentProxy();
         }
 
         private sealed class Proxy : RealProxy
         {
+            private readonly FakeCorel _of;
             private readonly string _name;
-            private readonly List<string> _calls;
             private readonly Dictionary<string, Func<object[], object>> _answers;
             private readonly Dictionary<string, object> _kept = new Dictionary<string, object>();
 
-            public Proxy(Type type, string name, List<string> calls, Dictionary<string, Func<object[], object>> answers)
+            public Proxy(FakeCorel of, Type type, string name, Dictionary<string, Func<object[], object>> answers)
                 : base(type)
             {
+                _of = of;
                 _name = name;
-                _calls = calls;
                 _answers = answers;
             }
 
@@ -401,16 +418,23 @@ namespace CorelMcpHost.Tests
                 if (method == "GetType") return GetProxiedType();
                 var getter = method.StartsWith("get_", StringComparison.Ordinal);
                 if (!getter && method != "GetEnumerator")
-                    lock (_calls) _calls.Add(_name + "." + method + "(" + string.Join(", ", call.Args) + ")");
+                    lock (_of.Calls)
+                        _of.Calls.Add(_name + "." + method + "(" +
+                                      string.Join(", ", call.Args.Select(one => Convert.ToString(one, CultureInfo.InvariantCulture))) + ")");
                 if (method.StartsWith("set_", StringComparison.Ordinal))
                     _kept["get_" + method.Substring(4)] = call.Args[call.ArgCount - 1];
                 Func<object[], object> answer;
-                if (_answers.TryGetValue(method, out answer)) return answer(call.Args);
+                if (_of.Answers.TryGetValue(_name + "." + method, out answer) || _answers.TryGetValue(method, out answer))
+                    return answer(call.Args);
                 if (method.StartsWith("set_", StringComparison.Ordinal) && _answers.TryGetValue("set_*", out answer))
                     return answer(call.Args);
                 object kept;
                 if (_kept.TryGetValue(method, out kept)) return kept;
                 var type = ((System.Reflection.MethodInfo)call.MethodBase).ReturnType;
+                if (type == typeof(IEnumerator)) return new object[0].GetEnumerator();
+                if (_of.IsDeep && type.IsInterface)
+                    return _kept[method] = new Proxy(_of, type, _name + "." + (getter ? method.Substring(4) : method + "()"),
+                        new Dictionary<string, Func<object[], object>>()).GetTransparentProxy();
                 return type.IsValueType && type != typeof(void) ? Activator.CreateInstance(type) : null;
             }
         }

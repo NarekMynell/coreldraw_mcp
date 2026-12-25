@@ -19,8 +19,9 @@ namespace CorelMcp.Tools
                     ("points", Schema.PointArray("Two points [x, y] for linear types; three for 'angular'.")))
                     .WithOptional(
                         ("type", Schema.Str("horizontal (default), vertical, slanted or angular.")),
-                        ("textX", Schema.Number("Dimension line / text X. Defaults to the midpoint of the measured segment.")),
-                        ("textY", Schema.Number("Dimension line / text Y. Defaults to the midpoint of the measured segment.")),
+                        ("textX", Schema.Number("X of a point the dimension line goes through; its text stands in its middle. " +
+                                                "Default: halfway between the points, so the line lies on what it measures.")),
+                        ("textY", Schema.Number("Y of that point.")),
                         ("precision", Schema.Integer("Number of decimals. Default 2.")),
                         ("placement", Schema.Str("above (default), within or below the line.")),
                         ("prefix", Schema.Str("Text before the measurement.")),
@@ -35,12 +36,17 @@ namespace CorelMcp.Tools
                             "'type' must be horizontal, vertical, slanted or angular.");
 
                     var points = ToolPoints.Required(args, "points", angular ? 3 : 2);
+                    if (points.Count > (angular ? 3 : 2))
+                        throw new ToolArgumentException("'points' has " + points.Count + " points, and this dimension goes by " +
+                                                        (angular ? "three: the centre, the first, the second." : "two."));
+                    if (angular) ToolArgs.Idle(args, "an angular dimension", "placement");
                     var precision = ToolArgs.Int(args, "precision", 2);
                     if (precision < 0 || precision > 9)
                         throw new ToolArgumentException("'precision' must be between 0 and 9.");
                     var prefix = ToolArgs.String(args, "prefix", "");
                     var suffix = ToolArgs.String(args, "suffix", "");
                     var textSize = ToolArgs.Number(args, "textSize", 10);
+                    if (textSize <= 0) throw new ToolArgumentException("'textSize' must be positive.");
 
                     var placement = ToolArgs.String(args, "placement", "above").Trim().ToLowerInvariant();
                     corel.cdrDimensionPlacement placementValue;
@@ -63,6 +69,7 @@ namespace CorelMcp.Tools
                         var dimensionUnits = Units.DimensionUnits(DocumentTools.RequireActiveDocument().Unit);
                         var app = CorelBridge.Application;
                         var black = app.CreateRGBColor(0, 0, 0);
+                        var thin = 0.2 / Units.ToMillimeters(1, DocumentTools.RequireActiveDocument()); // mm
 
                         corel.Shape shape;
                         if (angular)
@@ -75,8 +82,8 @@ namespace CorelMcp.Tools
                                 FreePoint(points[0]), FreePoint(points[1]), FreePoint(points[2]),
                                 arcX, arcY,
                                 precision, true, corel.cdrDimensionAngularUnits.cdrDimensionUnitDegrees,
-                                false, false, prefix, suffix,
-                                0.2, null, black, "", (float)textSize, black);
+                                false, true, prefix, suffix,
+                                thin, null, black, "", (float)textSize, black);
                         }
                         else
                         {
@@ -95,8 +102,8 @@ namespace CorelMcp.Tools
                                 textY ?? (points[0].Y + points[1].Y) / 2.0,
                                 corel.cdrDimensionStyle.cdrDimensionStyleDecimal, precision, true,
                                 dimensionUnits, placementValue,
-                                true, false, false, prefix, suffix,
-                                0.2, null, black, "", (float)textSize, black);
+                                true, false, true, prefix, suffix,
+                                thin, null, black, "", (float)textSize, black);
                         }
 
                         return CorelJson.ShapeToJson(shape, CorelJson.IndexOn(layer, shape));
@@ -131,6 +138,7 @@ namespace CorelMcp.Tools
                             throw new ToolArgumentException(
                                 "'type' must be straight, rightAngle, bspline or bezier.");
                     }
+                    if (type != "rightangle") ToolArgs.Idle(args, "a connector that isn't 'rightAngle'", "cornerRadius");
 
                     return CorelBridge.Run<JsonValue>(() =>
                     {

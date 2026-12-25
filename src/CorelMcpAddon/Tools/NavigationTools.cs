@@ -25,7 +25,9 @@ namespace CorelMcp.Tools
                 args =>
                 {
                     var percent = ToolArgs.Number(args, "percent", 0);
-                    var hasOrigin = args.ContainsKey("originX") && args.ContainsKey("originY");
+                    var hasOrigin = args.ContainsKey("originX");
+                    if (hasOrigin != args.ContainsKey("originY"))
+                        throw new ToolArgumentException("Give both 'originX' and 'originY', or neither.");
                     var fit = ToolArgs.String(args, "fit", null);
                     if (percent == 0 && !hasOrigin && fit == null)
                         throw new ToolArgumentException("Give 'percent', 'fit' and/or 'originX' + 'originY'.");
@@ -54,7 +56,7 @@ namespace CorelMcp.Tools
                                     "'fit' must be page, pageWidth, pageHeight, selection, allObjects, allPages or actual.");
                             }
                         }
-                        if (percent != 0) view.Zoom = percent / 100.0;
+                        if (percent != 0) view.Zoom = percent;
                         if (hasOrigin)
                         {
                             view.OriginX = ox;
@@ -63,8 +65,7 @@ namespace CorelMcp.Tools
 
                         return new JsonObject
                         {
-                            ["zoom"] = CorelJson.SafeNumber(() => view.Zoom),
-                            ["zoomPercent"] = CorelJson.SafeNumber(() => view.Zoom * 100),
+                            ["percent"] = CorelJson.SafeNumber(() => view.Zoom),
                             ["originX"] = CorelJson.SafeNumber(() => view.OriginX),
                             ["originY"] = CorelJson.SafeNumber(() => view.OriginY)
                         };
@@ -73,7 +74,7 @@ namespace CorelMcp.Tools
 
             registry.Define(
                 "skew_shape",
-                "Free transform: skew shapes by horizontal and vertical angles in degrees. " +
+                "Free transform: skew shapes about their centres by horizontal and vertical angles in degrees. " +
                 "The other free transform handles are covered by move_shape / set_shape_size / rotate_shape.",
                 Schema.WithTarget(
                     ("angleX", Schema.Number("Horizontal skew angle in degrees.")),
@@ -84,8 +85,9 @@ namespace CorelMcp.Tools
                     var angleY = ToolArgs.Number(args, "angleY", 0);
                     if (angleX == 0 && angleY == 0)
                         throw new ToolArgumentException("Give 'angleX' and/or 'angleY'.");
+                    // Skew goes about whatever reference point the document has at the moment.
                     return CorelBridge.Run<JsonValue>(() =>
-                        ShapeTarget.Apply(args, shape => shape.Skew(angleX, angleY)));
+                        ShapeTarget.Apply(args, shape => shape.SkewEx(angleX, angleY, shape.CenterX, shape.CenterY)));
                 });
         }
     }

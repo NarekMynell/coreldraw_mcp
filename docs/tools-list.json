@@ -19,8 +19,8 @@
     },
     {
       "name": "adjust_color",
-      "required": [],
-      "optional": ["adjustment", "gamma", "levels", "cyan", "magenta", "yellow", "shadows", "midtones", "highlights", "preserveLuminosity", "brightness", "contrast", "intensity", "hue", "saturation", "lightness"],
+      "required": ["adjustment"],
+      "optional": ["gamma", "levels", "cyan", "magenta", "yellow", "shadows", "midtones", "highlights", "preserveLuminosity", "brightness", "contrast", "intensity", "hue", "saturation", "lightness"],
       "selector": true,
       "description": "Apply a colour adjustment (menu Effects > Adjust) to the selected shapes."
     },
@@ -41,9 +41,9 @@
     {
       "name": "blend_shapes",
       "required": [],
-      "optional": ["steps", "blendMode", "spacing", "angle", "loop", "rotateShapes"],
+      "optional": ["steps", "angle", "loop", "pathIndex", "pathName", "spacing", "fullPath", "rotateShapes"],
       "selector": true,
-      "description": "Blend two shapes together. Use the selector, including 'indices', or select exactly two shapes; the first one receives the blend and the second is the destination."
+      "description": "Blend two shapes together, from the first to the second, straight or along a path (lamps along a letter's line). Use the selector, including 'indices', or select exactly two shapes."
     },
     {
       "name": "break_apart_shapes",
@@ -54,8 +54,8 @@
     },
     {
       "name": "chamfer_shape",
-      "required": [],
-      "optional": ["distanceA", "distanceB"],
+      "required": ["distanceA"],
+      "optional": ["distanceB"],
       "selector": true,
       "description": "Chamfer (cut) the corners of the selected curves."
     },
@@ -104,7 +104,7 @@
     {
       "name": "contour_shape",
       "required": [],
-      "optional": ["direction", "offset", "steps"],
+      "optional": ["direction", "offset", "steps", "corners"],
       "selector": true,
       "description": "Add a contour (offset outline) effect to the selected shapes."
     },
@@ -127,7 +127,7 @@
       "required": ["symbol"],
       "optional": [],
       "selector": true,
-      "description": "Convert the shapes that match the selector into a symbol (the Symbol Manager)."
+      "description": "Make one symbol (the Symbol Manager) of the shapes that match the selector."
     },
     {
       "name": "copy_properties",
@@ -201,8 +201,8 @@
     },
     {
       "name": "create_polygon",
-      "required": ["cx", "cy", "radius", "sides"],
-      "optional": [],
+      "required": ["cx", "cy", "radius"],
+      "optional": ["sides"],
       "selector": false,
       "description": "Create a regular polygon on the active layer. The first vertex lies on the positive X axis, so 'sides': 4 already yields a diamond (its vertices sit on the axes) — rotate by 45 for a square."
     },
@@ -222,8 +222,8 @@
     },
     {
       "name": "create_star",
-      "required": ["cx", "cy", "radius", "points"],
-      "optional": ["innerRatio"],
+      "required": ["cx", "cy", "radius"],
+      "optional": ["points", "innerRatio"],
       "selector": false,
       "description": "Create a star on the active layer. The outline is built from 2 x 'points' vertices alternating between 'radius' and 'radius' x 'innerRatio', with the first ray pointing straight up — the shape CorelDRAW's Star tool produces."
     },
@@ -334,8 +334,8 @@
     },
     {
       "name": "fillet_shape",
-      "required": [],
-      "optional": ["radius"],
+      "required": ["radius"],
+      "optional": [],
       "selector": true,
       "description": "Round the corners (nodes) of the selected curves."
     },
@@ -433,7 +433,7 @@
     {
       "name": "lens_shape",
       "required": [],
-      "optional": ["lensType", "rate"],
+      "optional": ["lensType", "rate", "color", "toColor"],
       "selector": true,
       "description": "Apply a lens effect to the selected shapes. 'lensType' is 'magnify' (default), 'fishEye', 'wireframe', 'colorLimit', 'colorAdd', 'invert', 'brighten', 'tintedGrayscale', 'heatMap', 'transparency' or 'customColorMap'."
     },
@@ -505,14 +505,14 @@
       "required": [],
       "optional": ["position"],
       "selector": true,
-      "description": "Move shapes in the stacking order: front, back, forward or backward."
+      "description": "Move shapes in the stacking order: front, back, forward or backward. Several move together, and keep their order among themselves."
     },
     {
       "name": "place_in_powerclip",
       "required": [],
       "optional": ["containerIndex", "containerName", "center", "lock"],
       "selector": true,
-      "description": "Place the shapes that match the selector inside a PowerClip container."
+      "description": "Place the shapes that match the selector inside a PowerClip container. Several stay as they lie to each other."
     },
     {
       "name": "place_text_inside",
@@ -544,8 +544,8 @@
     },
     {
       "name": "rotate_shape",
-      "required": [],
-      "optional": ["angle", "centerX", "centerY"],
+      "required": ["angle"],
+      "optional": ["centerX", "centerY"],
       "selector": true,
       "description": "Rotate shapes by an angle in degrees (counter-clockwise). Optionally around an explicit point, otherwise around each shape's centre."
     },
@@ -565,15 +565,15 @@
     },
     {
       "name": "scale_shape",
-      "required": [],
-      "optional": ["factor", "factorY"],
+      "required": ["factor"],
+      "optional": ["factorY"],
       "selector": true,
       "description": "Scale shapes by a factor around their own centre."
     },
     {
       "name": "scallop_shape",
-      "required": [],
-      "optional": ["radius"],
+      "required": ["radius"],
+      "optional": [],
       "selector": true,
       "description": "Scallop the corners of the selected curves."
     },
@@ -635,8 +635,8 @@
     },
     {
       "name": "set_fill_gradient",
-      "required": [],
-      "optional": ["from", "to", "gradientType", "angle", "steps", "midpoint"],
+      "required": ["from", "to"],
+      "optional": ["gradientType", "angle", "steps", "midpoint"],
       "selector": true,
       "description": "Apply a two-colour fountain (gradient) fill."
     },
@@ -650,7 +650,7 @@
     {
       "name": "set_fill_pattern",
       "required": [],
-      "optional": ["patternType", "pattern", "patternIndex", "foreground", "background", "fillWidth"],
+      "optional": ["patternType", "pattern", "patternIndex", "foreground", "background", "transformWithShape"],
       "selector": true,
       "description": "Apply a pattern fill (two-colour, full-colour or bitmap pattern)."
     },
@@ -663,8 +663,8 @@
     },
     {
       "name": "set_fill_texture",
-      "required": [],
-      "optional": ["library", "texture"],
+      "required": ["texture"],
+      "optional": ["library"],
       "selector": true,
       "description": "Apply a texture fill from one of CorelDRAW's texture libraries."
     },
@@ -684,8 +684,8 @@
     },
     {
       "name": "set_locked",
-      "required": [],
-      "optional": ["locked"],
+      "required": ["locked"],
+      "optional": [],
       "selector": true,
       "description": "Lock or unlock the objects that match the selector (lock icon in the Objects docker). A locked object cannot be selected or edited, so unlock by passing 'index', 'name' or 'all' — a locked object can no longer be picked up by the current selection."
     },
@@ -719,8 +719,8 @@
     },
     {
       "name": "set_outline_width",
-      "required": [],
-      "optional": ["width"],
+      "required": ["width"],
+      "optional": [],
       "selector": true,
       "description": "Set the outline width, in the document unit."
     },
@@ -747,15 +747,15 @@
     },
     {
       "name": "set_shape_size",
-      "required": [],
-      "optional": ["width", "height"],
+      "required": ["width", "height"],
+      "optional": [],
       "selector": true,
       "description": "Resize shapes to an absolute width and height, in the document unit. The bottom-left corner of each stays where it is."
     },
     {
       "name": "set_transparency",
-      "required": [],
-      "optional": ["percent"],
+      "required": ["percent"],
+      "optional": [],
       "selector": true,
       "description": "Apply a uniform transparency to the fill."
     },
@@ -771,7 +771,7 @@
       "required": [],
       "optional": ["angleX", "angleY"],
       "selector": true,
-      "description": "Free transform: skew shapes by horizontal and vertical angles in degrees. The other free transform handles are covered by move_shape / set_shape_size / rotate_shape."
+      "description": "Free transform: skew shapes about their centres by horizontal and vertical angles in degrees. The other free transform handles are covered by move_shape / set_shape_size / rotate_shape."
     },
     {
       "name": "trim_shapes",

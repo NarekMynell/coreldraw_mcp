@@ -698,24 +698,25 @@ namespace CorelMcp.Tools
         /// <summary>
         /// The dimension-label unit that matches the document unit. CorelDRAW keeps a separate
         /// enum for dimension text; without this mapping a drawing in inches gets its
-        /// measurements labelled in millimetres.
+        /// measurements labelled in millimetres. Of the two that each unit has there this is the one
+        /// a drawing writes: "mm", not "millimeters".
         /// </summary>
         public static corel.cdrDimensionLinearUnits DimensionUnits(corel.cdrUnit unit)
         {
             switch (unit)
             {
-                case corel.cdrUnit.cdrMillimeter: return corel.cdrDimensionLinearUnits.cdrDimensionUnitMillimeters;
-                case corel.cdrUnit.cdrCentimeter: return corel.cdrDimensionLinearUnits.cdrDimensionUnitCentimeters;
-                case corel.cdrUnit.cdrMeter: return corel.cdrDimensionLinearUnits.cdrDimensionUnitMeters;
-                case corel.cdrUnit.cdrKilometer: return corel.cdrDimensionLinearUnits.cdrDimensionUnitKilometers;
-                case corel.cdrUnit.cdrInch: return corel.cdrDimensionLinearUnits.cdrDimensionUnitInches;
-                case corel.cdrUnit.cdrFoot: return corel.cdrDimensionLinearUnits.cdrDimensionUnitFtX;
-                case corel.cdrUnit.cdrYard: return corel.cdrDimensionLinearUnits.cdrDimensionUnitYards;
-                case corel.cdrUnit.cdrMile: return corel.cdrDimensionLinearUnits.cdrDimensionUnitMiles;
+                case corel.cdrUnit.cdrMillimeter: return corel.cdrDimensionLinearUnits.cdrDimensionUnitMM;
+                case corel.cdrUnit.cdrCentimeter: return corel.cdrDimensionLinearUnits.cdrDimensionUnitCM;
+                case corel.cdrUnit.cdrMeter: return corel.cdrDimensionLinearUnits.cdrDimensionUnitM;
+                case corel.cdrUnit.cdrKilometer: return corel.cdrDimensionLinearUnits.cdrDimensionUnitKM;
+                case corel.cdrUnit.cdrInch: return corel.cdrDimensionLinearUnits.cdrDimensionUnitIN;
+                case corel.cdrUnit.cdrFoot: return corel.cdrDimensionLinearUnits.cdrDimensionUnitFT;
+                case corel.cdrUnit.cdrYard: return corel.cdrDimensionLinearUnits.cdrDimensionUnitYDS;
+                case corel.cdrUnit.cdrMile: return corel.cdrDimensionLinearUnits.cdrDimensionUnitMI;
                 case corel.cdrUnit.cdrPoint: return corel.cdrDimensionLinearUnits.cdrDimensionUnitPoints;
                 case corel.cdrUnit.cdrPica: return corel.cdrDimensionLinearUnits.cdrDimensionUnitPicas;
                 case corel.cdrUnit.cdrCicero: return corel.cdrDimensionLinearUnits.cdrDimensionUnitCiceros;
-                default: return corel.cdrDimensionLinearUnits.cdrDimensionUnitMillimeters;
+                default: return corel.cdrDimensionLinearUnits.cdrDimensionUnitMM;
             }
         }
     }

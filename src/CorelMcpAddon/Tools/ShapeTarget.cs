@@ -64,11 +64,18 @@ namespace CorelMcp.Tools
         }
 
         /// <summary>The one shape a call names, by its index or its name; of several with that name, the top one.</summary>
-        internal static corel.Shape ResolveOne(JsonObject args)
+        /// <param name="index">Which one it is, where the call looks.</param>
+        internal static corel.Shape ResolveOne(JsonObject args, out int index)
         {
-            if (ToolArgs.Int(args, "index", 0) <= 0 && string.IsNullOrEmpty(ToolArgs.String(args, "name", null)))
+            index = ToolArgs.Int(args, "index", 0);
+            if (index <= 0 && string.IsNullOrEmpty(ToolArgs.String(args, "name", null)))
                 throw new ToolArgumentException("Say which shape: 'index' or 'name'.");
-            return Resolve(args)[0];
+            var shape = Resolve(args)[0];
+            if (index > 0) return shape;
+            var group = ToolArgs.String(args, "group", null);
+            var layer = ResolveLayer(args);
+            index = CorelJson.IndexIn(string.IsNullOrEmpty(group) ? layer.Shapes : FindByPath(layer, group).Shapes, shape);
+            return shape;
         }
 
         /// <summary>
@@ -165,7 +172,7 @@ namespace CorelMcp.Tools
         }
 
         /// <summary>Whether it says which shapes there.</summary>
-        private static bool IsChosen(JsonObject args)
+        internal static bool IsChosen(JsonObject args)
         {
             var indices = args?["indices"];
             return indices != null && indices.Type != JsonType.Null
@@ -436,6 +443,10 @@ namespace CorelMcp.Tools
             var app = CorelBridge.Application;
             var cmyk = ToolArgs.String(args, "cmyk", null);
             var hex = ToolArgs.String(args, "color", null);
+
+            var said = new[] { "color", "cmyk", "gray" }.Where(args.ContainsKey).ToArray();
+            if (said.Length > 1)
+                throw new ToolArgumentException("One colour is asked for: give '" + string.Join("' or '", said) + "', one of them.");
 
             var spot = ToolArgs.String(args, "spot", null);
             if (spot != null) return Spot(spot, args);

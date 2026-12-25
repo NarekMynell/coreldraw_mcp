@@ -24,7 +24,8 @@ namespace CorelMcp.Tools
         /// Refuse what the tool would pass over: an argument it doesn't have, an index below the first, a name without a
         /// letter, a list where one thing is asked for. 'layers' for 'layer' would export the whole page and 'index': 0 colour
         /// whatever is selected, and the answer would say that all went well. What is given as null isn't given, and is taken
-        /// out: 'visible': null must not show a layer.
+        /// out: 'visible': null must not show a layer. All that it needs and hasn't got is named at once, before a batch it
+        /// stands in has begun.
         /// </summary>
         public void Check(JsonObject args)
         {
@@ -44,6 +45,9 @@ namespace CorelMcp.Tools
             if (strange.Length > 0)
                 return "'" + Name + "' has no argument '" + string.Join("', '", strange) + "'" + where + "; it takes " +
                        (known.Count == 0 ? "none" : string.Join(", ", known.Keys)) + ".";
+            var missing = (schema["required"] as JsonArray ?? new JsonArray()).Select(one => one.AsString()).Except(said).ToArray();
+            if (missing.Length > 0)
+                return "Missing required argument" + (missing.Length > 1 ? "s '" : " '") + string.Join("', '", missing) + "'" + where + ".";
             return said.Select(one => Fault((JsonObject)known[one], given[one], "'" + one + "'" + where))
                        .FirstOrDefault(one => one != null);
         }
@@ -227,6 +231,17 @@ namespace CorelMcp.Tools
             var token = args?[name];
             if (token == null || token.Type == JsonType.Null) return fallback;
             return (int)Math.Round(Number(args, name));
+        }
+
+        /// <summary>
+        /// Refuse arguments that say nothing about what the call chose: passed over, the answer would say that all went well.
+        /// </summary>
+        public static void Idle(JsonObject args, string chosen, params string[] names)
+        {
+            var idle = names.Where(args.ContainsKey).ToArray();
+            if (idle.Length > 0)
+                throw new ToolArgumentException(
+                    "'" + string.Join("', '", idle) + "' says nothing about " + chosen + ". Nothing was done.");
         }
     }
 
