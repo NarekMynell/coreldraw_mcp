@@ -518,7 +518,7 @@ namespace CorelMcp.Host
                 _over.Take(mark);
                 foreach (var edge in _edges) edge.Take(mark);
                 if (mark.Clear) _check._clear = true;
-                if (mark.What == "pattern" || !mark.IsSeen) return; // what a pattern is made of comes by itself
+                if (!mark.IsSeen) return;
                 var trim = _page.Trim;
                 var ink = mark.Ink;
                 // What lies wholly beside the page is there for the printer: marks, a strip of colours, a name. What only
@@ -535,6 +535,7 @@ namespace CorelMcp.Host
                     return;
                 }
                 if (mark.Font != null) (mark.Font.Inside ? _check._inside : _check._outside).Add(mark.Font.Name);
+                if (mark.What == "pattern") return; // what a pattern is made of comes by itself
                 if (mark.IsLost) _check._lost.Add(What(mark, here[0]));
                 if (mark.IsBare)
                 {
@@ -548,20 +549,7 @@ namespace CorelMcp.Host
                 }
 
                 _marks++;
-                if (ink.Named.Contains(PdfInk.Every)) _check._every.Add(What(mark, here[0]));
-                if (ink.Kind == "spot") _check._spots.UnionWith(ink.Named.Where(one => one != PdfInk.Every));
-                foreach (var name in ink.Kind == "spot" ? ink.Named : new[] { ink.Kind })
-                {
-                    _check._inks.TryGetValue(name, out var count);
-                    _check._inks[name] = count + 1;
-                }
-                // Black and its greys are fine beside any colours; named inks are asked for by their names.
-                if (_check._colors != null && ink.Kind != "spot" && ink.Kind != "gray" && ink.Kind != _check._colors)
-                    _check._wrong.Add((ink.Kind == "unknown" ? "of unknown colours, " : ink.Kind + " ") + What(mark, here[0]));
-                else if (_check._press != null && (ink == PdfInk.Rgb || ink == PdfInk.Cmyk) && ink.Kind != _check._press)
-                    _check._foreign.Add(ink.Kind + " " + What(mark, here[0]));
-                else if (_check._isPlain && (ink == PdfInk.OwnCmyk || ink == PdfInk.OwnGray))
-                    _check._own.Add(ink.Kind + " " + What(mark, here[0]));
+                if (!mark.IsTiled) Colour(mark, here[0]);
                 var stays = mark.Stays;
                 if (ink.IsInks && mark.Parts != null && mark.Parts.Sum() * 100 * stays > _check._ink)
                 {
@@ -594,6 +582,26 @@ namespace CorelMcp.Host
                     Near(mark, box, hair);
                     if (_fields.Count < 200 && Math.Min(box.Width, box.Height) * PdfPage.Mm > 5) _fields.Add(box);
                 }
+            }
+
+            /// <summary>What kind of colour it has, and whether that is one that was asked for.</summary>
+            private void Colour(PdfMark mark, Box here)
+            {
+                var ink = mark.Ink;
+                if (ink.Named.Contains(PdfInk.Every)) _check._every.Add(What(mark, here));
+                if (ink.Kind == "spot") _check._spots.UnionWith(ink.Named.Where(one => one != PdfInk.Every));
+                foreach (var name in ink.Kind == "spot" ? ink.Named : new[] { ink.Kind })
+                {
+                    _check._inks.TryGetValue(name, out var count);
+                    _check._inks[name] = count + 1;
+                }
+                // Black and its greys are fine beside any colours; named inks are asked for by their names.
+                if (_check._colors != null && ink.Kind != "spot" && ink.Kind != "gray" && ink.Kind != _check._colors)
+                    _check._wrong.Add((ink.Kind == "unknown" ? "of unknown colours, " : ink.Kind + " ") + What(mark, here));
+                else if (_check._press != null && (ink == PdfInk.Rgb || ink == PdfInk.Cmyk) && ink.Kind != _check._press)
+                    _check._foreign.Add(ink.Kind + " " + What(mark, here));
+                else if (_check._isPlain && (ink == PdfInk.OwnCmyk || ink == PdfInk.OwnGray))
+                    _check._own.Add(ink.Kind + " " + What(mark, here));
             }
 
             /// <summary>A line so thick, points.</summary>

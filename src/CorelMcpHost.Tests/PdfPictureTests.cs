@@ -117,6 +117,20 @@ namespace CorelMcpHost.Tests
             Assert.Equal(("cmyk 1, rgb 1", ""), (Inks(said), All(said)));
         }
 
+        [Theory]
+        [InlineData("/Pattern cs /Tile scn", "/PaintType 1", "1 0 0 rg 0 0 1 1 re f 0 0 0 1 k 2 2 1 1 re f", "rgb 1, cmyk 1")]
+        [InlineData("/Bare cs 0 1 0 0 /Tile scn", "/PaintType 2", "0 0 1 1 re f", "cmyk 1")]
+        public void One_printed_in_a_pattern_has_the_pattern_s_colours(string colour, string kind, string tile, string inks)
+        {
+            var made = Card(colour + " q 10 0 0 10 10 10 cm /Photo Do Q", "/XObject << /Photo 5 0 R >> /Pattern << /Tile 6 0 R >> " +
+                "/ColorSpace << /Bare [/Pattern /DeviceCMYK] >>");
+            made.Stream("/Type /XObject /Subtype /Image /Width 40 /Height 40 /ImageMask true", new byte[5 * 40]);
+            made.Stream("/Type /Pattern /PatternType 1 " + kind + " /BBox [0 0 5 5] /XStep 5 /YStep 5 /Resources << >>", tile);
+            var said = Look(made, new PdfPlan { Colors = "cmyk" });
+            Assert.Equal((inks, 1, 102.0), (Inks(said), said["pictures"].Value<int>(), said["lowestDpi"].Value<double>()));
+            Assert.Equal(inks.StartsWith("rgb") ? "not everything is cmyk: rgb shape of 10 x 10 mm at 15,15" : "", All(said));
+        }
+
         // ------------------------------------------------------------ small ones among the strokes
 
         /// <summary>A small picture, and a shape after it that is lost when its end isn't found.</summary>

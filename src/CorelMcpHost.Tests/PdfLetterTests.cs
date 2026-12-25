@@ -62,8 +62,7 @@ namespace CorelMcpHost.Tests
             Assert.Equal("cmyk 1", Inks(Look(Lettered("10 20 Td (a) Tj", "10 0 0 0 6 6 d1 " + Red))));
             Assert.Equal("cmyk 1, rgb 1", Inks(Look(Lettered("10 20 Td (ab) Tj", "10 0 0 0 6 6 d1 " + Red, "20 0 d0 " + Red)))); // each as it is
             Assert.Equal("cmyk 1", Inks(Look(Lettered("10 20 Td (a) Tj", "10 0 d0 0 0 6 6 re f")))); // it takes the text's where it names none
-            Assert.Equal("cmyk 1", Inks(Look(Lettered("10 20 Td (c) Tj", "")))); // its drawing isn't there
-            Assert.Equal("cmyk 1", Inks(Look(Lettered("10 20 Td (d) Tj", "")))); // nor has it a name
+            Assert.Equal("cmyk 1", Inks(Look(Lettered("10 20 Td (d) Tj", "")))); // it has no name
         }
 
         [Theory]
@@ -73,6 +72,7 @@ namespace CorelMcpHost.Tests
         public void One_with_nothing_in_it_is_a_blank(string letter)
         {
             Assert.Equal("nothing is drawn on it", All(Look(Lettered("10 20 Td (aa) Tj", letter))));
+            Assert.Equal("nothing is drawn on it", All(Look(Lettered("10 20 Td (c) Tj", letter)))); // it has a name, and no drawing
         }
 
         [Fact]
@@ -128,6 +128,107 @@ namespace CorelMcpHost.Tests
             Assert.Equal("nothing is drawn on it", All(Look(Lettered("/In 10 Tf 10 20 Td ( ) Tj", ""))));
             var made = Card("BT /Out 10 Tf 10 20 Td (\\001\\002) Tj ET", "/Font << /Out << /Subtype /Type1 /BaseFont /Helvetica >> >>");
             Assert.Equal("nothing is drawn on it", All(Look(made))); // there every program has the same letters, and none of these
+        }
+
+        // ------------------------------------------------------------ spaces
+
+        private const string Named = "/Subtype /Type1 /BaseFont /Helvetica /Encoding << /Differences [1 /T /R /space /.notdef 32 /B 65 /uni00A0] >>";
+        private const string Two = "/Subtype /Type0 /BaseFont /Letters /Encoding /Identity-H /DescendantFonts [<< /DW 500 /FontDescriptor << /FontFile2 7 0 R >> >>]";
+        private const string Plain = "/Subtype /TrueType /BaseFont /Letters /FontDescriptor << /FontFile2 7 0 R >>";
+
+        /// <summary>Where on a card codes of 6 mm each are printed that begin at 10,20; "": they leave it bare.</summary>
+        private string Printed(string font, string codes, string reads = "", string text = "")
+        {
+            var made = Card("0 0 0 1 k BT /F 12 Tf " + text + " 10 20 Td <" + codes + "> Tj ET", "/Font << /F 5 0 R >> ");
+            made.Add("<< /Type /Font " + font + (reads == "" ? "" : " /ToUnicode 6 0 R") + " >>");
+            made.Stream("", reads);
+            made.Stream("", "letters");
+            var said = All(Look(made, new PdfPlan { Colors = "gray" }));
+            const string at = "not everything is gray: cmyk text at ", lacks = " | letters that aren't in the file, so a printer without them puts others: Helvetica";
+            return said == "nothing is drawn on it" ? "" : said.StartsWith(at) ? said.Substring(at.Length).Replace(lacks, "") : said;
+        }
+
+        [Theory]
+        [InlineData("01", "13,23")] // however low its number is, and though the font isn't in the file
+        [InlineData("0102", "16,23")]
+        [InlineData("0302", "19,23")]
+        [InlineData("0203", "13,23")]
+        [InlineData("20", "13,23")]
+        [InlineData("03", "")]
+        [InlineData("41", "")]
+        [InlineData("04", "")]
+        [InlineData("42", "13,23")]
+        [InlineData("05", "")] // it has no name, and the font isn't there to ask
+        public void A_code_prints_the_letter_it_has_the_name_of(string codes, string at)
+        {
+            Assert.Equal(at, Printed(Named, codes));
+        }
+
+        [Theory]
+        [InlineData("0003", "")]
+        [InlineData("00030099", "19,23")] // nothing is said of the other one
+        [InlineData("0010", "13,23")]
+        [InlineData("0011", "")]
+        [InlineData("0012", "13,23")]
+        [InlineData("0020", "13,23")]
+        [InlineData("0021", "")]
+        [InlineData("0022", "")]
+        [InlineData("0023", "13,23")] // the list ends before it
+        [InlineData("0030", "13,23")] // a space and a letter
+        [InlineData("0031", "")]
+        public void Or_what_the_font_says_it_reads_as(string codes, string at)
+        {
+            Assert.Equal(at, Printed(Two, codes, "/CIDInit /ProcSet findresource begin 1 begincodespacerange <0000> <FFFF> endcodespacerange " +
+                "3 beginbfchar <0003> <0020> <0030> <00200041> <0031> <00203000200B> endbfchar " +
+                "2 beginbfrange <0010> <0012> <001F> <0020> <0023> [<0041> <0020> <00A0>] endbfrange endcmap"));
+        }
+
+        [Fact]
+        public void A_font_of_a_few_letters_may_number_them_from_32_on()
+        {
+            const string reads = "2 beginbfchar <20> <004F> <41> <20> endbfchar";
+            Assert.Equal("", Printed(Plain, "20"));
+            Assert.Equal("13,23", Printed(Plain, "20", reads));
+            Assert.Equal("13,23", Printed(Plain, "41"));
+            Assert.Equal("", Printed(Plain, "41", reads));
+            Assert.Equal("13,23", Printed(Plain, "A0"));
+            Assert.Equal("", Printed(Plain + " /Encoding /WinAnsiEncoding", "A0"));
+            Assert.Equal("", Printed(Plain + " /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [1 /A] >>", "A0"));
+            Assert.Equal("13,23", Printed(Plain, "41", "a list that is none <41> endbfchar <41> <41> endbfrange <4141414141> <20> endbfchar"));
+        }
+
+        [Fact]
+        public void A_list_of_what_letters_read_as_that_breaks_off_harms_no_print()
+        {
+            string Said(int left)
+            {
+                var made = Card("0 0 0 1 k BT /F 12 Tf 10 20 Td <41> Tj ET", "/Font << /F 5 0 R >> ");
+                made.Add("<< /Type /Font " + Plain + " /ToUnicode 6 0 R >>");
+                var list = PdfMade.Deflated(PdfMade.Latin("1 beginbfchar <41> <20> endbfchar " + string.Concat(Enumerable.Range(0, 3000).Select(i => i * i + " "))));
+                made.Stream("/Filter /FlateDecode", list.Take(list.Length - left).ToArray());
+                made.Stream("", "letters");
+                return All(Look(made));
+            }
+            Assert.Equal(("nothing is drawn on it", "nothing is drawn on it"), (Said(0), Said(1000)));
+        }
+
+        [Fact]
+        public void Letters_filled_with_a_pattern_are_of_a_font_too()
+        {
+            var made = Card("/Pattern cs /Tile scn BT /F 12 Tf 10 20 Td (A) Tj ET", "/Font << /F << /Subtype /Type1 /BaseFont /Helvetica >> >> /Pattern << /Tile 5 0 R >>");
+            made.Stream("/Type /Pattern /PatternType 1 /PaintType 1 /BBox [0 0 5 5] /XStep 5 /YStep 5 /Resources << >>", "0 0 0 1 k 0 0 1 1 re f");
+            var said = Look(made);
+            Assert.Equal(("cmyk 1", "letters that aren't in the file, so a printer without them puts others: Helvetica"), (Inks(said), All(said)));
+        }
+
+        [Theory]
+        [InlineData("20204120202020", "", "25,23")]
+        [InlineData("20204120202020", "2 Tc 1 Tw", "31,23")] // what lies between them counts all the same
+        [InlineData("2041", "200 Tz", "28,23")]
+        [InlineData("4120202020202020202020202020202020", "", "13,23")] // else it would lie on the cut line
+        public void The_spaces_round_a_text_are_no_part_of_it(string codes, string text, string at)
+        {
+            Assert.Equal(at, Printed(Plain, codes, "", text));
         }
     }
 }

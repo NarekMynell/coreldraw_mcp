@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace CorelMcp.Host
 {
@@ -13,6 +14,9 @@ namespace CorelMcp.Host
 
         /// <summary>A letter takes two bytes.</summary>
         public bool Wide;
+
+        /// <summary>Whether a code is a space, which leaves the paper bare.</summary>
+        public Func<int, bool> IsBlank;
 
         public readonly Dictionary<int, double> Widths = new Dictionary<int, double>();
         public double Usual = 500;
@@ -31,6 +35,7 @@ namespace CorelMcp.Host
     internal sealed class PdfFonts
     {
         private static readonly string[] Files = { "FontFile", "FontFile2", "FontFile3" };
+        private static readonly string[] Spaces = { "space", "nbspace", "nonbreakingspace", "uni0020", "uni00A0", ".notdef" };
 
         private readonly PdfFile _file;
         private readonly Looking _looking;
@@ -53,7 +58,10 @@ namespace CorelMcp.Host
             var about = _file.Part(inner ?? dict, "FontDescriptor");
             var letters = Files.Select(one => _file.Get(about, one) as PdfStream).FirstOrDefault(one => one != null);
             font.Inside = kind == "Type3" || letters != null;
-            if (kind == "Type3") Drawings(font, dict);
+            var called = Called(dict);
+            var drawings = kind == "Type3" ? _file.Part(dict, "CharProcs") : null;
+            if (kind == "Type3") Drawings(font, dict, drawings, called);
+            Blanks(font, dict, drawings, called);
             if (letters != null) _file.Read(letters); // whether all of them are there
             font.Up = Math.Max(300, Math.Min(1200, _file.Number(about, "CapHeight", _file.Number(about, "Ascent", font.Up))));
             font.Down = -Math.Min(400, Math.Abs(_file.Number(about, "Descent", font.Down)));
@@ -72,11 +80,9 @@ namespace CorelMcp.Host
             return font;
         }
 
-        private void Drawings(PdfFont font, PdfDict dict)
+        /// <summary>The letters that a font's codes stand for, as far as it names them itself.</summary>
+        private Dictionary<int, string> Called(PdfDict dict)
         {
-            font.Own = _file.Numbers(dict["FontMatrix"], 6) is double[] own ? Turn.Of(own) : new Turn { A = 0.001, D = 0.001 };
-            font.Resources = _file.Part(dict, "Resources");
-            var all = _file.Part(dict, "CharProcs");
             var called = new Dictionary<int, string>();
             var code = 0;
             foreach (var one in _file.Get(_file.Part(dict, "Encoding"), "Differences") as List<object> ?? new List<object>())
@@ -85,6 +91,76 @@ namespace CorelMcp.Host
                 if (_file.Get(one) is double number) code = (int)number;
                 else if (_file.Get(one) is PdfName name) called[code++] = name.Text;
             }
+            return called;
+        }
+
+        /// <summary>
+        /// A code is a space by the name of its letter, or by what the font says it reads as; and where it says neither, by itself. A font
+        /// of a few letters may number them from 1 on, or from 32 on.
+        /// </summary>
+        private void Blanks(PdfFont font, PdfDict dict, PdfDict drawings, Dictionary<int, string> called)
+        {
+            var known = new Dictionary<int, bool>();
+            Dictionary<int, bool> reads = null;
+            var usual = _file.Name(dict, "Encoding") ?? _file.Name(_file.Part(dict, "Encoding"), "BaseEncoding");
+            bool Is(int code)
+            {
+                called.TryGetValue(code, out var name);
+                if (drawings != null && name != null) return !(_file.Get(drawings, name) is PdfStream);
+                if (Spaces.Contains(name)) return true;
+                if ((reads = reads ?? Reads(dict)).TryGetValue(code, out var isSpace)) return isSpace;
+                return name == null && !font.Wide && (code == 32 || code < 32 && !font.Inside || code == 160 && usual == "WinAnsiEncoding");
+            }
+            font.IsBlank = code => known.TryGetValue(code, out var isBlank) ? isBlank : known[code] = Is(code);
+        }
+
+        /// <summary>
+        /// Of the codes for which a font says what they read as, which are spaces and which are not. It is there for who copies the text:
+        /// a list that breaks off is no fault of what is printed.
+        /// </summary>
+        private Dictionary<int, bool> Reads(PdfDict dict)
+        {
+            var reads = new Dictionary<int, bool>();
+            if (!(_file.Get(dict, "ToUnicode") is PdfStream map)) return reads;
+            var most = 300000; // ranges said over and over would take for ever
+            int Code(object one) => one is byte[] said && said.Length > 0 && said.Length < 4 ? said.Aggregate(0, (sum, next) => sum << 8 | next) : -1;
+            void Put(int code, object text, int further)
+            {
+                _looking.GoOn();
+                most--;
+                if (code < 0 || !(text is byte[] said) || said.Length == 0) return;
+                var letters = said.Length == 1 ? ((char)said[0]).ToString() : Encoding.BigEndianUnicode.GetString(said);
+                reads[code] = letters.Select((letter, i) => i == letters.Length - 1 ? (char)(letter + further) : letter)
+                    .All(letter => char.IsWhiteSpace(letter) || letter == '\u200B' || letter == '\uFEFF');
+            }
+            var words = new PdfReader(_file.Unwrapped(map, out _), _looking);
+            var before = new List<object>();
+            for (var one = words.Next(); one != PdfReader.End && most > 0; one = words.Next())
+            {
+                if (!(one is PdfWord word))
+                {
+                    _looking.Put(before, one, 8);
+                    continue;
+                }
+                if (word.Text == "endbfchar")
+                    for (var i = 0; i + 1 < before.Count; i += 2) Put(Code(before[i]), before[i + 1], 0);
+                else if (word.Text == "endbfrange")
+                    for (var i = 0; i + 2 < before.Count; i += 3)
+                    {
+                        int first = Code(before[i]), last = Math.Min(Code(before[i + 1]), first + 65535);
+                        var each = before[i + 2] as List<object>;
+                        for (var code = first; code <= last && (each == null || code - first < each.Count) && most > 0; code++)
+                            Put(code, each == null ? before[i + 2] : each[code - first], each == null ? code - first : 0);
+                    }
+                before.Clear();
+            }
+            return reads;
+        }
+
+        private void Drawings(PdfFont font, PdfDict dict, PdfDict all, Dictionary<int, string> called)
+        {
+            font.Own = _file.Numbers(dict["FontMatrix"], 6) is double[] own ? Turn.Of(own) : new Turn { A = 0.001, D = 0.001 };
+            font.Resources = _file.Part(dict, "Resources");
             var known = new Dictionary<int, PdfStream>();
             font.Drawn = which =>
             {

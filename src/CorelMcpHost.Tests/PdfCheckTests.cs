@@ -314,6 +314,22 @@ namespace CorelMcpHost.Tests
             Assert.Equal("not everything is cmyk: rgb shape of 20 x 20 mm at 20,20; rgb shape of 6 x 6 mm at 63,13", All(said));
         }
 
+        [Theory]
+        [InlineData("/Pattern cs /Tile scn 0 0 60 40 re f", 0.1, 254)]
+        [InlineData("q 0.5 0 0 0.5 0 0 cm /Pattern cs /Tile scn 0 0 60 40 re f Q", 0.1, 254)] // it lies on the page whatever is drawn in it
+        [InlineData("q 0.5 0 0 0.5 0 0 cm /Half Do Q", 0.142, 179)] // and on a drawing in the page as that lies: each point is half a millimetre
+        public void What_a_pattern_is_made_of_is_as_large_as_what_it_is_used_in(string drawing, double thin, double dpi)
+        {
+            var made = Card(drawing, "/Pattern << /Tile 6 0 R >> /XObject << /Half 5 0 R >>");
+            made.Stream("/Type /XObject /Subtype /Form /BBox [0 0 90 50] /Resources << /Pattern << /Tile 6 0 R >> >>", "/Pattern cs /Tile scn 0 0 60 40 re f");
+            // In points, for a pattern of the page: 0.1 mm and 10 mm.
+            made.Stream("/Type /Pattern /PatternType 1 /PaintType 1 /BBox [0 0 99 99] /XStep 99 /YStep 99 /Resources << /XObject << /Photo 7 0 R >> >>",
+                "0 0 0 1 K " + Points(0.1) + " w 0 50 m 99 50 l S q " + Points(10) + " 0 0 " + Points(10) + " 0 0 cm /Photo Do Q");
+            made.Stream("/Type /XObject /Subtype /Image /Width 100 /Height 100 /ColorSpace /DeviceGray /BitsPerComponent 1", new byte[13 * 100]);
+            var said = Look(made);
+            Assert.Equal((thin, dpi), (said["thinnestLineMm"].Value<double>(), said["lowestDpi"].Value<double>()));
+        }
+
         // ------------------------------------------------------------ letters and lines
 
         private const string Fonts = "/Font << /In << /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+Sylfaen /FirstChar 64 /Widths [2000 600 1200] " +
@@ -364,7 +380,7 @@ namespace CorelMcpHost.Tests
         [InlineData("/In 5 Tf 50 Tz 80 10 Td (AA) Tj", 7)]
         [InlineData("/In 5 Tf 50 Tz 80 10 Td [(A) -2000 (A)] TJ", 2)] // what lies between two is as narrow as they are
         [InlineData("/Set gs 80 10 Td (AA) Tj", 4)]
-        [InlineData("/In 5 Tf 1 Tc 80 10 Td (AA) Tj", 2)]
+        [InlineData("/In 5 Tf 1 Tc 80 10 Td (AA) Tj", 3)] // 2.5, 1 between them and 2.5; what would come after the last one isn't printed
         [InlineData("/In 5 Tf 2 Tw 78 10 Td (A A) Tj", 1.5)] // the blank is 2.5 wide and 2 more
         [InlineData("/In 5 Tf 0 2 -2 0 85 10 Tm (AA) Tj", 3)] // upright, twice as large: 2 mm of its foot past where it stands
         [InlineData("/Wide 5 Tf 79 10 Td <000100020003> Tj", 1)] // 1.25 + 3.75 + 5

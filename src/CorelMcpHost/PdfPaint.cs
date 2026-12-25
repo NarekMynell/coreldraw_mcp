@@ -87,6 +87,9 @@ namespace CorelMcp.Host
         /// <summary>A part of what a shape is filled with: it is somewhere in the shape, all of which is told as its place.</summary>
         public bool IsTile;
 
+        /// <summary>A stencil printed in a pattern, whose colours come by themselves.</summary>
+        public bool IsTiled;
+
         /// <summary>A part of a mask: it isn't seen itself.</summary>
         public bool IsMask;
 
@@ -216,7 +219,7 @@ namespace CorelMcp.Host
             public PdfClip Clip;
             public PdfInk Fill = PdfInk.Gray, Line = PdfInk.Gray;
             public double[] FillParts = { 0 }, LineParts = { 0 };
-            public PdfStream FillTile, LineTile;
+            public (PdfStream what, Turn at) FillTile, LineTile;
 
             /// <summary>The gradient at hand, and where its own space lies on the page.</summary>
             public (PdfShade shade, Turn at) FillShade, LineShade;
@@ -335,7 +338,7 @@ namespace CorelMcp.Host
                 return null;
             }
 
-            void Colour(bool fill, PdfInk ink, double[] mix, PdfStream tile = null, (PdfShade, Turn) shade = default)
+            void Colour(bool fill, PdfInk ink, double[] mix, (PdfStream, Turn) tile = default, (PdfShade, Turn) shade = default)
             {
                 if (fill) (state.Fill, state.FillParts, state.FillTile, state.FillShade) = (ink, mix, tile, shade);
                 else (state.Line, state.LineParts, state.LineTile, state.LineShade) = (ink, mix, tile, shade);
@@ -350,16 +353,16 @@ namespace CorelMcp.Host
 
             void Pattern(bool fill)
             {
+                // Wherever it is used, it lies on what is drawn here as that lay when it began.
                 var pattern = Resource("Pattern", "pattern", Named());
                 var ink = fill ? state.Fill : state.Line;
                 if (pattern is PdfStream tile)
                 {
-                    Colour(fill, ink, Last(Math.Max(1, ink.Parts)), tile);
+                    Colour(fill, ink, Last(Math.Max(1, ink.Parts)), (tile, begun));
                     return;
                 }
-                // Wherever it is used, it lies on what is drawn here as that lay when it began.
                 var shade = Shade(_file.Get(pattern as PdfDict, "Shading"), resources);
-                Colour(fill, shade?.Ink ?? PdfInk.Unknown, null, null,
+                Colour(fill, shade?.Ink ?? PdfInk.Unknown, null, default,
                     (shade, Turn.Of(_file.Numbers((pattern as PdfDict)?["Matrix"], 6)).Then(begun)));
             }
 
@@ -402,22 +405,24 @@ namespace CorelMcp.Host
                     Fault("text without a font");
                     return;
                 }
-                double along = 0;
-                var printed = false;
+                double along = 0, from = double.MaxValue, to = double.MinValue; // the spaces round what is printed don't count
                 var drawn = new List<(PdfStream letter, double at)>();
                 for (var i = 0; i < said.Length; i++)
                 {
                     int code = said[i];
                     if (font.Wide && i + 1 < said.Length) code = code << 8 | said[++i];
+                    var ahead = along + (font.Widths.TryGetValue(code, out var width) ? width : font.Usual) / 1000 * state.Size;
                     if (font.Drawn?.Invoke(code) is PdfStream letter)
                     {
                         if (!_letters.Contains(letter)) drawn.Add((letter, along * state.Wide)); // one in its own drawing isn't shown
                     }
-                    else printed |= code > 32 || font.Wide || code < 32 && font.Inside; // a font of a few letters may number them from 1 on
-                    along += (font.Widths.TryGetValue(code, out var width) ? width : font.Usual) / 1000 * state.Size + state.Letter;
+                    else if (!font.IsBlank(code)) (from, to) = (Math.Min(from, Math.Min(along, ahead)), Math.Max(to, Math.Max(along, ahead)));
+                    along = ahead + state.Letter;
                     if (code == 32 && !font.Wide) along += state.Word;
                 }
                 along *= state.Wide;
+                var printed = to >= from;
+                (from, to) = printed ? (from * state.Wide, to * state.Wide) : (0, along);
                 var on = text.Then(state.At);
                 // Filled, drawn round, both, neither; from 4 on it is also a frame for what comes after it.
                 var mode = state.Mode & 3;
@@ -427,7 +432,7 @@ namespace CorelMcp.Host
                     {
                         on.On(new Box
                         {
-                            X0 = Math.Min(0, along), X1 = Math.Max(0, along),
+                            X0 = Math.Min(from, to), X1 = Math.Max(from, to),
                             Y0 = state.Rise + font.Down / 1000 * state.Size, Y1 = state.Rise + font.Up / 1000 * state.Size
                         })
                     };
@@ -588,11 +593,11 @@ namespace CorelMcp.Host
                         break;
                     case "Do":
                         if (!(Resource("XObject", "picture", Named()) is PdfStream inner) || IsHidden() || IsOff(inner.Dict["OC"])) break;
-                        if (_file.Name(inner.Dict, "Subtype") == "Image") Picture(inner, state, resources);
+                        if (_file.Name(inner.Dict, "Subtype") == "Image") Picture(inner, state, resources, depth);
                         else Inner(inner, state, resources, depth);
                         break;
                     case "BI":
-                        Picture(Inline(reader, resources), state, resources);
+                        Picture(Inline(reader, resources), state, resources, depth);
                         break;
 
                     // text
@@ -705,7 +710,7 @@ namespace CorelMcp.Host
             var (shade, at) = fill ? state.FillShade : state.LineShade;
             PdfMark In(PdfInk ink, double[] parts) => new PdfMark
             {
-                What = tile == null ? what : "pattern", Ink = ink, Parts = parts, Width = width, Font = font, Outline = outline, Odd = odd, Path = path
+                What = tile.what == null ? what : "pattern", Ink = ink, Parts = parts, Width = width, Font = font, Outline = outline, Odd = odd, Path = path
             };
             if (shade?.Under != null)
             {
@@ -715,19 +720,24 @@ namespace CorelMcp.Host
             }
             var mark = In(fill ? state.Fill : state.Line, fill ? state.FillParts : state.LineParts);
             (mark.Shade, mark.At) = (shade, at);
-            if (tile == null || _tiled != null)
+            if (tile.what == null || _tiled != null)
             {
                 Emit(mark, boxes, state, fill);
                 return;
             }
-            // What it is filled with: the tile's own colours, pictures and lines, wherever the shape is.
-            var with = new State { Frame = Everywhere, Group = AsOne(state, fill ? state.FillCover : state.LineCover) };
-            if (_file.Number(tile.Dict, "PaintType", 1) == 2) // it has no colours of its own: the one it was given
+            Tiles(tile, mark, boxes, state, fill, resources, depth);
+        }
+
+        /// <summary>A thing filled with a pattern: the pattern's own colours, pictures and lines, wherever the thing is.</summary>
+        private void Tiles((PdfStream what, Turn at) tile, PdfMark mark, List<Box> boxes, State state, bool fill, PdfDict resources, int depth)
+        {
+            var with = new State { At = tile.at, Frame = Everywhere, Group = AsOne(state, fill ? state.FillCover : state.LineCover) };
+            if (_file.Number(tile.what.Dict, "PaintType", 1) == 2) // it has no colours of its own: the one it was given
                 (with.Fill, with.Line, with.FillParts, with.LineParts) = (mark.Ink, mark.Ink, mark.Parts, mark.Parts);
             mark.Parts = null;
             Emit(mark, boxes, state, fill);
             _tiled = mark.Boxes;
-            if (_tiled.Count > 0) Inner(tile, with, resources, depth);
+            if (_tiled.Count > 0) Inner(tile.what, with, resources, depth);
             _tiled = null;
         }
 
@@ -811,7 +821,7 @@ namespace CorelMcp.Host
             return _masks[(dict, state.At)] = mask;
         }
 
-        private void Picture(PdfStream picture, State state, PdfDict resources)
+        private void Picture(PdfStream picture, State state, PdfDict resources, int depth)
         {
             var at = state.At;
             var all = new Box { X1 = 1, Y1 = 1 };
@@ -824,14 +834,22 @@ namespace CorelMcp.Host
                 state.Mask = null; // one of its own stands for any other
             }
             double wide = new Spot(0, 0).To(new Spot(at.A, at.B)) / 72, high = new Spot(0, 0).To(new Spot(at.C, at.D)) / 72;
-            Emit(new PdfMark
+            var tile = photo.Ink == null ? state.FillTile : default;
+            var mark = new PdfMark
             {
-                What = "picture", Ink = photo.Ink ?? state.Fill, Parts = photo.Ink == null && state.FillTile == null ? state.FillParts : null,
+                What = "picture", Ink = photo.Ink ?? state.Fill, Parts = photo.Ink == null ? state.FillParts : null, IsTiled = tile.what != null,
                 // One dot of a single colour spread over a field is no coarse picture.
                 Dpi = photo.Wide * photo.High <= 4 || wide <= 0 || high <= 0 ? 0 : Math.Min(photo.Wide / wide, photo.High / high),
                 Clear = _file.Get(picture.Dict, "SMask") is PdfStream,
                 Photo = photo, At = at, Outline = () => new List<PdfContour> { new PdfContour(at.Corners(all)) }
-            }, new List<Box> { at.On(all) }, state, true);
+            };
+            var boxes = new List<Box> { at.On(all) };
+            if (mark.IsTiled && _tiled == null) Tiles(tile, mark, boxes, state, true, resources, depth);
+            else
+            {
+                if (mark.IsTiled) mark.Parts = null;
+                Emit(mark, boxes, state, true);
+            }
         }
 
         /// <summary>A letter that is a drawing with colours of its own, where the text has it.</summary>
