@@ -342,7 +342,7 @@ namespace CorelMcp.Host
         }
 
         /// <summary>The stretches of a line that lie in contours, which cross it there on their way out and there on their way in.</summary>
-        private static List<(double from, double to)> Inside(List<double> out_, List<double> in_, bool odd)
+        public static List<(double from, double to)> Inside(List<double> out_, List<double> in_, bool odd)
         {
             var spans = new List<(double from, double to)>();
             out_.Sort();
@@ -424,7 +424,7 @@ namespace CorelMcp.Host
         }
 
         /// <summary>What lies in both of two rows of stretches.</summary>
-        private static List<(double from, double to)> Shared(List<(double from, double to)> one, List<(double from, double to)> other)
+        public static List<(double from, double to)> Shared(List<(double from, double to)> one, List<(double from, double to)> other)
         {
             var shared = new List<(double from, double to)>();
             for (int i = 0, j = 0; i < one.Count && j < other.Count;)

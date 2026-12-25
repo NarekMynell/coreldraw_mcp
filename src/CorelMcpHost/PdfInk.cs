@@ -26,8 +26,9 @@ namespace CorelMcp.Host
         /// <summary>The inks with names of their own in it (a Pantone, CutContour).</summary>
         public readonly string[] Named;
 
-        /// <summary>Whose names its numbers go by, of the four inks too.</summary>
+        /// <summary>Whose names its numbers go by, of the four inks too; and which of its numbers each of the four is, or -1.</summary>
         private readonly string[] _names;
+        private readonly int[] _press;
         private string _called;
 
         /// <summary>The colours that numbers stand for, one after another, a byte for each part, and what these are written in.</summary>
@@ -39,6 +40,7 @@ namespace CorelMcp.Host
             Kind = kind;
             Parts = parts;
             _names = names;
+            _press = Four.Select(one => Array.IndexOf(names, one)).ToArray();
             Named = names.Where(one => !Four.Contains(one) && one != None).ToArray();
         }
 
@@ -106,6 +108,23 @@ namespace CorelMcp.Host
             }
             return lights;
         }
+
+        /// <summary>
+        /// How much of each of the four inks a colour is, 0 to 1; no number: it says nothing of that one. Of what isn't written in inks
+        /// nobody knows how much there will be, and none is told; grey is black.
+        /// </summary>
+        public void Press(double[] parts, float[] inks)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                if (Kind == "gray") inks[i] = i < 3 || parts == null ? 0 : (float)(1 - parts[0]);
+                else inks[i] = !IsInks ? 0 : _press[i] < 0 ? float.NaN : parts == null || parts.Length <= _press[i] ? 0 : (float)parts[_press[i]];
+                if (inks[i] < 0 || inks[i] > 1) inks[i] = inks[i] < 0 ? 0 : 1;
+            }
+        }
+
+        /// <summary>Whether any of the four is in it by its name.</summary>
+        public bool IsPress => IsInks && _press.Any(one => one >= 0);
 
         /// <summary>
         /// The same as three numbers that can be laid beside another's of the same <paramref name="name"/> (null: red, green and

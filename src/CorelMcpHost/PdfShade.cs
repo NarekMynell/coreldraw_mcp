@@ -156,6 +156,16 @@ namespace CorelMcp.Host
             return double.IsNaN(far) || _looks == null ? PdfLook.Unknown : _looks[(int)far];
         }
 
+        /// <summary>The colour itself there; null: it leaves that bare, or nobody can tell.</summary>
+        public double[] Parts(Spot at)
+        {
+            if (_kind == 1) return _function != null && _from.Back(at) is Spot place ? _function.At(place.X, place.Y) : null;
+            if (_mesh != null && _isWritten) return _mesh.At(at);
+            if (_looks == null) return null;
+            var far = Far(at);
+            return double.IsNaN(far) ? null : _function.At(_domain[0] + (_domain[1] - _domain[0]) * far / Steps);
+        }
+
         /// <summary>At which of its steps a place is; no number: it is bare there.</summary>
         private double Far(Spot at)
         {

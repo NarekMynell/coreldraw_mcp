@@ -69,6 +69,21 @@ namespace CorelMcp.Host
 
         public bool IsSeen => Cover > 0 && (Group == null || Group.IsSeen);
 
+        /// <summary>
+        /// How much of its own ink there is where it lies, 0 to 1, whatever that is: some of it where that shows through, and none is
+        /// sure where it may be lighter for it, or a mask says how much of it is seen.
+        /// </summary>
+        public double Stays
+        {
+            get
+            {
+                bool Is(PdfBlend way) => way == PdfBlend.Normal || way == PdfBlend.Multiply || way == PdfBlend.Darken;
+                var stays = Is(Blend) && (Photo == null || Photo.Mask == null && !Photo.Unsure) ? Cover : 0;
+                for (var group = Group; group != null; group = group.Outer) stays *= Is(group.Blend) && group.Mask == null ? group.Cover : 0;
+                return stays;
+            }
+        }
+
         /// <summary>A part of what a shape is filled with: it is somewhere in the shape, all of which is told as its place.</summary>
         public bool IsTile;
 
@@ -158,6 +173,7 @@ namespace CorelMcp.Host
         private readonly Looking _looking;
         private readonly Dictionary<PdfStream, byte[]> _forms = new Dictionary<PdfStream, byte[]>();
         private Action<PdfMark> _each;
+        private bool _isAgain;
         private long _steps, _kept;
 
         /// <summary>Those of the layers it is in that are switched off: nothing of it is printed while there is one.</summary>
@@ -243,15 +259,16 @@ namespace CorelMcp.Host
             }
         }
 
-        /// <summary>One page, each thing it paints told as it comes.</summary>
-        public void Page(PdfPage page, Action<PdfMark> each)
+        /// <summary>One page, each thing it paints told as it comes; again: what is broken in it was told before.</summary>
+        public void Page(PdfPage page, Action<PdfMark> each, bool isAgain = false)
         {
             _each = each;
+            _isAgain = isAgain;
             _media = page.Media;
             _steps = 0;
             _off.Clear();
             _masks.Clear();
-            _pictures.Turn();
+            if (!isAgain) _pictures.Turn();
             if (page.Dict["Contents"] != null)
                 using (var parts = Parts(page).GetEnumerator())
                     Draw(new PdfReader(() => parts.MoveNext() ? parts.Current : null, _looking), page.Resources,
@@ -282,7 +299,7 @@ namespace CorelMcp.Host
             var from = Turn.Of(_file.Numbers(drawing.Dict["Matrix"], 6)).On(Room(own));
             var to = Room(place);
             if (from.Width <= 0 || from.Height <= 0) return;
-            Notes++;
+            if (!_isAgain) Notes++;
             double wide = to.Width / from.Width, high = to.Height / from.Height;
             var at = new Turn { A = wide, D = high, E = to.X0 - from.X0 * wide, F = to.Y0 - from.Y0 * high };
             Inner(drawing, new State { At = at.Then(page.Turn), Frame = page.Media }, page.Resources, 0);
@@ -673,6 +690,7 @@ namespace CorelMcp.Host
 
         private void Fault(string what)
         {
+            if (_isAgain) return;
             Faults.TryGetValue(what, out var count);
             Faults[what] = count + 1;
         }

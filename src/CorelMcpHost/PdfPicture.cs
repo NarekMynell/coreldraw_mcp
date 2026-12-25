@@ -97,6 +97,9 @@ namespace CorelMcp.Host
         public PdfGrid Inks;
         public double MostInk;
 
+        /// <summary>How much of each of a press's four inks there is in each square; null: it isn't written in them.</summary>
+        public PdfGrid Press;
+
         /// <summary>The picture that says how much of this one covers what lies under it, by its light; null: all of it does.</summary>
         public PdfPicture Mask;
 
@@ -420,7 +423,7 @@ namespace CorelMcp.Host
             private readonly PdfInk _ink;
             private readonly double[] _decode, _parts;
             private readonly int _each, _wide;
-            private readonly float[] _sums;
+            private readonly float[] _sums, _press, _inks = new float[4];
             private readonly int[] _counts;
             private readonly bool _inky;
 
@@ -436,15 +439,17 @@ namespace CorelMcp.Host
                 _each = (Math.Max(Wide, High) + MostSquares - 1) / MostSquares;
                 double across = wide / (8.0 * _each), down = high / (8.0 * _each);
                 _wide = (int)Math.Ceiling(across);
-                _inky = ink.IsInks && ink.Parts > 1 && picture.Ink != null;
+                _inky = ink.IsInks && picture.Ink != null;
                 var shown = picture.Ink == null ? 1 : ink.Lights(ink.First) != null ? 3 : 0;
-                var bytes = (long)(Math.Ceiling(across) * Math.Ceiling(down)) * (shown + (_inky ? 1 : 0));
+                var isPress = picture.Ink != null && ink.IsPress;
+                var bytes = (long)(Math.Ceiling(across) * Math.Ceiling(down)) * (shown + (_inky ? 1 : 0) + (isPress ? 4 : 0));
                 if ((all._kept += bytes) > MostKept) return; // from here on they are only counted
                 if (shown > 0) picture.Colours = new PdfGrid(across, down, shown);
                 if (_inky) picture.Inks = new PdfGrid(across, down, 1);
-                if (shown == 0) return;
-                _sums = new float[picture.Colours.Means.Length];
-                _counts = new int[_sums.Length / shown];
+                if (isPress) picture.Press = new PdfGrid(across, down, 4);
+                if (isPress) _press = new float[picture.Press.Means.Length];
+                _counts = new int[(long)Math.Ceiling(across) * (long)Math.Ceiling(down)];
+                if (shown > 0) _sums = new float[picture.Colours.Means.Length];
             }
 
             /// <summary>A square by its place from the top left, each of its parts 0 to 1 as it is written.</summary>
@@ -459,8 +464,13 @@ namespace CorelMcp.Host
                     _picture.MostInk = Math.Max(_picture.MostInk, ink);
                     if (_picture.Inks != null) _picture.Inks.Means[cell] = (byte)Math.Max(_picture.Inks.Means[cell], Math.Min(255, ink / 2));
                 }
+                if (_counts != null) _counts[cell]++;
+                if (_press != null)
+                {
+                    _ink.Press(_parts, _inks);
+                    for (var i = 0; i < 4; i++) _press[4 * cell + i] += float.IsNaN(_inks[i]) ? 0 : _inks[i];
+                }
                 if (_sums == null) return;
-                _counts[cell]++;
                 if (_picture.Ink == null)
                 {
                     _sums[cell] += (float)(1 - _parts[0]); // a nought is where it is pressed
@@ -472,10 +482,16 @@ namespace CorelMcp.Host
 
             public void End()
             {
-                if (_sums == null) return;
-                var parts = _sums.Length / _counts.Length;
-                for (var i = 0; i < _sums.Length; i++)
-                    _picture.Colours.Means[i] = (byte)Math.Max(0, Math.Min(255, Math.Round(255 * _sums[i] / Math.Max(1, _counts[i / parts]))));
+                Mean(_sums, _picture.Colours);
+                Mean(_press, _picture.Press);
+            }
+
+            private void Mean(float[] sums, PdfGrid grid)
+            {
+                if (sums == null) return;
+                var parts = sums.Length / _counts.Length;
+                for (var i = 0; i < sums.Length; i++)
+                    grid.Means[i] = (byte)Math.Max(0, Math.Min(255, Math.Round(255 * sums[i] / Math.Max(1, _counts[i / parts]))));
             }
         }
     }

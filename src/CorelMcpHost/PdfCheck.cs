@@ -99,7 +99,7 @@ namespace CorelMcp.Host
         private readonly SortedSet<string> _closed = new SortedSet<string>();
         private readonly Places _wrong = new Places(), _coarse = new Places(), _thin = new Places(), _lost = new Places(),
             _every = new Places(), _damaged = new Places(), _cut = new Places(), _empty = new Places(), _blank = new Places(),
-            _uncut = new Places(), _foreign = new Places(), _own = new Places();
+            _uncut = new Places(), _foreign = new Places(), _own = new Places(), _heaped = new Places();
 
         /// <summary>What the cut lines have shown; and those of pages round which nobody says that there is a bleed.</summary>
         private readonly Dictionary<PdfTrouble, Places> _sides = new Dictionary<PdfTrouble, Places>(), _free = new Dictionary<PdfTrouble, Places>();
@@ -380,7 +380,9 @@ namespace CorelMcp.Host
             if (_nearest != null && _plan.Bleed > 0 && _nearest.Value.far < _plan.Bleed)
                 _notes.Add("nearest to the cut line inside it: " + Number(_nearest.Value.far, 1) + " mm from the " + _nearest.Value.at + ", " +
                            _nearest.Value.what);
-            if (_ink > MostInk)
+            if (_heaped.Count > 0)
+                _notes.Add("more lies one over the other " + _heaped + " than is added up here, so how much ink comes together there isn't known");
+            if (Math.Round(_ink) > MostInk)
                 _notes.Add("as much as " + Number(_ink, 0) + " % ink in one place, more than most papers take (" + Number(MostInk, 0) + "): " + _inkAt);
             if (_closed.Count > 0)
                 _notes.Add("pictures packed in a way that isn't opened here (" + string.Join(", ", _closed) + "): whether they are whole isn't known");
@@ -434,6 +436,7 @@ namespace CorelMcp.Host
             private readonly PdfEdge[] _edges;
             private readonly PdfPatterns _patterns = new PdfPatterns();
             private readonly PdfHairs _hairs;
+            private readonly PdfOver _over;
             private readonly List<Box> _fields = new List<Box>();
             private int _marks;
 
@@ -445,12 +448,14 @@ namespace CorelMcp.Host
                 _called = called;
                 _edges = PdfSide.Names.Select((_, side) => new PdfEdge(side, page, _patterns, check._plan.Bleed, check._looking)).ToArray();
                 _hairs = new PdfHairs(Thinnest / PdfPage.Mm, Long / PdfPage.Mm, check._looking, Thin);
+                _over = new PdfOver(page, MostInk);
             }
 
             public void Look()
             {
                 _check._paint.Page(_page, Take);
                 _hairs.End();
+                if (_over.Is(_check._ink)) Together(_over.Room.Value);
                 var plan = _check._plan;
                 if (_marks == 0)
                     (plan.Filled?.ElementAtOrDefault(_number) == true ? _check._empty : _check._blank).Add(_called.Length == 0 ? "on it" : _called.Substring(1));
@@ -468,6 +473,22 @@ namespace CorelMcp.Host
                     }
                     if (!_page.Bled && _edges[side].Passes) _check._passes = true;
                 }
+            }
+
+            /// <summary>How much ink comes together where things are printed over each other: the page is gone through once more for that.</summary>
+            private void Together(Box room)
+            {
+                var sum = new PdfSum(room, _check._looking);
+                if (!_over.IsTooMuch) _check._paint.Page(_page, sum.Take, true);
+                if (_over.IsTooMuch || sum.IsTooMuch)
+                {
+                    _check._heaped.Add(_called.Length == 0 ? "on it" : _called.Substring(1));
+                    return;
+                }
+                var (ink, at) = sum.Most();
+                if (ink < _check._ink + 1) return;
+                _check._ink = ink;
+                _check._inkAt = "things printed over each other " + At(new Box { X0 = at.X, Y0 = at.Y, X1 = at.X, Y1 = at.Y });
             }
 
             /// <summary>How far past the cut line something goes that ends before the bleed does.</summary>
@@ -494,6 +515,7 @@ namespace CorelMcp.Host
                     return;
                 }
                 _patterns.Take(mark);
+                _over.Take(mark);
                 foreach (var edge in _edges) edge.Take(mark);
                 if (mark.Clear) _check._clear = true;
                 if (mark.What == "pattern" || !mark.IsSeen) return; // what a pattern is made of comes by itself
@@ -540,12 +562,13 @@ namespace CorelMcp.Host
                     _check._foreign.Add(ink.Kind + " " + What(mark, here[0]));
                 else if (_check._isPlain && (ink == PdfInk.OwnCmyk || ink == PdfInk.OwnGray))
                     _check._own.Add(ink.Kind + " " + What(mark, here[0]));
-                if (ink.IsInks && mark.Parts != null && mark.Parts.Sum() * 100 > _check._ink)
+                var stays = mark.Stays;
+                if (ink.IsInks && mark.Parts != null && mark.Parts.Sum() * 100 * stays > _check._ink)
                 {
-                    _check._ink = mark.Parts.Sum() * 100;
+                    _check._ink = mark.Parts.Sum() * 100 * stays;
                     _check._inkAt = What(mark, here[0]);
                 }
-                if ((mark.Photo?.Inks != null ? mark.Photo.MostInk : mark.Shade?.MostInk) > Math.Max(MostInk, _check._ink)) Inky(mark, here[0]);
+                if (stays >= 1 && (mark.Photo?.Inks != null ? mark.Photo.MostInk : mark.Shade?.MostInk) > Math.Max(MostInk, _check._ink)) Inky(mark, here[0]);
                 if (ink.Kind != "spot")
                 {
                     if (mark.What == "line") Thin(mark.Width, here[0], "");
