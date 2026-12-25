@@ -699,8 +699,7 @@ namespace CorelMcp.Host
 
         private static string Number(double number, int places)
         {
-            var said = Math.Round(number, places).ToString("0.###", CultureInfo.InvariantCulture);
-            return said == "-0" ? "0" : said;
+            return Math.Round(number, places).ToString("0.###", CultureInfo.InvariantCulture);
         }
 
         private static string Counted(int count, string what, string several = null)

@@ -39,6 +39,9 @@ namespace CorelMcpHost.Tests
                 Drawn = new List<(double, double)> { (90, 50), (90, 55), (90, 50) }
             })));
             Assert.Equal("3 pages, not 2", All(Look(card, new PdfPlan { Drawn = new List<(double, double)> { (90, 50), (90, 50) } })));
+            card.Change(6, "<< /Type /Page /Parent 2 0 R /Contents 3 0 R /TrimBox [" + Points(3, 3, 83, 43) + "] >>");
+            Assert.Equal("90 x 50 (2), 80 x 40 (1)", Look(card)["sizeMm"].AsString());
+            card.Change(6, "<< /Type /Page /Parent 2 0 R /Contents 3 0 R /TrimBox [" + Points(3, 3, 93, 53) + "] >>");
             Assert.Equal("", All(Look(card, new PdfPlan { Size = (50, 90) }))); // either way round
             Assert.Equal("it measures 90 x 50 mm, not 50 x 90", // a drawn page lies as it was drawn
                 All(Look(Card(Blue), new PdfPlan { Drawn = new List<(double, double)> { (50, 90) } })));
@@ -108,6 +111,31 @@ namespace CorelMcpHost.Tests
             Assert.Equal("", All(Look(Card(Blue, bleed: 0), new PdfPlan { Bleed = 0 })));
         }
 
+        [Theory]
+        [InlineData(2, 0, 96, 56, "its bleed is 1 mm, not 3")]
+        [InlineData(0, 2, 96, 56, "its bleed is 1 mm, not 3")]
+        [InlineData(0, 0, 94, 56, "its bleed is 1 mm, not 3")]
+        [InlineData(0, 0, 96, 54, "its bleed is 1 mm, not 3")]
+        [InlineData(5, 0, 96, 56, "it has no bleed: asked for 3 mm")] // it ends before the cut line
+        public void The_side_with_the_least_bleed_counts(double left, double bottom, double right, double top, string told)
+        {
+            var boxes = "/TrimBox [" + Points(3, 3, 93, 53) + "] /BleedBox [" + Points(left, bottom, right, top) + "]";
+            Assert.Equal(told, All(Look(Card(Blue, boxes: boxes), new PdfPlan { Bleed = 3 })));
+        }
+
+        [Fact]
+        public void Paper_that_begins_elsewhere_is_no_wider_for_that()
+        {
+            // It begins where it is cut, left and at the bottom: there is no room for a bleed there.
+            var said = Look(Card(Blue, boxes: "/MediaBox [" + Points(3, 3, 96, 56) + "] /TrimBox [" + Points(3, 3, 93, 53) + "]"), new PdfPlan { Bleed = 3 });
+            Assert.Equal("it has no bleed: asked for 3 mm", All(said));
+            foreach (var paper in new[] { new[] { -5.0, 0, 96, 56 }, new[] { 0, -5.0, 96, 56 } })
+            {
+                var boxes = "/MediaBox [" + Points(paper) + "] /TrimBox [" + Points(paper) + "]"; // larger than planned one way
+                Assert.StartsWith("it measures ", All(Look(Card(Blue, boxes: boxes), new PdfPlan { Size = (90, 50), Bleed = 3 })));
+            }
+        }
+
         [Fact]
         public void Room_for_marks_round_a_page_is_no_bleed()
         {
@@ -165,7 +193,9 @@ namespace CorelMcpHost.Tests
             // By its own word nothing past the cut line is printed, whatever is drawn there.
             var boxes = "/TrimBox [" + Points(3, 3, 93, 53) + "] /BleedBox [" + Points(3, 3, 93, 53) + "]";
             Assert.Equal("it has no bleed: asked for 3 mm", All(Look(Card(Blue, boxes: boxes), new PdfPlan { Bleed = 3 })));
-            Assert.DoesNotContain(Unnamed, All(Look(Card(Blue, boxes: boxes)), "notes"));
+            var said = Look(Card(Blue, boxes: boxes));
+            Assert.Null(said["bleedMm"]);
+            Assert.DoesNotContain(Unnamed, All(said, "notes"));
         }
 
         [Fact]
@@ -191,6 +221,10 @@ namespace CorelMcpHost.Tests
             Is(Card(Blue, boxes: paper), new PdfPlan { Size = (90, 50), Bleed = 3 });
             Assert.Equal("it measures 96 x 56 mm, not 80 x 50 | it has no bleed: asked for 3 mm",
                 All(Look(card, new PdfPlan { Size = (80, 50), Bleed = 3 })));
+            Assert.Equal("it measures 96 x 56 mm, not 90 x 40 | it has no bleed: asked for 3 mm",
+                All(Look(card, new PdfPlan { Size = (90, 40), Bleed = 3 })));
+            // What is shown of the paper may be less than there is.
+            Is(Card(Blue, boxes: "/CropBox [0 0 " + Points(96, 56) + "] /MediaBox [0 0 " + Points(100, 60) + "]"), new PdfPlan { Size = (90, 50), Bleed = 3 });
             // One that is cut elsewhere is not; nor is it when only one of its pages is as large as planned.
             var smaller = "/TrimBox [0 0 " + Points(96, 56) + "] /MediaBox [0 0 " + Points(100, 60) + "]";
             Assert.StartsWith("it measures 96 x 56 mm, not 90 x 50", All(Look(Card(Blue, boxes: smaller), new PdfPlan { Size = (90, 50), Bleed = 3 })));
@@ -286,6 +320,18 @@ namespace CorelMcpHost.Tests
                 Assert.Equal((mark, "cmyk 1", "", mark.Contains(" S")), (mark, Inks(said), All(said), said["cropMarks"] != null));
             }
             Assert.Equal("not everything is cmyk: rgb line at 0,10", All(Look(Card(Blue + "1 0 0 RG 0.1 w -3 10 m 0.5 10 l S"), new PdfPlan { Colors = "cmyk" })));
+        }
+
+        [Fact]
+        public void What_comes_nearer_to_the_cut_line_than_the_bleed_is_wide_is_noted()
+        {
+            const string near = "nearest to the cut line inside it: 1.5 mm from the ";
+            string Said(string drawing, double? bleed) => All(Look(Card(Blue + "0 0 0 1 k " + drawing, bleed: 3), new PdfPlan { Bleed = bleed }), "notes");
+            Assert.Equal(near + "bottom edge, shape of 60 x 4.5 mm at 40,4", Said("10 1.5 60 4.5 re f", 3));
+            Assert.Equal(near + "right edge, shape of 5 x 20 mm at 86,20", Said("83.5 10 5 20 re f", 3));
+            Assert.Equal("", Said("10 3.5 60 4.5 re f", 3)); // as far off as is asked for
+            Assert.Equal("", Said("10 1.5 60 4.5 re f", null)); // nobody said how far off is far enough
+            Assert.Equal("", Said("10 1.5 60 4.5 re f", 0));
         }
 
         [Fact]
@@ -434,6 +480,8 @@ namespace CorelMcpHost.Tests
             said = Look(Card("0 0 0 1 K " + string.Concat(Enumerable.Range(0, 7).Select(i => "0.0" + (7 - i) + " w 10 " + (10 + i) + " m 20 " + (10 + i) + " l S "))));
             Assert.Equal("lines thinner than 0.09 mm (a quarter point) may not print: 0.01 mm at 15,16; 0.02 mm at 15,15; 0.03 mm at 15,14; " +
                          "0.04 mm at 15,13; 0.05 mm at 15,12 and 2 more", All(said, "notes")); // the thinnest first, wherever it stands
+            said = Look(Card("0 0 0 1 K " + string.Concat(Enumerable.Range(1, 5).Select(i => "0.0" + i + " w 10 " + (10 + i) + " m 20 " + (10 + i) + " l S "))));
+            Assert.EndsWith("; 0.05 mm at 15,15", All(said, "notes")); // all five of them
             Assert.Null(Look(Card("/Pink CS 1 SCN 0.01 w 10 10 m 20 10 l S", Spaces))["thinnestLineMm"]); // a plotter's line
             var set = Look(Card("0 0 0 1 K /Thick gs 10 10 m 20 10 l S", "/ExtGState << /Thick << /LW 0.7 >> >>"));
             Assert.Equal(0.7, set["thinnestLineMm"].Value<double>());
@@ -526,6 +574,22 @@ namespace CorelMcpHost.Tests
         }
 
         private const string NoPress = "it doesn't say what press its colours are meant for (no output intent)";
+
+        [Fact]
+        public void A_press_that_is_only_named_prints_with_four_inks_and_one_described_elsewhere_nobody_knows()
+        {
+            string Said(string standard, string press) => All(Look(Keeps(Card("1 0 0 rg 10 10 6 6 re f"), standard, press)));
+            Assert.Equal("colours without a profile, which PDF/X-3 has no room for when it is made for a press that prints cmyk: rgb shape of 6 x 6 mm at 13,13",
+                Said("PDF/X-3:2002", "/OutputConditionIdentifier (FOGRA39)"));
+            Assert.Equal("", Said("PDF/X-4p", "/OutputConditionIdentifier (FOGRA39) /DestOutputProfileRef << >>"));
+        }
+
+        [Fact]
+        public void A_presss_profile_that_is_not_all_there_is_told()
+        {
+            var made = Keeps(Card(Blue), "PDF/X-4", profile: "/N 4 /Filter /FlateDecode"); // these words are no packed ones
+            Assert.StartsWith("it is broken, and what a program shows of it differs from one to the next: a part whose data is damaged (1).", All(Look(made)));
+        }
 
         [Fact]
         public void A_standard_asks_where_each_page_is_cut()
