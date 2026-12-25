@@ -16,7 +16,7 @@ import time
 import winreg
 
 from common import Server, receipt
-from fontTools.ttLib import TTCollection, TTFont
+from fontTools.ttLib import TTCollection, TTFont, TTLibError
 
 KEY = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"
 TEXTS = {
@@ -40,11 +40,15 @@ def files():
 
 
 def faces():
-    """Of each family the letters of its plainest face, the one a program gets that asks for no other."""
-    plainest = {}
+    """Of each family the letters of its plainest face, the one a program gets that asks for no other; and what can't be read."""
+    plainest, broken = {}, []
     for path in {path for path in files() if path.suffix.lower() in (".ttf", ".otf", ".ttc") and path.exists()}:
         for font in TTCollection(path).fonts if path.suffix.lower() == ".ttc" else [TTFont(path, lazy=True)]:
-            table = font["cmap"].getBestCmap()
+            try:
+                table = font["cmap"].getBestCmap()
+            except TTLibError:  # its table ends too soon, and Windows reads it all the same
+                broken.append(path.name)
+                continue
             if table is None:  # signs under numbers of their own, not letters
                 continue
             looks = font["OS/2"]
@@ -54,12 +58,12 @@ def faces():
                     family = record.toUnicode().lower()
                     if family not in plainest or rank < plainest[family][0]:
                         plainest[family] = (rank, table.keys())
-    return {family: letters for family, (_, letters) in plainest.items()}
+    return {family: letters for family, (_, letters) in plainest.items()}, sorted(broken)
 
 
 def main():
     began = time.time()
-    known, wrong, have = faces(), [], {}
+    (known, broken), wrong, have = faces(), [], {}
     with Server() as server:
         asked = time.time()
         fonts = server.call("list_fonts")["fonts"]
@@ -81,6 +85,7 @@ def main():
         version=version,
         fonts=len(fonts),
         held_to_their_files=len(both),
+        not_read=broken,
         with_every_letter=have,
         list_seconds=round(took, 2),
     )

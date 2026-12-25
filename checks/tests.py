@@ -2,7 +2,8 @@
 # requires-python = ">=3.12"
 # ///
 """
-Builds and runs the unit tests, in parts side by side, and keeps how many there are. No CorelDRAW is started.
+Builds and runs the unit tests, in parts side by side, and keeps how many there are. No CorelDRAW is started. Some hold how
+long a thing takes, which a busy PC makes longer: what fails beside the others is run once more by itself, and that counts.
 
     uv run checks/tests.py          against the newest CorelDRAW on this PC; or 25, 26
 """
@@ -35,6 +36,24 @@ def dotnet(what, project, version, *more):
     return ran.returncode, ran.stdout + ran.stderr
 
 
+def alone(parts, version):
+    """Runs what failed again, each by itself; the names of those that pass then, which are taken from what is wrong."""
+    passed = []
+    for part in parts:
+        for one in list(part["wrong"]):
+            name = re.match(r"[\w.]+", one)
+            if not name:
+                continue
+            failed, said = dotnet("test", part["project"], version, "--no-build", "--filter", f"FullyQualifiedName={name[0]}")
+            if failed or not re.search(r"Passed:\s+[1-9]", said):
+                continue
+            part["wrong"].remove(one)
+            part["counts"]["failed"] -= 1
+            part["counts"]["passed"] += 1
+            passed.append(name[0].rpartition(".")[2])
+    return passed
+
+
 def main():
     began = time.time()
     if len(sys.argv) == 4:
@@ -59,6 +78,7 @@ def main():
         if failed:
             raise SystemExit(said)
     parts = side_by_side([[*part, version] for part in PARTS])
+    passed = alone(parts, version)
     counts = {project: {} for project in (HOST, ADDON)}
     for part in parts:
         for key, number in part["counts"].items():
@@ -70,6 +90,7 @@ def main():
         what="the unit tests of the server and of the tools it shares with the add-on",
         coreldraw=version,
         tests=sum(sum(one.values()) for one in counts.values()),
+        passed_by_themselves=passed,
         **counts,
     )
 

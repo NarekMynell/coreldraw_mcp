@@ -188,9 +188,10 @@ def _square(ctm):
 
 
 def _dots(image, ctm):
-    """How many dots it has, and how many an inch where it has the fewest."""
+    """How many dots it has, none where they are one row, as a gradient is kept; and how many an inch where it has the fewest."""
     ways = (image.w, math.hypot(ctm.a, ctm.b)), (image.h, math.hypot(ctm.c, ctm.d))
-    return {"dots": image.w * image.h, "dpi": min(count * 72 / max(1e-6, length) for count, length in ways)}
+    dots = image.w * image.h if min(image.w, image.h) > 1 else 0
+    return {"dots": dots, "dpi": min(count * 72 / max(1e-6, length) for count, length in ways)}
 
 
 def things(page):

@@ -543,7 +543,9 @@ def turns(colours, square):
     past = ((first + last) / 2 - (zero - round((DEEP - reach) * FINE))) / FINE
     sharp = (last - first <= 3) & ~one.all(1) & (apart(inner, outer) > 0.3) & (outer.min(-1) < 0.95)
     near_, far = round((DEEP - 0.5 - square) * FINE), min(colours.shape[1] - 1, round((DEEP + 0.5 + square) * FINE))
-    return sharp & (np.abs(past) < 0.3) & (0.5 + square < BLEED - 0.05), past, apart(colours[:, near_], colours[:, far]) < 0.1
+    # Alike on both sides, and all that lies between: a strip of something else there is as much a change.
+    same = (apart(colours[:, near_ : far + 1], colours[:, near_][:, None]) < 0.1).all(1)
+    return sharp & (np.abs(past) < 0.3) & (0.5 + square < BLEED - 0.05), past, same
 
 
 def compared_flat(answer, real, square):

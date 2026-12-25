@@ -598,6 +598,20 @@ namespace CorelMcpHost.Tests
                 Assert.Equal(told, Cut(Flat((x, y) => x < at && y > low && y < high ? past : inside, turned: turned)));
         }
 
+        [Theory]
+        [InlineData(0.48, "changes left from 0 to 50 mm")]
+        [InlineData(0.52, "")]
+        [InlineData(-0.48, "changes left from 0 to 50 mm")]
+        [InlineData(-0.52, "")]
+        [InlineData(-0.58, "")]
+        public void It_is_by_the_cut_as_far_as_half_a_mm_whatever_the_size_of_its_squares(double at, string told)
+        {
+            // 8 of its dots are 2.1 mm, as in a page of 96 dots an inch, and two of these squares are in the other colour.
+            var dots = Enumerable.Range(0, 128 * 216).Select(i => (byte)(i % 128 < 16 ? 60 : 180)).ToArray();
+            var place = FormattableString.Invariant($"q 33.6 0 0 56.7 {at - 4.2:0.##} -3 cm /Photo Do Q");
+            Assert.Equal(told, Cut(Pictured(place, Dots(128, 216, "/ColorSpace /DeviceGray"), dots)));
+        }
+
         [Fact]
         public void One_dot_drawn_out_has_no_dots_an_inch()
         {

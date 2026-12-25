@@ -377,12 +377,14 @@ namespace CorelMcp.Host
             var aside = _side.To;
             double square = photo.Reach(mark.At.A * aside.B + mark.At.B * aside.D, mark.At.C * aside.B + mark.At.D * aside.D);
             double step = Math.Max(square / 16, 0.01), nearest = _side.Depths[0];
+            // Where in the picture that is.
+            Spot? Place(double along, double past) => aside.Back(new Spot(along, past)) is Spot page ? mark.At.Back(page) : null;
             // Which of its squares lies there; null: the picture doesn't reach so far, or hides itself there.
             int? Square(double along, double past)
             {
                 _looking.GoOn();
-                if (!(aside.Back(new Spot(along, past)) is Spot page && mark.At.Back(page) is Spot place) ||
-                    place.X < 0 || place.X > 1 || place.Y < 0 || place.Y > 1 || mark.Photo.Mask?.Covers(place) < PdfPicture.Least) return null;
+                if (!(Place(along, past) is Spot place) || place.X < 0 || place.X > 1 || place.Y < 0 || place.Y > 1 ||
+                    mark.Photo.Mask?.Covers(place) < PdfPicture.Least) return null;
                 return photo.At(place);
             }
             // How dark it is there, 0 to 1; no number: nothing of it is there.
@@ -394,7 +396,7 @@ namespace CorelMcp.Host
             for (var i = 0; i < count; i++)
             {
                 double a = from + (to - from) * i / count, b = from + (to - from) * (i + 1) / count, along = (a + b) / 2, past = _side.Bleed;
-                if (Turns(photo, far => Square(along, far), square, step) is double turns)
+                if (Turns(photo, far => Square(along, far), far => Place(along, far), square) is double turns)
                     _turned.Add(new Faded { From = a, To = b, Past = turns, Look = look });
                 while (past > nearest && double.IsNaN(Dark(along, past))) past -= step;
                 if (!(Dark(along, past) <= White)) continue; // it isn't its own white that lies there
@@ -416,7 +418,7 @@ namespace CorelMcp.Host
         /// Where by the cut one even colour of a picture turns into another that isn't white, mm past it; null: nowhere. The square
         /// it does so in has as much of each as there is of that in it.
         /// </summary>
-        private double? Turns(PdfGrid photo, Func<double, int?> at, double square, double step)
+        private double? Turns(PdfGrid photo, Func<double, int?> at, Func<double, Spot?> place, double square)
         {
             double Apart(int one, int other) => Enumerable.Range(0, 3).Sum(i => Math.Abs(photo.Means[one + i] - photo.Means[other + i])) / 255.0;
             double near = -_side.Depths[0], inside = -near - square, outside = near + square;
@@ -426,15 +428,22 @@ namespace CorelMcp.Host
             if (!(at(inside - square) is int before) || Apart(one, before) > Same || at(outside + square) is int after && Apart(other, after) > Same) return null;
             var ways = Enumerable.Range(0, 3).Select(i => photo.Means[other + i] - photo.Means[one + i]).ToArray();
             double size = ways.Sum(way => way * way), there = 0, mixed = 0;
-            for (var past = inside + step / 2; past < outside; past += step)
+            // From square to square, for how far each goes: nothing is rounded.
+            if (!(place(inside) is Spot begins && place(outside) is Spot ends)) return null;
+            var meets = new List<double> { 0, 1 };
+            photo.Meets(begins, ends, meets);
+            meets.Sort();
+            for (var i = 1; i < meets.Count; i++)
             {
-                if (!(at(past) is int here)) return null;
-                var much = Math.Max(0, Math.Min(1, ways.Select((way, i) => way * (photo.Means[here + i] - photo.Means[one + i])).Sum() / size));
-                there += much * step;
-                if (much > Pure && much < 1 - Pure) mixed += step;
+                var goes = (meets[i] - meets[i - 1]) * (outside - inside);
+                if (goes < 1e-6) continue; // past a corner
+                if (!(at(inside + (meets[i - 1] + meets[i]) / 2 * (outside - inside)) is int here)) return null;
+                var much = Math.Max(0, Math.Min(1, ways.Select((way, part) => way * (photo.Means[here + part] - photo.Means[one + part])).Sum() / size));
+                there += much * goes;
+                if (much > Pure && much < 1 - Pure) mixed += goes;
             }
             var turns = outside - there;
-            return mixed <= square + step && Math.Abs(turns) <= near ? turns : (double?)null;
+            return mixed <= square * 1.0625 && Math.Abs(turns) <= near ? turns : (double?)null;
         }
 
         // ------------------------------------------------------------ what doesn't go on
