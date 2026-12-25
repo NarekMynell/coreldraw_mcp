@@ -581,6 +581,32 @@ namespace CorelMcpHost.Tests
             Assert.Equal("ends left from 25 to 35 mm, 0.3 mm before it, short 1.5 mm left from 10 to 25 mm", Cut(hidden));
         }
 
+        [Theory]
+        // from there on another colour, all the way up; 10 to 30 mm up; 8 mm of it; the same the other way round
+        [InlineData(0, -9, 99, 60, 180, "changes left from 0 to 50 mm")]
+        [InlineData(0.375, -9, 99, 60, 180, "changes left from 0 to 50 mm")]
+        [InlineData(-0.375, -9, 99, 60, 180, "changes left from 0 to 50 mm")]
+        [InlineData(1.5, -9, 99, 60, 180, "")]
+        [InlineData(-1.5, -9, 99, 60, 180, "")]
+        [InlineData(0, 10, 30, 60, 180, "changes")]
+        [InlineData(0, 10, 18, 60, 180, "")]
+        [InlineData(0, -9, 99, 180, 60, "changes left from 0 to 50 mm")]
+        [InlineData(0, -9, 99, 60, 70, "")] // nobody sees that
+        public void Where_a_picture_turns_into_another_colour_by_the_cut_is_told(double at, double low, double high, int past, int inside, string told)
+        {
+            foreach (var turned in new[] { false, true })
+                Assert.Equal(told, Cut(Flat((x, y) => x < at && y > low && y < high ? past : inside, turned: turned)));
+        }
+
+        [Fact]
+        public void One_dot_drawn_out_has_no_dots_an_inch()
+        {
+            // How programs keep a gradient: one dot wide, 256 high. One that is two wide is a picture, and a coarse one.
+            var said = Look(Pictured("q 96 0 0 56 -3 -3 cm /Photo Do Q", 1, 256), new PdfPlan { Dpi = 300 });
+            Assert.Equal((1, "", null), (said["pictures"].Value<int>(), All(said), said["lowestDpi"]));
+            Assert.Equal(1, Look(Pictured("q 96 0 0 56 -3 -3 cm /Photo Do Q", 2, 256))["lowestDpi"].Value<int>());
+        }
+
         [Fact]
         public void What_ends_in_the_dark_just_before_a_photo_turns_white_ends_with_it()
         {
@@ -592,9 +618,9 @@ namespace CorelMcpHost.Tests
             Assert.Equal("", Under("0.2 22 20 5 re", 0)); // that is gone well before it
             Assert.Equal("stops 2 mm left from 22 to 27 mm", Under("-1.75 22 20 5 re", -2));
             Assert.Equal("", Under("-1.5 22 20 5 re", -2));
-            // Nor where it is a bend that comes so near.
-            Assert.Equal("", Under(Circle(0.02), 0));
-            Assert.Equal("", Under(Circle(-0.02), 0));
+            // Where it is a bend that comes so near it only touches the line.
+            Assert.Equal("touches left from 0 to 50 mm", Under(Circle(-0.02), 0));
+            Assert.Equal("", Under(Circle(0.02), 0)); // on the photo's own edge nobody can tell
         }
 
         /// <summary>32 by 16 dots, the first 8 of each row white, the others red, the colour written for two dots each way together.</summary>

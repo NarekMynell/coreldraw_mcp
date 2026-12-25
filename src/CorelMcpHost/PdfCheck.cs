@@ -73,6 +73,18 @@ namespace CorelMcp.Host
         /// <summary>More ink than this in one place, %, dries badly on most papers.</summary>
         private const double MostInk = 300;
 
+        /// <summary>
+        /// A line in an ink of its own is for a plotter or a die, not for the press, unless it is thicker than a mm, which a file
+        /// may have a hair more of.
+        /// </summary>
+        private const double Guide = 1.01;
+
+        /// <summary>Letters set smaller than this, points, show it when their inks don't lie true on one another.</summary>
+        private const double SmallText = 10;
+
+        /// <summary>A line thinner than this, mm, that is set to overprint is a trap: it was put there to close a gap between two colours.</summary>
+        private const double Trap = 0.5;
+
         private const int Shown = 5;
 
         /// <summary>The print shops' standards: X-1a has room for a press's own colours alone, X-4 for what is transparent.</summary>
@@ -99,7 +111,8 @@ namespace CorelMcp.Host
         private readonly SortedSet<string> _closed = new SortedSet<string>();
         private readonly Places _wrong = new Places(), _coarse = new Places(), _thin = new Places(), _lost = new Places(),
             _every = new Places(), _damaged = new Places(), _cut = new Places(), _empty = new Places(), _blank = new Places(),
-            _uncut = new Places(), _foreign = new Places(), _own = new Places(), _heaped = new Places();
+            _uncut = new Places(), _foreign = new Places(), _own = new Places(), _heaped = new Places(), _rims = new Places(),
+            _unseen = new Places(), _rich = new Places(), _mixed = new Places();
 
         /// <summary>What the cut lines have shown; and those of pages round which nobody says that there is a bleed.</summary>
         private readonly Dictionary<PdfTrouble, Places> _sides = new Dictionary<PdfTrouble, Places>(), _free = new Dictionary<PdfTrouble, Places>();
@@ -351,6 +364,9 @@ namespace CorelMcp.Host
             Told(PdfTrouble.Line, _problems, "something thin lies along the cut line, and a cut a hair off leaves a part of it: take it away or move it");
             Told(PdfTrouble.Short, _problems, "what goes past the cut line ends before the bleed does, and a cut that is off leaves a white edge: " +
                                               "draw it on to the bleed's edge");
+            if (_rims.Count > 0)
+                _problems.Add("what is printed ends at a line that is cut along, or turns into something else by it, and a cut a hair off shows a " +
+                              "rim of that: draw it on 1 to 2 mm past the line: " + _rims);
             if (_wrong.Count > 0)
                 _problems.Add("not everything is " + _colors + (_colors == _plan.Colors ? "" : ", as PDF/X-1a has it") + ": " + _wrong);
             if (_plan.Spots != null) Spots();
@@ -366,7 +382,10 @@ namespace CorelMcp.Host
                 _problems.Add("drawn in the registration colour, every ink at once, which is for marks beside the page: " + _every);
 
             if (_plan.Dpi <= 0 && _dpi < 150) _notes.Add("the coarsest picture has " + Number(_dpi, 0) + " dots an inch as large as it is printed: " + _dpiAt);
-            Told(PdfTrouble.Stops, _notes, "some of it goes past the cut line, but not to the bleed's edge");
+            Told(PdfTrouble.Stops, _notes, "some of it goes past the cut line, but not to the bleed's edge, so it is cut through: draw it on, or " +
+                                           "move it in if it is to stay whole");
+            Told(PdfTrouble.Touches, _notes, "something comes just to the cut line (a thin line's end, a round), and a cut a hair off leaves a gap or " +
+                                             "takes some of it: draw it on into the bleed or move it in");
             Told(PdfTrouble.Pattern, _notes, "the edge of a pattern runs along the cut line, and a cut a hair off shows a thin line beside it: " +
                                              "move the pattern if that matters");
             Told(PdfTrouble.MayChange, _notes, "something ends at the cut line, and whether what follows in the bleed looks the same can't be told " +
@@ -380,6 +399,13 @@ namespace CorelMcp.Host
             if (_nearest != null && _plan.Bleed > 0 && _nearest.Value.far < _plan.Bleed)
                 _notes.Add("nearest to the cut line inside it: " + Number(_nearest.Value.far, 1) + " mm from the " + _nearest.Value.at + ", " +
                            _nearest.Value.what);
+            if (_rich.Count > 0)
+                _notes.Add("small letters in a black of several inks, which get coloured edges when a press is a hair off: make them black alone: " +
+                           _rich);
+            if (_mixed.Count > 0)
+                _notes.Add("colours set to overprint, so what lies under them shows through and makes another colour of them: " + _mixed);
+            if (_unseen.Count > 0)
+                _notes.Add("too much lies round the lines that are cut along " + _unseen + ", so whether what is printed goes on past them isn't known");
             if (_heaped.Count > 0)
                 _notes.Add("more lies one over the other " + _heaped + " than is added up here, so how much ink comes together there isn't known");
             if (Math.Round(_ink) > MostInk)
@@ -433,12 +459,17 @@ namespace CorelMcp.Host
             private readonly PdfPage _page;
             private readonly int _number;
             private readonly string _called;
-            private readonly PdfEdge[] _edges;
+            private PdfEdge[] _edges;
             private readonly PdfPatterns _patterns = new PdfPatterns();
             private readonly PdfHairs _hairs;
             private readonly PdfOver _over;
             private readonly PdfWhites _whites;
+            private readonly PdfCuts _cuts;
             private readonly List<Box> _fields = new List<Box>();
+
+            /// <summary>The inks of its own that thin lines were taken for a plotter's for, and those that other things are drawn in too.</summary>
+            private readonly HashSet<string> _guides = new HashSet<string>(), _printed = new HashSet<string>();
+            private readonly List<(PdfMark mark, Box here)> _guiding = new List<(PdfMark, Box)>();
             private int _marks;
 
             public Sheet(PdfCheck check, PdfPage page, int number, string called)
@@ -447,36 +478,94 @@ namespace CorelMcp.Host
                 _page = page;
                 _number = number;
                 _called = called;
-                _edges = PdfSide.Names.Select((_, side) => new PdfEdge(side, page, _patterns, check._plan.Bleed, check._looking)).ToArray();
+                _edges = Edges();
                 _hairs = new PdfHairs(Thinnest / PdfPage.Mm, Long / PdfPage.Mm, check._looking, Thin);
                 _over = new PdfOver(page, MostInk);
                 _whites = new PdfWhites(check._looking);
+                _cuts = new PdfCuts(page, check._looking);
+            }
+
+            private PdfEdge[] Edges()
+            {
+                return PdfSide.Names.Select((_, side) => new PdfEdge(side, _page, _patterns, _check._plan.Bleed, _check._looking)).ToArray();
+            }
+
+            /// <summary>
+            /// Whether it is a line for a plotter or a die, not for the press: a thin one in an ink of its own. One of a printer's colour
+            /// book is printed, and so is any ink that something else is drawn in too, unless it is called as what is cut along.
+            /// </summary>
+            private bool IsGuide(PdfMark mark)
+            {
+                var ink = mark.Ink;
+                return mark.What == "line" && ink.Kind == "spot" && mark.Width * PdfPage.Mm <= Guide &&
+                       (ink.IsCut || !ink.IsBook && !ink.Named.Any(_printed.Contains));
             }
 
             public void Look()
             {
                 _check._paint.Page(_page, Take);
                 _hairs.End();
+                if (_guides.Overlaps(_printed))
+                {
+                    // Some of those lines are printed after all: known only once the whole page was.
+                    foreach (var (line, here) in _guiding.Where(one => !IsGuide(one.mark))) Thin(line.Width, here, "");
+                    _edges = Edges();
+                    _check._paint.Page(_page, mark =>
+                    {
+                        if (mark.IsMask || IsGuide(mark)) return;
+                        foreach (var edge in _edges) edge.Take(mark);
+                    }, true);
+                }
+                if (_cuts.IsAny) Cuts();
                 if (_over.Is(_check._ink)) Together(_over.Room.Value);
                 if (_whites.IsAny) _check._paint.Page(_page, _whites.Take, true);
                 foreach (var what in _whites.Lost) _check._lost.Add(what);
+                foreach (var what in _whites.Mixed) _check._mixed.Add(what);
                 var plan = _check._plan;
                 if (_marks == 0)
                     (plan.Filled?.ElementAtOrDefault(_number) == true ? _check._empty : _check._blank).Add(_called.Length == 0 ? "on it" : _called.Substring(1));
                 // Where neither the file nor anybody says that there is a bleed, what ends at the cut has none, and nothing is wrong.
                 var isFree = !_page.Bled && plan.Bleed == null;
-                for (var side = 0; side < _edges.Length && !(isFree && plan.Part); side++)
+                if (isFree && plan.Part) return;
+                var sides = _edges.Select(edge => edge.Places()).ToList();
+                var isStrewn = IsStrewn(sides);
+                for (var side = 0; side < sides.Count; side++)
                 {
-                    foreach (var place in _edges[side].Places())
+                    foreach (var place in sides[side])
                     {
+                        if (isStrewn && place.IsThing) continue;
                         if (isFree && place.Kind == PdfTrouble.Ends) place.Kind = PdfTrouble.Bare;
                         var kinds = isFree ? _check._free : _check._sides;
                         if (!kinds.TryGetValue(place.Kind, out var places)) kinds[place.Kind] = places = new Places();
-                        places.Add((place.Kind == PdfTrouble.Stops || place.Kind == PdfTrouble.Short ? Past(place) : "") + PdfSide.Names[side] + " from " +
-                                   Number(place.From, 0) + " to " + Number(place.To, 0) + " mm" + (place.Kind == PdfTrouble.Ends ? Off(place) : "") + _called);
+                        string from = Number(place.From, 0), to = Number(place.To, 0);
+                        places.Add((place.Kind == PdfTrouble.Stops || place.Kind == PdfTrouble.Short ? Past(place) : "") + PdfSide.Names[side] +
+                                   (from == to ? " at " + from : " from " + from + " to " + to) + " mm" + (place.Kind == PdfTrouble.Ends ? Off(place) : "") + _called);
                     }
                     if (!_page.Bled && _edges[side].Passes) _check._passes = true;
                 }
+            }
+
+            /// <summary>
+            /// Whether many things are strewn over the page, its bleed too (confetti, leaves): where one of them ends is no matter then. Some
+            /// lie mostly past the cut on two sides at least; or on three things end past it, each somewhere else.
+            /// </summary>
+            private bool IsStrewn(List<List<PdfPlace>> sides)
+            {
+                var things = sides.Select(places => places.Where(place => place.IsThing && place.Kind == PdfTrouble.Stops).ToList()).ToList();
+                return _edges.Count(edge => edge.IsStrewn) > 1 ||
+                       things.Count(some => some.Count > 0) > 2 && things.SelectMany(some => some).Select(place => Math.Round(place.Past, 1)).Distinct().Count() > 4;
+            }
+
+            /// <summary>Whether what is printed goes on past the lines that a plotter cuts along: the page is gone through once more for that.</summary>
+            private void Cuts()
+            {
+                _cuts.Begin();
+                _check._paint.Page(_page, mark =>
+                {
+                    if (!IsGuide(mark)) _cuts.Take(mark);
+                }, true);
+                foreach (var what in _cuts.Bad()) _check._rims.Add(what);
+                if (_cuts.IsTooMuch) _check._unseen.Add(_called.Length == 0 ? "on it" : _called.Substring(1));
             }
 
             /// <summary>How much ink comes together where things are printed over each other: the page is gone through once more for that.</summary>
@@ -512,8 +601,8 @@ namespace CorelMcp.Host
             /// <summary>One thing the page paints.</summary>
             private void Take(PdfMark mark)
             {
-                var isWhite = mark.Over && mark.IsBare && mark.IsSeen && mark.Boxes.Any(box => IsHere(mark, box));
-                _whites.Find(mark, isWhite ? What(mark, mark.Boxes.First(box => IsHere(mark, box))) : null);
+                var isLaid = mark.Over && mark.IsSeen && (mark.IsBare || IsMixed(mark)) && mark.Boxes.Any(box => IsHere(mark, box));
+                _whites.Find(mark, isLaid ? What(mark, mark.Boxes.First(box => IsHere(mark, box))) : null);
                 if (mark.Photo != null) Sound(mark);
                 if (mark.IsMask) // it says how much of other things is seen, and is seen nowhere itself
                 {
@@ -522,7 +611,9 @@ namespace CorelMcp.Host
                 }
                 _patterns.Take(mark);
                 _over.Take(mark);
-                foreach (var edge in _edges) edge.Take(mark);
+                var isGuide = IsGuide(mark);
+                if (!isGuide) foreach (var edge in _edges) edge.Take(mark);
+                else if (!mark.Ink.IsCut) _guides.UnionWith(mark.Ink.Named);
                 if (mark.Clear) _check._clear = true;
                 if (!mark.IsSeen) return;
                 var ink = mark.Ink;
@@ -536,6 +627,8 @@ namespace CorelMcp.Host
                     return;
                 }
                 if (mark.Font != null) (mark.Font.Inside ? _check._inside : _check._outside).Add(mark.Font.Name);
+                if (isGuide) _cuts.Find(mark, box => string.Join(", ", ink.Named) + Large(box) + " " + At(box));
+                else if (ink.Kind == "spot" && !mark.IsBare) _printed.UnionWith(ink.Named.Where(one => one != PdfInk.Every));
                 if (mark.What == "pattern") return; // what a pattern is made of comes by itself
                 if (mark.IsBare)
                 {
@@ -557,11 +650,10 @@ namespace CorelMcp.Host
                     _check._inkAt = What(mark, here[0]);
                 }
                 if (stays >= 1 && (mark.Photo?.Inks != null ? mark.Photo.MostInk : mark.Shade?.MostInk) > Math.Max(MostInk, _check._ink)) Inky(mark, here[0]);
-                if (ink.Kind != "spot")
-                {
-                    if (mark.What == "line") Thin(mark.Width, here[0], "");
-                    _hairs.Take(mark, "", Seen);
-                }
+                if (mark.What == "line" && !isGuide) Thin(mark.Width, here[0], "");
+                else if (isGuide && !ink.IsCut) _check._looking.Put(_guiding, (mark, here[0]), 200);
+                if (ink.Kind != "spot" || ink.IsBook) _hairs.Take(mark, "", Seen);
+                if (IsRich(mark)) _check._rich.Add(What(mark, here[0]));
                 if (mark.What == "picture")
                 {
                     _check._pictures++;
@@ -608,12 +700,32 @@ namespace CorelMcp.Host
                     _check._inks[name] = count + 1;
                 }
                 // Black and its greys are fine beside any colours; named inks are asked for by their names.
-                if (_check._colors != null && ink.Kind != "spot" && ink.Kind != "gray" && ink.Kind != _check._colors)
+                var isGray = ink.Kind == "gray" || _check._colors == "gray" && ink.IsBlack(mark.Parts);
+                if (_check._colors != null && ink.Kind != "spot" && !isGray && ink.Kind != _check._colors)
                     _check._wrong.Add((ink.Kind == "unknown" ? "of unknown colours, " : ink.Kind + " ") + What(mark, here));
                 else if (_check._press != null && (ink == PdfInk.Rgb || ink == PdfInk.Cmyk) && ink.Kind != _check._press)
                     _check._foreign.Add(ink.Kind + " " + What(mark, here));
                 else if (_check._isPlain && (ink == PdfInk.OwnCmyk || ink == PdfInk.OwnGray))
                     _check._own.Add(ink.Kind + " " + What(mark, here));
+            }
+
+            /// <summary>
+            /// Whether it is in a colour that becomes another where it is printed over something: black over a colour is meant so, and so is a
+            /// thin line that closes a gap.
+            /// </summary>
+            private static bool IsMixed(PdfMark mark)
+            {
+                return mark.Ink.Kind == "cmyk" && mark.Parts != null && !mark.Ink.IsBlack(mark.Parts) &&
+                       !(mark.What == "line" && mark.Width * PdfPage.Mm < Trap);
+            }
+
+            /// <summary>Whether it is small letters in what looks black and is made of three inks at least.</summary>
+            private static bool IsRich(PdfMark mark)
+            {
+                if (mark.What != "text" || !(mark.Size < SmallText) || mark.Parts == null || mark.Ink.Kind != "cmyk") return false;
+                var inks = new float[4];
+                mark.Ink.Press(mark.Parts, inks);
+                return inks.Count(one => one >= 0.1) > 2 && mark.Ink.Lights(mark.Parts).Max() < 0.25;
             }
 
             /// <summary>A line so thick, points.</summary>
@@ -671,13 +783,13 @@ namespace CorelMcp.Host
 
             private string What(PdfMark mark, Box box)
             {
-                var size = "";
-                if (mark.What == "picture" || mark.What == "shape")
-                {
-                    double width = box.Width * PdfPage.Mm, height = box.Height * PdfPage.Mm;
-                    size = " of " + Of((width, height), Math.Min(width, height) < 10 ? 1 : 0) + " mm";
-                }
-                return mark.What + size + " " + At(box);
+                return mark.What + (mark.What == "picture" || mark.What == "shape" ? Large(box) : "") + " " + At(box);
+            }
+
+            private static string Large(Box box)
+            {
+                double width = box.Width * PdfPage.Mm, height = box.Height * PdfPage.Mm;
+                return " of " + Of((width, height), Math.Min(width, height) < 10 ? 1 : 0) + " mm";
             }
 
             /// <summary>Where the middle of it is, from the bottom left corner of the page as it is shown.</summary>

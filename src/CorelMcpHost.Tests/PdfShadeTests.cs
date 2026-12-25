@@ -59,7 +59,7 @@ namespace CorelMcpHost.Tests
 
         [Theory]
         [InlineData("/Coords [20 20 0 20 20 8]", "")] // a round inside
-        [InlineData("/Coords [10 20 0 10 20 10]", "")] // it only touches the line
+        [InlineData("/Coords [10 20 0 10 20 10]", "touches")] // it only touches the line
         [InlineData("/Coords [20 20 0 20 20 8] /Extend [false true]", "")]
         [InlineData("/Coords [20 20 8 20 20 0] /Extend [true false]", "")]
         [InlineData("/Coords [20 20 0 20 20 8] /Extend [false true] /BBox [0 0 40 50]", "ends")]
@@ -70,8 +70,8 @@ namespace CorelMcpHost.Tests
         [InlineData("/Coords [20 10 20 20 30 20] /Extend [true true]", "ends")]
         [InlineData("/Coords [17 10 20 17 30 20] /Extend [true true]", "")]
         [InlineData("/Coords [19 10 20 19 30 20] /Extend [true true]", "short 1 mm")]
-        [InlineData("/Coords [20 20 20 30 20 20] /Extend [false true]", "")] // round where it begins, it only touches the line
-        [InlineData("/Coords [30 20 20 20 20 20] /Extend [true false]", "")]
+        [InlineData("/Coords [20 20 20 30 20 20] /Extend [false true]", "touches")] // round where it begins, it only touches the line
+        [InlineData("/Coords [30 20 20 20 20 20] /Extend [true false]", "touches")]
         [InlineData("/Coords [5000 20 5000 5100 20 5000] /Extend [false true]", "ends left from 1 to 50 mm")]
         [InlineData("/Coords [5100 20 5000 5000 20 5000] /Extend [true false]", "ends left from 1 to 50 mm")]
         [InlineData("/Coords [30 20 0 20 20 5]", "")]

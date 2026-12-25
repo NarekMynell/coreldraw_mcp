@@ -18,6 +18,18 @@ namespace CorelMcp.Host
         /// <summary>The colour of marks for the press, every ink there is, full; and one that prints nothing at all.</summary>
         public const string Every = "All", None = "None";
 
+        /// <summary>The books of colours printers mix their inks by.</summary>
+        private static readonly string[] Books = { "PANTONE", "PMS", "HKS", "TOYO", "DIC", "FOCOLTONE", "TRUMATCH", "RAL" };
+
+        /// <summary>One of these is in the names of inks that say where something is cut (CutContour, Dieline), in whatever language they are.</summary>
+        private static readonly string[] Cutting =
+        {
+            "cut", "contour", "kontur", "die", "stanz", "schneid", "knife", "trim", "plot", "контур", "рез", "выруб", "կտր"
+        };
+
+        /// <summary>So little of an ink, or of light, is none.</summary>
+        private const double Hair = 0.004;
+
         public readonly string Kind;
 
         /// <summary>How many numbers a colour is written with; 0: one, a place in <see cref="Table"/>, or nobody knows.</summary>
@@ -25,6 +37,12 @@ namespace CorelMcp.Host
 
         /// <summary>The inks with names of their own in it (a Pantone, CutContour).</summary>
         public readonly string[] Named;
+
+        /// <summary>One of them is called as a colour in such a book is (PANTONE 286 C): it is for the press, whatever is drawn in it.</summary>
+        public readonly bool IsBook;
+
+        /// <summary>One of them is called as what a plotter or a die cuts along is: thin lines in it are never for the press.</summary>
+        public readonly bool IsCut;
 
         /// <summary>Whose names its numbers go by, of the four inks too; and which of its numbers each of the four is, or -1.</summary>
         private readonly string[] _names;
@@ -42,6 +60,19 @@ namespace CorelMcp.Host
             _names = names;
             _press = Four.Select(one => Array.IndexOf(names, one)).ToArray();
             Named = names.Where(one => !Four.Contains(one) && one != None).ToArray();
+            IsBook = Named.Any(IsOfBook);
+            IsCut = !IsBook && Named.Any(one => Cutting.Any(word => one.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0));
+        }
+
+        private static bool IsOfBook(string name)
+        {
+            return Books.Any(book => name.StartsWith(book, StringComparison.OrdinalIgnoreCase) && (name.Length == book.Length || !char.IsLetter(name[book.Length])));
+        }
+
+        /// <summary>Whether an ink makes another colour of what is printed over it: not one that is there for that, as white or silver is on a film.</summary>
+        public static bool IsColour(string name)
+        {
+            return Four.Contains(name) || IsOfBook(name);
         }
 
         /// <summary>Inks called by their names.</summary>
@@ -80,9 +111,15 @@ namespace CorelMcp.Host
         public bool IsBare(double[] parts)
         {
             if (parts == null || parts.Length < Parts || Parts == 0) return false;
-            const double hair = 0.004;
-            return Kind == "gray" || Kind == "rgb" ? parts.All(one => one >= 1 - hair) :
-                Kind == "lab" ? parts[0] >= 100 - hair : parts.Where((one, i) => _names[i] != None).All(one => one <= hair);
+            return Kind == "gray" || Kind == "rgb" ? parts.All(one => one >= 1 - Hair) :
+                Kind == "lab" ? parts[0] >= 100 - Hair : parts.Where((one, i) => _names[i] != None).All(one => one <= Hair);
+        }
+
+        /// <summary>Whether it is black alone, or a grey of that, whatever it is written in.</summary>
+        public bool IsBlack(double[] parts)
+        {
+            return Kind == "gray" || Kind == "cmyk" && parts != null && parts.Length >= Parts &&
+                   parts.Where((one, i) => i < _names.Length && _names[i] != "Black" && _names[i] != None).All(one => one <= Hair);
         }
 
         /// <summary>

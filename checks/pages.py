@@ -304,6 +304,23 @@ def has_ink(part):
     return any(one.get(key, "none")[0] == "spot" for one in every([part]) for key in ("colour", "fill"))
 
 
+def is_guide(part):
+    """A thin line in an ink of its own: for a plotter, unless something else is printed in that ink."""
+    return part["kind"] == "line" and part["colour"][0] == "spot" and part["width"] <= 1
+
+
+def printed(parts):
+    """Which of the inks with names something is drawn in that isn't such a line, and in no mask."""
+    found = set()
+    for part in parts:
+        found |= printed(part.get("parts", []))
+        for key in ("fill",) if is_guide(part) else ("fill", "colour"):
+            kind, how = part.get(key, ("none", None))
+            if kind == "spot":
+                found.add(how[0])
+    return found
+
+
 def light(inks):
     """A colour made of the four inks as lights, in the plain way of the standard's: every program has another one."""
     return tuple(1 - min(1, one + inks[3]) for one in inks[:3])
@@ -354,6 +371,7 @@ class Pdf:
         self.objects = [b"", b""]
         self.colours = self.inside = self.lights = 0
         self.in_mask = False
+        self.printed = printed(scene.parts)
         used = {}
         words = [f"q {said(PT, 0, 0, PT, 0, 0)} cm {said(1, 0, 0, 1, *scene.off)} cm"]
         for part in scene.parts:
@@ -431,7 +449,7 @@ class Pdf:
         return f"/Ink{which} {'CS' if line else 'cs'} {said(tint)} {'SCN' if line else 'scn'}"
 
     def draw(self, part, words, used):
-        if self.judged and part["kind"] == "line" and part["colour"][0] == "spot" and part["width"] <= 1:
+        if self.judged and is_guide(part) and part["colour"][1][0] not in self.printed:
             if "fill" not in part:
                 return
             outline = part["outline"][0], False

@@ -165,18 +165,21 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void A_bend_that_only_touches_the_line_does_not_end_there()
         {
-            // Its foot so far past the bottom's cut line, or before it; in the ink that is set, or as a line round it.
+            // Its foot so far past the bottom's cut line, or before it; in the ink that is set, or as a line round it. It is no fault, only
+            // noted: that it comes just to the line, or that it goes past that and is cut through.
             string At(double past, string round, double by = 20, string paint = "f") =>
                 Cut(Card("1 0 0 0 k 1 0 0 0 K " + FormattableString.Invariant($"q 1 0 0 1 45 {by - past} cm ") + round + paint + " Q"));
-            foreach (var past in new[] { -2, -0.5, -0.33, -0.05, 0, 0.02, 0.2, 0.5, 1, 2, 2.9, 15 })
-                foreach (var paint in new[] { "f", "0.1 w S", "4 w S", "1 j 4 w S", "W n -45 -45 90 90 re f" })
+            foreach (var past in new[] { -2, -0.5, -0.33, -0.04, 0, 0.02, 0.2, 0.5, 1, 2, 2.9, 15 })
+                foreach (var (paint, pen) in new[] { ("f", 0), ("0.12 w S", 0.06), ("4 w S", 2), ("1 j 4 w S", 2), ("W n -45 -45 90 90 re f", 0) })
                 {
-                    Assert.Equal((past, paint, ""), (past, paint, At(past, Round(20), 20, paint)));
-                    Assert.Equal((past, paint, ""), (past, paint, At(past, Sided(20, 48), 20, paint)));
+                    string Noted(double ends) => ends < -0.1 || ends > 2.8 ? "" : FormattableString.Invariant(
+                        $"{(ends <= 0.1 ? "touches" : $"stops {Math.Round(ends, 1)} mm")} bottom from {25 - pen:0} to {65 + pen:0} mm");
+                    Assert.Equal((past, paint, Noted(past + pen)), (past, paint, At(past, Round(20), 20, paint)));
+                    Assert.Equal((past, paint, Noted(past + pen)), (past, paint, At(past, Sided(20, 48), 20, paint)));
                 }
-            Assert.Equal("", Cut(Card(Blue + "0 0 0 1 k q 1 0 0 1 45 20 cm " + Round(20) + "f Q"))); // nor does what lies round it begin
+            Assert.Equal("touches bottom from 25 to 65 mm", Cut(Card(Blue + "0 0 0 1 k q 1 0 0 1 45 20 cm " + Round(20) + "f Q")));
             // One that is so large that it goes along the line for long is as good as straight; and so is one with corners that are seen.
-            Assert.Equal("", At(0, Round(180), 180));
+            Assert.Equal("touches bottom from 0 to 90 mm", At(0, Round(180), 180));
             Assert.StartsWith("ends bottom from 3", At(0, Round(250), 250));
             Assert.StartsWith("ends bottom from 3", At(0, Sided(250, 400), 250));
             Assert.Equal("ends bottom from 41 to 49 mm", At(0, Sided(20, 16)));
@@ -197,6 +200,79 @@ namespace CorelMcpHost.Tests
             Assert.Equal("ends left from 16 to 24 mm", Framed("1 J 0 20 m 30 20 l"));
             // A row of them that all touch it, one by the other, is an edge of its own.
             Assert.StartsWith("ends bottom from ", Cut(Card("1 0 0 0 k " + string.Concat(Enumerable.Range(0, 45).Select(i => "q 1 0 0 1 " + (1 + 2 * i) + " 1 cm " + Round(1) + "f Q ")))));
+        }
+
+        [Theory]
+        // a round, a tip, a thin line, what is written in curves, a drop; they end in the bleed, by the cut, past the bleed or before the cut
+        [InlineData("1 0 0 0 k q 1 0 0 1 4 20 cm {round 5} f Q", "stops 1 mm left from 15 to 25 mm")]
+        [InlineData("1 0 0 0 k q 1 0 0 1 5.05 20 cm {round 5} f Q", "touches left from 15 to 25 mm")]
+        [InlineData("1 0 0 0 k q 1 0 0 1 4.95 20 cm {round 5} f Q", "touches left from 15 to 25 mm")]
+        [InlineData("1 0 0 0 k q 1 0 0 1 5.2 20 cm {round 5} f Q", "")]
+        [InlineData("1 0 0 0 k q 1 0 0 1 2.1 20 cm {round 5} f Q", "")]
+        [InlineData("1 0 0 0 k -0.97 20 m 10 23 l 7 20 l 10 17 l f", "stops 1 mm left from 17 to 23 mm")]
+        [InlineData("1 0 0 0 k -0.97 20 m 10 20.4 l 10 19.6 l f", "stops 1 mm left at 20 mm")] // as sharp as a needle
+        [InlineData("1 0 0 0 k -0.97 20 m 10 20.02 l 10 19.98 l f", "")] // and as thin as nothing
+        [InlineData("1 0 0 0 K 0.3 w 0 20 m 30 20 l S", "touches left at 20 mm")]
+        [InlineData("1 0 0 0 K 0.3 w -1 20 m 30 20 l S", "stops 1 mm left at 20 mm")]
+        [InlineData("1 0 0 0 K 0.3 w -1 20 m -1 21 l 30 21 l 30 40 l -2 40 l S", "stops 2 mm left from 20 to 40 mm")] // one thing, however it winds
+        [InlineData("1 0 0 0 K 0.3 w -3 20 m 30 20 l S", "")]
+        [InlineData("1 0 0 0 K 0.3 w 0.5 20 m 30 20 l S", "")]
+        [InlineData("1 0 0 0 K 0.3 w 20 -1.5 m 20 51.5 l S", "stops 1.5 mm bottom at 20 mm; 1.5 mm top at 20 mm")]
+        [InlineData("1 0 0 0 K 0.3 w 20 20 m 90 20 l S 20 0 m 20 20 l S", "touches right at 20 mm; bottom at 20 mm")]
+        // what it lies on, and what lies on it
+        [InlineData("1 0 0 0 k -3 -3 96 56 re f 0 0 0 0 k q 1 0 0 1 4 20 cm {round 5} f Q", "stops 1 mm left from 15 to 25 mm")]
+        [InlineData("1 0 0 0 k -3 -3 96 56 re f q 1 0 0 1 4 20 cm {round 5} f Q", "")] // nobody sees it
+        [InlineData("1 0 0 0 k q 1 0 0 1 4 20 cm {round 5} f Q 0 1 0 0 k -3 -3 96 56 re f", "")]
+        [InlineData("0 0 0 0 k q 1 0 0 1 4 20 cm {round 5} f Q 1 0 0 0 k 50 20 5 5 re f", "")]
+        [InlineData("0 1 0 0 k -3 15 5 10 re f 1 0 0 0 k q 1 0 0 1 4 20 cm {round 5} f Q", "stops 1 mm left from 15 to 25 mm")]
+        [InlineData("1 0 0 0 k q 1 0 0 1 4 20 cm {round 5} f Q 0 1 0 0 k -3 18 5 4 re f", "")] // its tip lies under something
+        // a frame in which its tip isn't seen, one that cuts it off where the page is cut, and one it lies in as a whole
+        [InlineData("q 0.6 0 60 50 re W n 1 0 0 0 k -0.97 20 m 10 23 l 7 20 l 10 17 l f Q", "")]
+        [InlineData("q 0 0 60 50 re W n 1 0 0 0 k q 1 0 0 1 4 20 cm {round 5} f Q Q", "ends left from 17 to 23 mm")]
+        [InlineData("q 1 0 0 1 4 20 cm {round 5} W n 1 0 0 0 k -99 -99 198 198 re f Q", "stops 1 mm left from 15 to 25 mm")]
+        [InlineData("/Half gs 1 0 0 0 k q 1 0 0 1 4 20 cm {round 5} f Q", "stops 1 mm left from 15 to 25 mm")]
+        [InlineData("/Cut cs 1 scn q 1 0 0 1 4 20 cm {round 5} f Q", "stops 1 mm left from 15 to 25 mm")]
+        [InlineData("/Cut CS 1 SCN 0.3 w -1 20 m 30 20 l S", "")] // for a plotter
+        // two that end as far out are told together, others by themselves
+        [InlineData("1 0 0 0 k q 1 0 0 1 4 12 cm {round 5} f Q q 1 0 0 1 4 18 cm {round 5} f Q", "stops 1 mm left from 7 to 23 mm")]
+        [InlineData("1 0 0 0 k q 1 0 0 1 4 12 cm {round 5} f Q q 1 0 0 1 3 38 cm {round 5} f Q", "stops 1 mm left from 7 to 17 mm; 2 mm left from 33 to 43 mm")]
+        public void What_is_cut_through_is_noted(string drawing, string told)
+        {
+            var with = "/ExtGState << /Half << /ca 0.5 >> >> /ColorSpace << /Cut [/Separation /CutContour /DeviceCMYK 9 0 R] >>";
+            var said = Look(Card(drawing.Replace("{round 5}", Round(5)), with));
+            if (!told.StartsWith("ends")) Assert.Equal("", All(said)); // never a fault by itself
+            Assert.Equal(told, Cut(Card(drawing.Replace("{round 5}", Round(5)), with)));
+        }
+
+        [Fact]
+        public void Things_strewn_over_a_page_are_not_told_one_by_one()
+        {
+            // Rounds that go out over the page's sides, so far each: a pattern somebody laid there; and as many that all go as far.
+            string Strewn(Func<int, double> past) => Cut(Card("1 0 0 0 k " + string.Concat(Enumerable.Range(0, 16).Select(i =>
+            {
+                double along = 6 + i % 4 * 12, by = 4 - past(i);
+                var (x, y) = i < 4 ? (by, along) : i < 8 ? (90 - by, along) : i < 12 ? (along * 1.7, by) : (along * 1.7, 50 - by);
+                return FormattableString.Invariant($"q 1 0 0 1 {x} {y} cm ") + Round(4) + "f Q ";
+            }))));
+            Assert.Equal("", Strewn(i => 0.4 + i * 7 % 16 * 0.45));
+            Assert.Equal("", Strewn(i => 3));
+            Assert.Equal("stops 1.5 mm left from 14 to 22 mm", Strewn(i => i == 1 ? 1.5 : -1));
+        }
+
+        [Fact]
+        public void A_small_bleed_is_looked_at_as_a_large_one()
+        {
+            string Told(double bleed, double past, double x = 10, double wide = 60) => Cut(Card(FormattableString.Invariant(
+                $"1 0 0 0 k {x} {-past} {wide} {20 + past} re f"), bleed: bleed));
+            foreach (var bleed in new[] { 0.15, 0.25, 0.3, 0.5, 0.6, 1, 2, 5 })
+            {
+                Assert.Equal((bleed, "ends bottom from 10 to 70 mm"), (bleed, Told(bleed, 0)));
+                Assert.Equal((bleed, ""), (bleed, Told(bleed, bleed)));
+                Assert.Equal((bleed, ""), (bleed, Told(bleed, bleed + 1)));
+            }
+            Assert.Equal("ends bottom from 10 to 70 mm, 0.2 mm past it", Told(0.5, 0.2));
+            Assert.Equal("short 0.6 mm bottom from 10 to 70 mm", Told(1, 0.6));
+            Assert.Equal("bare bottom from 10 to 70 mm", Told(0.05, 0.05)); // as good as none
         }
 
         [Fact]
@@ -223,14 +299,14 @@ namespace CorelMcpHost.Tests
             Assert.Equal("short 2 mm left from 8 to 28 mm", Told("0 10 20 20 re f", null, wide));
             Assert.Equal("", Told("-1 10 20 20 re f", new PdfPlan { Bleed = 3 }, wide));
             Assert.EndsWith("short 3 mm left from 8 to 28 mm", Told("-1 10 20 20 re f", new PdfPlan { Bleed = 5 }, wide));
-            // Where something is seen again farther out nobody meets paper.
-            Assert.Equal("", Told("-1 10 20 20 re f -3 10 1.5 20 re f"));
+            // Where something is seen again farther out nobody meets paper: it is cut through all the same.
+            Assert.Equal("stops 1 mm", Told("-1 10 20 20 re f -3 10 1.5 20 re f"));
             Assert.Equal("short 1 mm left from 10 to 20 mm", Told("-1 10 20 20 re f -3 20 1.5 10 re f"));
             // A line farther out is no more of it, and a thin white one across it no end. What little goes on parts no edge.
             Assert.Equal("short 1 mm", Told("-1 10 20 20 re f 0 0 0 1 k -2.3 5 0.3 40 re f"));
             Assert.Equal("", Told("-2.9 10 30 20 re f 0 0 0 0 k -1.3 5 0.2 40 re f"));
             Assert.Equal("short 2.5 mm", Told("-2.5 10 30 20 re f 0 0 0 0 k -1.3 5 0.2 40 re f"));
-            Assert.Equal("short 1 mm", Told("-1 10 20 20 re f -2.5 19 20 0.8 re f"));
+            Assert.Equal("short 1 mm, stops 2.5 mm left from 19 to 20 mm", Told("-1 10 20 20 re f -2.5 19 20 0.8 re f")); // but it is cut through
         }
 
         /// <summary>Things as large as that, so far from one to the next; those of every second row are moved by so much.</summary>
@@ -285,7 +361,7 @@ namespace CorelMcpHost.Tests
             Assert.Equal("ends right from 10 to 30 mm, 0.3 mm past it", Told(Row(3, 90.3)));
             // The lines of a table are none, however many; those that go on past the cut are.
             string Table(double from, double step) => "0 0 0 1 K 0.2 w " + string.Concat(Enumerable.Range(0, 12).Select(i =>
-                FormattableString.Invariant($"{from + step * i} 0 m {from + step * i} 50 l S ")));
+                FormattableString.Invariant($"{from + step * i} -4 m {from + step * i} 54 l S ")));
             Assert.Equal("line right from 0 to 50 mm", Told(Table(2, 8)));
             Assert.Equal("pattern right from 0 to 50 mm", Told(Table(-2.5, 92.5 / 11)));
             // What begins by the cut is followed by the next one as far on as it is from one to the other: past the bleed, or in it.
@@ -351,7 +427,7 @@ namespace CorelMcpHost.Tests
         [InlineData("q 0 10 40 20 re 0 15 30 10 re W* n -3 -3 96 56 re f Q", "ends left from 10 to 15 mm; left from 25 to 30 mm")]
         [InlineData("q 0 10 40 20 re 0 15 30 10 re W n -3 -3 96 56 re f Q", "ends")]
         // a frame that touches the line in one place, one that crosses it, one in another, and all that nothing is left of
-        [InlineData("q 0 20 m 20 40 l 40 20 l 20 0 l h W n -3 -3 96 56 re f Q", "")]
+        [InlineData("q 0 20 m 20 40 l 40 20 l 20 0 l h W n -3 -3 96 56 re f Q", "touches left from 0 to 40 mm; bottom from 0 to 40 mm")]
         [InlineData("q -3 20 m 20 43 l 43 20 l 20 -3 l h W n 0 10 40 20 re f Q", "ends left from 17 to 23 mm")]
         [InlineData("q -3 20 m 20 43 l 43 20 l 20 -3 l h W n -3 10 m 40 10 l 40 20 l -3 20 l -3 19 l h W n 0 -3 90 56 re f Q", "ends left from 17 to 20 mm")]
         [InlineData("-3 -3 96 56 re f 0 0 0 1 k q W n 0 10 40 20 re f Q", "")]
@@ -379,7 +455,7 @@ namespace CorelMcpHost.Tests
         [InlineData("4 w 2 20 m 20 20 l S", "")] // cut off 2 mm from the line
         [InlineData("4 w 0 20 m 20 20 l S", "ends left from 18 to 22 mm")]
         [InlineData("4 w 2 J 2 20 m 20 20 l S", "ends left from 18 to 22 mm")]
-        [InlineData("4 w 1 J 2 20 m 20 20 l S", "")] // round, it touches it
+        [InlineData("4 w 1 J 2 20 m 20 20 l S", "touches left from 18 to 22 mm")] // round, it only touches it
         [InlineData("10 w 1 J 1 20 m 20 20 l S", "")] // and passes it
         [InlineData("10 w 1 J 0 20 m 0 20 l S", "")] // a dot
         [InlineData("4 w 0 j 30 40 m 2 40 l 2 10 l 30 10 l S", "ends left from 8 to 42 mm")] // corners with their tips
@@ -416,7 +492,7 @@ namespace CorelMcpHost.Tests
                 return Cut(made);
             }
             Assert.Equal("ends", Told("1 0 0 1 0 10"));
-            Assert.Equal("", Told("0.7071 0.7071 -0.7071 0.7071 14.142 10")); // turned, a corner of it lies at the line
+            Assert.Equal("touches left from 10 to 38 mm", Told("0.7071 0.7071 -0.7071 0.7071 14.142 10")); // turned, a corner of it lies at the line
             Assert.Equal("", Told("0.7071 0.7071 -0.7071 0.7071 11 10")); // and now past it
             Assert.Equal("ends left from 20 to 30 mm", Told("0.5 0 0 0.5 0 20"));
         }
@@ -447,13 +523,18 @@ namespace CorelMcpHost.Tests
             string In(double higher) => FormattableString.Invariant($"q 1 0 0 1 0 {higher} cm ") + Round(10) + "W n ";
             Assert.Equal("ends", Cut(Card("1 0 0 0 k " + In(20) + "0 -20 90 50 re f Q")));
             Assert.Equal("", Cut(Card("1 0 0 0 k " + In(20) + "-3 -23 96 56 re f Q")));
+            // One wholly on the page ends what lies in it, though that itself goes far past the cut.
+            foreach (var (past, told) in new[] { (0.0, "touches"), (1.5, "stops 1.5 mm"), (-0.5, ""), (3, "") })
+                foreach (var (x, y, where) in new[] { (10 - past, 20.0, ""), (80 + past, 20, "right from 10 to 30 mm"), (45, 10 - past, "bottom from 35 to 55 mm") })
+                    Assert.Equal(told == "" ? "" : (told + " " + where).Trim(), Cut(Card("1 0 0 0 k " + FormattableString.Invariant($"q 1 0 0 1 {x} {y} cm ") +
+                        Round(10) + "W n -99 -99 198 198 re f Q")));
             Assert.Equal("ends left from 18 to 30 mm", Cut(Card("1 0 0 0 k " + In(20) + In(8) + "0 -28 90 50 re f Q Q")));
             Assert.Equal("ends left from 18 to 22 mm", Cut(Card("1 0 0 0 k " + In(20) + In(8) + "0 -28 90 22 re f Q Q")));
             Assert.Equal("ends left from 5 to 38 mm", Cut(Card("1 0 0 0 k " + In(28) + "0 -28 90 50 re f Q 0 5 20 14 re f"))); // out of it again
             // Where nothing lies in it its bends are nobody's: what ends there isn't one of them.
             string Beside(double low, double from = 0) => Cut(Card(FormattableString.Invariant(
                 $"1 0 0 0 k 0 10 20 20 re f q 1 0 0 1 20 20 cm {Round(20)}W n {from - 20} {low} 40 3 re f Q")));
-            Assert.Equal("ends", Beside(-20));
+            Assert.Equal("ends, touches bottom from 0 to 40 mm", Beside(-20));
             Assert.Equal("ends left from 10 to 19 mm; left from 21 to 30 mm", Beside(-1.5));
             // Nor by the cut, where something is seen through it only farther in.
             Assert.Equal("ends", Beside(-1.5, 0.3));

@@ -37,6 +37,7 @@ PROBLEMS = {
 }
 NOTES = {
     "some of it goes past": "stops",
+    "something comes just to": "touches",
     "the edge of a pattern runs": "pattern",
     "something ends at the cut line": "may change",
 }
@@ -44,7 +45,7 @@ NOTES = {
 UNNAMED = {**PROBLEMS, **NOTES, "it has no bleed, and what": "ends"}
 UNNAMED_YET = "it doesn't say that it has a bleed"
 SIDES = ["left", "right", "bottom", "top"]
-PLACE = r"(?:([\d.]+)(?: to ([\d.]+))? mm )?(left|right|bottom|top) from (-?\d+) to (-?\d+) mm"
+PLACE = r"(?:([\d.]+)(?: to ([\d.]+))? mm )?(left|right|bottom|top) (?:from|at) (-?\d+)(?: to (-?\d+))? mm"
 
 pymupdf.TOOLS.set_aa_level(0)
 pymupdf.TOOLS.set_icc(False)
@@ -67,7 +68,7 @@ def told(answer, is_named=True):
                 if one.startswith(begins):
                     for past, most, side, low, high in re.findall(PLACE, one):
                         far = (float(past), float(most or past)) if past else None
-                        places.setdefault(kind, []).append((SIDES.index(side), int(low), int(high), far))
+                        places.setdefault(kind, []).append((SIDES.index(side), int(low), int(high or low), far))
                     if re.search(r" and \d+ more", one):
                         cut.add(kind)
     return places, cut
@@ -411,6 +412,7 @@ def judged(real, own, bends, pictures, surely):
 
     # Where a picture itself turns white: from there on all is white, whatever is one with the other, until about where the
     # check looks last; by the cut for half a mm.
+    wrong["own changes"] = pictures[0] & (apart(real[:, row(-0.6)], real[:, row(0.6) - 1]) > 0.1)
     wrong["own ends"], wrong["own stops"] = np.zeros(long, bool), np.zeros(long, bool)
     for until in (0.25, 0.15):
         pale = white(real)[:, : row(BLEED - until)]
@@ -436,6 +438,16 @@ def untold(places, low, high, have):
     for _, start, end, _ in have:
         left[max(0, int((start - 0.7) * FINE)) : int((end + 0.7) * FINE)] = False
     return left[int(low * FINE) : int(high * FINE)].sum() / FINE
+
+
+def ends_about(real, own, low, high, far):
+    """Whether anything at all ends that far past the cut there: a round is told by how long it is, not by what of it ends."""
+    past, most = far or (0, 0)
+    part = slice(max(0, int((low - 0.6) * FINE)), int((high + 0.6) * FINE))
+    rows = range(max(0, round((past - 0.2 + INSIDE) * FINE)), min(real.shape[1] - 1, round((most + 0.2 + INSIDE) * FINE)))
+    return any(
+        ((apart(real[part, r], real[part, r + 1]) > 0.02) & (apart(own[part, r], own[part, r + 1]) > 0.02)).any() for r in rows
+    )
 
 
 def as_far(far, low, high):
@@ -480,7 +492,7 @@ def compared(scene, answer, real, own):
                 if much > 11:
                     wrong.append(f"a problem: {name} from {low} to {high}, {past} mm past; {much:.1f} mm of it")
         for kind in ["ends", "changes", "line", "stops"]:
-            ways = [kind, *also.get(kind, []), *(["may change"] if scene.odd and kind in ("changes", "line") else [])]
+            ways = [kind, *also.get(kind, []), *(["may change"] if unknown or scene.odd and kind in ("changes", "line") else [])]
             if cut.intersection(ways):
                 continue
             have = [one for way in ways for one in says.get(way, []) if one[0] == side]
@@ -491,12 +503,17 @@ def compared(scene, answer, real, own):
                 if untold(surely[kind], low, high, have) > (2 if corner else 1.2):
                     wrong.append(f"untold: {kind} {name} from {low:.1f} to {high:.1f}; told {have}")
         for kind, places in says.items():
-            for where, low, high, _ in places:
+            for where, low, high, far in places:
                 if where != side or kind == "may change" and unknown:
+                    continue
+                if kind in ("stops", "touches") and ends_about(real[side], own[side], low, high, far):
+                    continue
+                if kind == "touches":
+                    wrong.append(f"not so: touches {name} from {low} to {high}")
                     continue
                 start, end = max(0, int((low - 0.6) * FINE)), int((high + 0.6) * FINE)
                 there = perhaps[kind][start:end]
-                if kind in ("ends", "stops", "short") and high - low >= 9:
+                if kind in ("ends", "changes", "stops", "short") and high - low >= 9:
                     there = there | perhaps["own " + kind][start:end]
                 if "any " + kind in perhaps and high - low <= 3:
                     there = there | perhaps["any " + kind][start:end]
@@ -513,11 +530,36 @@ def compared(scene, answer, real, own):
 DEEP = 9  # mm looked at inside the cut where a page is one picture
 
 
+def turns(colours, square):
+    """
+    Where one even colour turns into another that isn't white, how far past the cut, and where it surely doesn't: with `square` mm
+    of each on both sides of what the check looks at, as far as the bleed goes.
+    """
+    zero, reach = round(DEEP * FINE), 0.6 + 3.2 * square
+    inner, outer = colours[:, round((DEEP - reach) * FINE)], colours[:, min(colours.shape[1] - 1, round((DEEP + reach) * FINE))]
+    there = colours[:, round((DEEP - reach) * FINE) : min(colours.shape[1], round((DEEP + reach) * FINE))]
+    one, other = apart(there, inner[:, None]) < 0.01, apart(there, outer[:, None]) < 0.01
+    first, last = np.argmin(one, 1), other.shape[1] - np.argmin(other[:, ::-1], 1)
+    past = ((first + last) / 2 - (zero - round((DEEP - reach) * FINE))) / FINE
+    sharp = (last - first <= 3) & ~one.all(1) & (apart(inner, outer) > 0.3) & (outer.min(-1) < 0.95)
+    near_, far = round((DEEP - 0.5 - square) * FINE), min(colours.shape[1] - 1, round((DEEP + 0.5 + square) * FINE))
+    return sharp & (np.abs(past) < 0.3) & (0.5 + square < BLEED - 0.05), past, apart(colours[:, near_], colours[:, far]) < 0.1
+
+
 def compared_flat(answer, real, square):
     """What is said of a page that is one picture, of whose ends only means of squares are known."""
     says, _ = told(answer)
     wrong = []
     for side, name in enumerate(SIDES):
+        here, past, same = turns(real[side], square)
+        have = [one for one in says.get("changes", []) if one[0] == side]
+        for start, end in stretches(here, 0.01, 12 + 2 * square):
+            at = past[int(start * FINE) : int(end * FINE)]
+            if at.max() - at.min() <= 0.11 and untold(here, start, end, have) > 1.2 + 2 * square:
+                wrong.append(f"untold: changes {name} from {start:.1f} to {end:.1f}, {at.mean():.2f} mm past; told {have}")
+        for _, low, high, _ in have:
+            if same[int(low * FINE) : int(high * FINE)].mean() > 0.4:
+                wrong.append(f"not so: changes {name} from {low} to {high}")
         dark = 1 - real[side] @ np.array([0.299, 0.587, 0.114], np.float32)
         many = dark.shape[1]
         inner = int((DEEP - 0.6 - 3 * square) * FINE)
@@ -543,7 +585,7 @@ def compared_flat(answer, real, square):
         bounds = {"ends": (-0.6, 0.6), "stops": (0.4, BLEED), "short": (0.4, BLEED)}
         for kind, places in says.items():
             for where, low, high, _ in places:
-                if where == side:
+                if where == side and kind != "changes":
                     least, most = bounds.get(kind, (99, -99))
                     at = [
                         final[int(max(0, low + less) * FINE) : int((high - less) * FINE)]

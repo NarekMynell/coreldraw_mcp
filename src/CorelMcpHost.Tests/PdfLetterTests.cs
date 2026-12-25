@@ -139,7 +139,7 @@ namespace CorelMcpHost.Tests
         /// <summary>Where on a card codes of 6 mm each are printed that begin at 10,20; "": they leave it bare.</summary>
         private string Printed(string font, string codes, string reads = "", string text = "")
         {
-            var made = Card("0 0 0 1 k BT /F 12 Tf " + text + " 10 20 Td <" + codes + "> Tj ET", "/Font << /F 5 0 R >> ");
+            var made = Card("1 0 0 0 k BT /F 12 Tf " + text + " 10 20 Td <" + codes + "> Tj ET", "/Font << /F 5 0 R >> ");
             made.Add("<< /Type /Font " + font + (reads == "" ? "" : " /ToUnicode 6 0 R") + " >>");
             made.Stream("", reads);
             made.Stream("", "letters");

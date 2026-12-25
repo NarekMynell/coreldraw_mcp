@@ -38,31 +38,39 @@ It adds what the add-on can't do from inside:
   Along each side of a page it looks at what is seen there, whatever lies over what, through masks and in every way PDF
   mixes colours (CorelDRAW's transparencies and shadows are such): what reaches the cut line has to go on into the
   bleed, the same as it is inside, and out to its edge (where 10 mm of it stop short that is a problem, less is noted);
-  and nothing thin may lie along the line. A curve that only touches the line doesn't end there. Nor do the things of a
-  pattern, of one size one behind the other: where one of them ends at the line that is noted, for the page is good as
-  long as the next one follows. It tells how near the rest comes, the colours by kind and named inks by name (those of
+  and nothing thin may lie along the line. The things of a pattern, of one size one behind the other, may end there:
+  that is noted, for the page is good as long as the next one follows. What the cut goes through before the bleed's edge
+  (a round, a word, a line's end), or what comes just to the line, is noted too: only whoever drew it knows whether it
+  is meant so. What is printed inside a line that is cut along itself (a thin closed one in an ink called CutContour,
+  Dieline or the like, in whatever language) has to go on past that as well, by a mm at least. It tells how near the
+  rest comes, the colours by kind (black alone is gray, whatever it is written in) and named inks by name (those of
   letters that are drawings of their own too), fonts that aren't in the file, the coarsest picture and the thinnest line
   as they are printed (a filled shape as thin as a hairline all along is one too, unless it is a strip of something
-  wider), the most ink in one place, that of things printed over one another added up (black that overprints a dark
-  photo, a shadow), white set to overprint that is lost because what lies under it stays, what is damaged or missing (a
-  picture's data, a drawing, a font, pages, the table of contents), and the PDF/X standard the file says it keeps, to
-  which it is held, asked or not: that it names the press it is made for (X-4 with its profile), and where each page is
-  cut; that no colours are left to another press; that it has no lock, and in X-1a and X-3 nothing transparent and
-  nothing packed in newer ways. **`check_pdf`** does it to any PDF, with no CorelDRAW, against the `size`, `bleed`,
-  `colors`, `dpi` and `textAsCurves` the call says.
-- **What that check doesn't see.** Pictures packed as fax, JBIG2 or JPEG 2000 aren't opened, and the answer says so, as it
-  does where nobody can tell whether the bleed looks like what is inside. A page that is one picture is looked at in
-  squares of 8 dots: where its ground ends at the cut is told from 10 mm on, and in a very coarse one it may go untold.
-  Where two pictures meet (a photo and the strip of it that is its bleed, as a rule) they may be as different as what lies
-  round these squares is, and for 4 mm by chance: a strip of another place of a busy photo may go untold.
-  Nothing is said of a bit that changed in a JPEG (the format has no sum of its own to tell by), nor of a step from one
-  colour to another inside one gradient or one mask. What is seen only through letters isn't looked at. A straight end
-  shorter than 20 mm goes untold where a curve passes within a hair of it. How near text comes is told by the box round it.
-  Of things that lie over one another the ink told is the least there can be: it is added up in places a mm apart (farther
-  where they cover more than 20 x 20 cm), and letters, colours not written in the four inks and inks with names of their
-  own count as none.
-  A PDF/X has more rules than are looked at (that it says whether it is trapped, for one), and no free program holds a file
-  to all of them: a shop's own preflight stands above this one.
+  wider; a thin line in an ink of its own is taken for a plotter's, unless that is an ink of a book, as PANTONE is, or
+  something else is drawn in it), small letters in a black of several inks, the most ink in one place, that of things
+  printed over one another added up (black that overprints a dark photo, a shadow), white set to overprint that is lost
+  because what lies under it stays, other colours that become another by that, what is damaged or missing (a picture's
+  data, a drawing, a font, pages, the table of contents), and the PDF/X standard the file says it keeps, to which it is
+  held, asked or not: that it names the press it is made for (X-4 with its profile), and where each page is cut; that no
+  colours are left to another press; that it has no lock, and in X-1a and X-3 nothing transparent and nothing packed in
+  newer ways. **`check_pdf`** does it to any PDF, with no CorelDRAW, against the `size`, `bleed`, `colors`, `dpi` and
+  `textAsCurves` the call says.
+- **What that check doesn't see.** Pictures packed as fax, JBIG2 or JPEG 2000 aren't opened, and the answer says so, as
+  it does where nobody can tell whether the bleed looks like what is inside. A page that is one picture is looked at in
+  squares of 8 dots: where its ground ends at the cut, or turns into another colour, is told from 10 mm on, a round that
+  only touches the cut too, and in a very coarse one it may go untold. A ground paler than about 3 % is taken for paper.
+  Where two pictures meet (a photo and the strip of it that is its bleed, as a rule) they may be as different as what
+  lies round these squares is, and for 4 mm by chance: a strip of another place of a busy photo may go untold. Nothing
+  is said of a bit that changed in a JPEG (the format has no sum of its own to tell by), nor of a step from one colour
+  to another inside one gradient or one mask. What is seen only through letters isn't looked at. A straight end shorter
+  than 20 mm is only noted where a curve passes within a hair of it. What is meant to change at the cut (the spine
+  between a book's two covers) is told as if it weren't. Things strewn over a page that end anywhere aren't told one by
+  one, nor is one whose colour nobody can tell. Lines to cut along that are open, or smaller than 3 mm, aren't looked
+  at. How near text comes is told by the box round it. Of things that lie over one another the ink told is the least
+  there can be: it is added up in places a mm apart (farther where they cover more than 20 x 20 cm), and letters,
+  colours not written in the four inks and inks with names of their own count as none. A PDF/X has more rules than are
+  looked at (that it says whether it is trapped, for one), and no free program holds a file to all of them: a shop's own
+  preflight stands above this one.
 - **A look through a file holds nothing up**, whatever is in the file. It ends with the call it is for, after 120 s (or
   sooner, when a call may take less) and once it needs more than 1 GB of memory; one that doesn't end by itself is ended
   from outside. With what the last clearing left over, the server held 1.5 GB at most, and a second later 0.3 GB.
@@ -227,6 +235,7 @@ names) as a client does, takes a minute or two, and leaves its numbers, and what
 | `drawings.py` | How large and how long it makes random lines, arcs, ellipses, splines of every kind and blocks in blocks, in every version and unit, to ezdxf and scipy |
 | `edges.py` | What `check_pdf` says of the cut line of random pages, to how MuPDF and PDFium draw them |
 | `facts.py` | What it tells of random pages besides the cut line, to MuPDF: colours and inks, the thinnest line, the coarsest picture and missing fonts of things that are hidden, cut off, white, in patterns or in drawings of their own; white that overprints and is lost; how much ink comes together, and where |
+| `crossings.py` | What it says of random things that end by the cut line or in the bleed, of labels whose ground does or doesn't go on past the line they are cut along, and of pictures that turn into another colour there, to how they were made |
 | `patterns.py` | What it says of random pages full of stripes, bricks, confetti and ten more: nothing bad of one that goes on through the bleed, and every side of one that is cut off at the line or within the bleed |
 | `photos.py` | What it says of photos up to the cut line: nothing bad of a bleed made of the photo itself (turned over, drawn out, blurred, half as fine, packed anew), and each side whose bleed is plainly something else |
 | `pictures.py` | What it says of the data of random pictures in every packing: whole, cut off, a few bytes changed |

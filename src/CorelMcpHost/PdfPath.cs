@@ -247,6 +247,12 @@ namespace CorelMcp.Host
             _box.Y1 = Math.Max(_box.Y1, at.Y);
         }
 
+        /// <summary>Those of its contours that come back to where they began, in straight pieces.</summary>
+        public List<PdfContour> Rings()
+        {
+            return Contours().Where((one, i) => _closed[i] || one.Spots[0].To(one.Spots[one.Spots.Length - 1]) <= Off).ToList();
+        }
+
         /// <summary>Its contours in straight pieces, each as its corners one after another.</summary>
         public List<PdfContour> Contours()
         {
@@ -540,14 +546,32 @@ namespace CorelMcp.Host
         /// <summary>What lies in two of its contours is out of it.</summary>
         public readonly bool Odd;
 
-        /// <summary>For whoever looks along the page's sides: what it lets through there, each side found once.</summary>
-        public readonly PdfLet[] Known = new PdfLet[4];
+        /// <summary>For whoever looks along the page's sides, or other lines: what it lets through there.</summary>
+        public readonly PdfLets Known = new PdfLets();
 
         public PdfClip(PdfClip outer, PdfPath path, bool odd)
         {
             Outer = outer;
             Path = path;
             Odd = odd;
+        }
+    }
+
+    /// <summary>What a clip or a mask lets through beside each side that is looked along, by its number, once that is found.</summary>
+    internal sealed class PdfLets
+    {
+        /// <summary>The page's own sides; and any others.</summary>
+        private readonly PdfLet[] _sides = new PdfLet[4];
+        private Dictionary<int, PdfLet> _others;
+
+        public PdfLet this[int number]
+        {
+            get => number < _sides.Length ? _sides[number] : _others != null && _others.TryGetValue(number, out var let) ? let : null;
+            set
+            {
+                if (number < _sides.Length) _sides[number] = value;
+                else (_others = _others ?? new Dictionary<int, PdfLet>())[number] = value;
+            }
         }
     }
 

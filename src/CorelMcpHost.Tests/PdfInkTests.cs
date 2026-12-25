@@ -41,6 +41,9 @@ namespace CorelMcpHost.Tests
         [InlineData("1 1 1 rg", "", "")]
         [InlineData("0.99 1 1 rg", "rgb 1", "")] // it is printed, but nobody sees it
         [InlineData("0 0 0 0.05 k", "cmyk 1", "ends")]
+        [InlineData("0 0 0 0.03 k", "cmyk 1", "ends")] // a cream, or a pale grey: a white edge beside it is seen
+        [InlineData("0 0.02 0.03 0 k", "cmyk 1", "ends")]
+        [InlineData("0 0 0 0.005 k", "cmyk 1", "")] // nobody tells it from the paper
         // places in a table
         [InlineData("/Table cs 1 scn", "cmyk 1", "ends")]
         [InlineData("/Table cs 0 scn", "", "")]
@@ -93,6 +96,56 @@ namespace CorelMcpHost.Tests
             made.Add("<< >>");
             made.Stream("", "\u00ff\u0080");
             Assert.Equal(told, Cut(made));
+        }
+
+        [Theory]
+        // what printers mix by a book, whatever else it is called; what is cut along; the rest nobody can tell
+        [InlineData("PANTONE 213 C", true, false)]
+        [InlineData("pantone Cutting Edge C", true, false)]
+        [InlineData("PANTONE", true, false)]
+        [InlineData("PMS 185", true, false)]
+        [InlineData("HKS 13 K", true, false)]
+        [InlineData("RAL 9005", true, false)]
+        [InlineData("DIC123", true, false)]
+        [InlineData("Ralph", false, false)]
+        [InlineData("Dicing", false, false)]
+        [InlineData("CutContour", false, true)]
+        [InlineData("Thru-cut", false, true)]
+        [InlineData("kiss CUT", false, true)]
+        [InlineData("Dieline", false, true)]
+        [InlineData("Stanzkontur", false, true)]
+        [InlineData("Schneidlinie", false, true)]
+        [InlineData("\u041a\u043e\u043d\u0442\u0443\u0440 \u0440\u0435\u0437\u0430", false, true)] // Russian: the outline of the cut
+        [InlineData("\u0412\u044b\u0440\u0443\u0431\u043a\u0430", false, true)] // a die's cut
+        [InlineData("\u053f\u057f\u0580\u0574\u0561\u0576 \u0563\u056b\u056e", false, true)] // Armenian: a line of the cut
+        [InlineData("White", false, false)]
+        [InlineData("Varnish", false, false)]
+        [InlineData("Cyan", false, false)]
+        public void What_an_ink_is_for_is_read_off_its_name(string name, bool isBook, bool isCut)
+        {
+            foreach (var names in new[] { new[] { name }, new[] { "Cyan", name }, new[] { name, "None" } })
+                Assert.Equal((isBook, isCut), (PdfInk.By(names).IsBook, PdfInk.By(names).IsCut));
+            Assert.Equal(isBook || name == "Cyan", PdfInk.IsColour(name));
+        }
+
+        [Fact]
+        public void Black_is_black_whatever_it_is_written_in()
+        {
+            Assert.True(PdfInk.Gray.IsBlack(new[] { 0.5 }));
+            Assert.True(PdfInk.Gray.IsBlack(null));
+            foreach (var ink in new[] { PdfInk.Cmyk, PdfInk.OwnCmyk })
+            {
+                Assert.True(ink.IsBlack(new[] { 0, 0, 0, 1.0 }));
+                Assert.True(ink.IsBlack(new[] { 0, 0.003, 0, 0.2 }));
+                Assert.False(ink.IsBlack(new[] { 0, 0, 0.05, 1.0 }));
+                Assert.False(ink.IsBlack(null)); // nobody knows
+                Assert.False(ink.IsBlack(new[] { 0.0, 0 }));
+            }
+            Assert.True(PdfInk.By(new[] { "Black" }).IsBlack(new[] { 1.0 }));
+            Assert.True(PdfInk.By(new[] { "None", "Black" }).IsBlack(new[] { 1.0, 0.7 }));
+            Assert.False(PdfInk.By(new[] { "Black", "Cyan" }).IsBlack(new[] { 1.0, 0.7 }));
+            Assert.False(PdfInk.By(new[] { "Pink" }).IsBlack(new[] { 1.0 }));
+            Assert.False(PdfInk.Rgb.IsBlack(new[] { 0.0, 0, 0 }));
         }
 
         private const string Lost = "white set to overprint, which prints nothing: shape of 40 x 20 mm at 20,20";

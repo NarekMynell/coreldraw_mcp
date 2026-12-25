@@ -7,7 +7,7 @@ namespace CorelMcp.Host
     /// <summary>
     /// What is white on a page and set to print over what lies under it. It takes out only the inks its colour speaks of, so what has
     /// others stays there and is seen instead of it. On bare paper nothing is lost, and nor is it where there is nothing it leaves. The page
-    /// is gone through twice: to find them, and to see what lies under each.
+    /// is gone through twice: to find them, and to see what lies under each. The same of any other colour, which such inks make another.
     /// </summary>
     internal sealed class PdfWhites
     {
@@ -37,7 +37,7 @@ namespace CorelMcp.Host
 
         private readonly Looking _looking;
         private readonly List<White> _whites = new List<White>();
-        private readonly List<string> _lost = new List<string>(), _rest = new List<string>();
+        private readonly List<string> _lost = new List<string>(), _rest = new List<string>(), _mixed = new List<string>();
         private int _count, _met, _again, _judged;
         private long _sides;
 
@@ -52,9 +52,12 @@ namespace CorelMcp.Host
         /// <summary>Those that aren't seen as white, in words. What wasn't looked at is taken to be as the others are.</summary>
         public IEnumerable<string> Lost => _lost.Count > 0 || _judged == 0 ? _lost.Concat(_rest) : _lost;
 
+        /// <summary>Those of another colour that something shows through.</summary>
+        public IEnumerable<string> Mixed => _mixed;
+
         /// <summary>One thing of the page, the first time.</summary>
         /// <param name="mark">What it is.</param>
-        /// <param name="what">The same in words when it is on the page, white and set to overprint; else null.</param>
+        /// <param name="what">The same in words when it is on the page, set to overprint, and may not be; else null.</param>
         public void Find(PdfMark mark, string what)
         {
             if (mark.IsMask) return; // it isn't gone through again
@@ -123,11 +126,11 @@ namespace CorelMcp.Host
                 if (white.Mark.IsLost) _rest.Add(white.What);
                 return;
             }
-            _judged++;
             var mark = white.Mark;
+            if (mark.IsBare) _judged++;
             var taken = new HashSet<string>(mark.Ink.Speaks(mark.Parts, true, mark.OverMode).Select(one => one.ink));
-            bool Stays(HashSet<string> inks) => !taken.Contains(PdfInk.Every) && !inks.IsSubsetOf(taken);
-            if (white.Under.Any(one => Stays(one.inks))) _lost.Add(white.What);
+            bool Stays(string ink) => !taken.Contains(PdfInk.Every) && !taken.Contains(ink) && (mark.IsBare || PdfInk.IsColour(ink));
+            if (white.Under.Any(one => one.inks.Any(Stays))) (mark.IsBare ? _lost : _mixed).Add(white.What);
         }
 
         private static bool IsIn(PdfGroup group, int outer)

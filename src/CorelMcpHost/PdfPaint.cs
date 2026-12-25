@@ -26,7 +26,7 @@ namespace CorelMcp.Host
         /// <summary>What lies in two of its contours is out of it.</summary>
         public bool Odd;
 
-        /// <summary>What a shape is that nothing is drawn round: a line may be drawn so.</summary>
+        /// <summary>What a line is drawn along; and what a shape is that nothing is drawn round: a line may be drawn so.</summary>
         public PdfPath Path;
 
         /// <summary>What lets only a part of it be seen: a rectangle, and outlines of any form.</summary>
@@ -52,6 +52,9 @@ namespace CorelMcp.Host
         public Turn At;
 
         public PdfFont Font;
+
+        /// <summary>How large a text's letters are set, points.</summary>
+        public double Size;
 
         /// <summary>What lies under it is printed too, and how (the overprint mode): white then may print nothing.</summary>
         public bool Over;
@@ -387,7 +390,7 @@ namespace CorelMcp.Host
                     pen.Width = Math.Max(width, Thinnest);
                     var boxes = width < Thick ? drawn.Boxes.Select(box => Grown(box, width / 2)).ToList() : new List<Box>();
                     var strips = width < Thick ? null : drawn.Strips(pen, boxes);
-                    Mark("line", boxes, state, false, depth, resources, () => strips ?? (strips = drawn.Strips(pen)), false, width);
+                    Mark("line", boxes, state, false, depth, resources, () => strips ?? (strips = drawn.Strips(pen)), false, width, path: drawn);
                 }
                 (state.Group, state.Blend, state.Mask) = (group, blend, mask);
                 Leave();
@@ -441,8 +444,9 @@ namespace CorelMcp.Host
                             Y0 = state.Rise + font.Down / 1000 * state.Size, Y1 = state.Rise + font.Up / 1000 * state.Size
                         })
                     };
-                    if (printed && (mode == 0 || mode == 2)) Mark("text", room, state, true, depth, resources, null, false, 0, font);
-                    if (printed && (mode == 1 || mode == 2)) Mark("text", room, state, false, depth, resources, null, false, 0, font);
+                    var size = Math.Abs(state.Size) * on.Scale;
+                    if (printed && (mode == 0 || mode == 2)) Mark("text", room, state, true, depth, resources, null, font: font, size: size);
+                    if (printed && (mode == 1 || mode == 2)) Mark("text", room, state, false, depth, resources, null, font: font, size: size);
                     if (state.Mode > 3) letters.AddRange(room);
                 }
                 if (mode != 3)
@@ -708,14 +712,15 @@ namespace CorelMcp.Host
         // ------------------------------------------------------------ what is painted
 
         private void Mark(string what, List<Box> boxes, State state, bool fill, int depth, PdfDict resources, Func<List<PdfContour>> outline,
-            bool odd = false, double width = 0, PdfFont font = null, PdfPath path = null)
+            bool odd = false, double width = 0, PdfFont font = null, PdfPath path = null, double size = 0)
         {
             if (IsHidden()) return;
             var tile = fill ? state.FillTile : state.LineTile;
             var (shade, at) = fill ? state.FillShade : state.LineShade;
             PdfMark In(PdfInk ink, double[] parts) => new PdfMark
             {
-                What = tile.what == null ? what : "pattern", Ink = ink, Parts = parts, Width = width, Font = font, Outline = outline, Odd = odd, Path = path
+                What = tile.what == null ? what : "pattern", Ink = ink, Parts = parts, Width = width, Font = font, Size = size, Outline = outline,
+                Odd = odd, Path = path
             };
             if (shade?.Under != null)
             {
@@ -843,8 +848,9 @@ namespace CorelMcp.Host
             var mark = new PdfMark
             {
                 What = "picture", Ink = photo.Ink ?? state.Fill, Parts = photo.Ink == null ? state.FillParts : null, IsTiled = tile.what != null,
-                // One dot of a single colour spread over a field is no coarse picture.
-                Dpi = photo.Wide * photo.High <= 4 || wide <= 0 || high <= 0 ? 0 : Math.Min(photo.Wide / wide, photo.High / high),
+                // One dot of a single colour spread over a field is no coarse picture, nor is a row of them that makes a gradient.
+                Dpi = photo.Wide == 1 || photo.High == 1 || photo.Wide * photo.High <= 4 || wide <= 0 || high <= 0 ? 0
+                    : Math.Min(photo.Wide / wide, photo.High / high),
                 Clear = _file.Get(picture.Dict, "SMask") is PdfStream,
                 Photo = photo, At = at, Outline = () => new List<PdfContour> { new PdfContour(at.Corners(all)) }
             };

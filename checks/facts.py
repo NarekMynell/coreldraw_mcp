@@ -409,7 +409,11 @@ def of_things(server, rnd, path):
     if (set if page.repeats else dict)(said.get("colors", {})) != (set if page.repeats else dict)(colours):
         wrong.append(f"colours {said.get('colors')} instead of {dict(colours)}")
 
-    lines = [one for one in drawn if one.what == "line" and (one.is_white or one.kinds <= set(seen.KINDS))]  # else a plotter's
+    # A thin line in an ink of its own is a plotter's, unless that is one of a printer's book, or something else is printed in it.
+    inks = {name for one in drawn if not one.is_white and (one.what != "line" or one.width > 1.01) for name in one.kinds}
+    printed = {name for name in inks | {"PANTONE 485 C"} if name != "CutContour"}
+    lines = [one for one in drawn if one.what == "line"]
+    lines = [one for one in lines if one.is_white or one.width > 1.01 or one.kinds <= set(seen.KINDS) or one.kinds & printed]
     grounds = [
         one.seen for one in drawn if one.what != "line" and min(one.seen[2] - one.seen[0], one.seen[3] - one.seen[1]) > 5 * MM
     ]

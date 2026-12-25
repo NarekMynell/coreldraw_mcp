@@ -8,7 +8,7 @@ namespace CorelMcp.Host
     {
         /// <summary>From here on, of 1, a colour is white; and how different two may be, their three numbers together, and be one.</summary>
         private const float White = 0.98f;
-        private const double Same = 0.2, SameAsPaper = 0.06, SameAsPaperRough = 0.2, SameThings = 0.01, Near = 0.02;
+        private const double Same = 0.2, SameAsPaper = 0.03, SameAsPaperRough = 0.2, SameThings = 0.01, Near = 0.02;
 
         /// <summary>
         /// So rough is a part of a picture at least, however even it is; and one that is half hidden by a mask, or a colour that comes

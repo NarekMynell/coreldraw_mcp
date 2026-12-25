@@ -137,7 +137,10 @@ namespace CorelMcpHost.Tests
             "draw what is inside on into the bleed: ";
         protected const string Lies = "something thin lies along the cut line, and a cut a hair off leaves a part of it: take it away or move it: ";
         protected const string May = "something ends at the cut line, and whether what follows in the bleed looks the same can't be told here: look at it: ";
-        protected const string Stops = "some of it goes past the cut line, but not to the bleed's edge: ";
+        protected const string Stops = "some of it goes past the cut line, but not to the bleed's edge, so it is cut through: " +
+            "draw it on, or move it in if it is to stay whole: ";
+        protected const string Touches = "something comes just to the cut line (a thin line's end, a round), and a cut a hair off leaves a gap or takes some of it: " +
+            "draw it on into the bleed or move it in: ";
         protected const string Short = "what goes past the cut line ends before the bleed does, and a cut that is off leaves a white edge: " +
             "draw it on to the bleed's edge: ";
         protected const string Pattern = "the edge of a pattern runs along the cut line, and a cut a hair off shows a thin line beside it: " +
@@ -232,8 +235,8 @@ namespace CorelMcpHost.Tests
         {
             var words = new[]
             {
-                ("ends", Ends), ("changes", Changes), ("line", Lies), ("may change", May), ("stops", Stops), ("short", Short), ("pattern", Pattern),
-                ("bare", Bare)
+                ("ends", Ends), ("changes", Changes), ("line", Lies), ("may change", May), ("stops", Stops), ("touches", Touches), ("short", Short),
+                ("pattern", Pattern), ("bare", Bare)
             };
             var said = Look(made, plan);
             var told = new[] { "problems", "notes" }.SelectMany(key => said[key] == null ? new string[0] :

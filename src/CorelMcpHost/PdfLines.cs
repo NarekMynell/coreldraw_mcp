@@ -4,7 +4,10 @@ using System.Linq;
 
 namespace CorelMcp.Host
 {
-    /// <summary>A side of a page, and the lines beside its cut that are looked along: from half a mm inside it to the bleed's edge.</summary>
+    /// <summary>
+    /// A side of a page, and the lines beside its cut that are looked along: from half a mm inside it to the bleed's edge. Or a piece
+    /// of any other line that something is cut along.
+    /// </summary>
     internal sealed class PdfSide
     {
         public static readonly string[] Names = { "left", "right", "bottom", "top" };
@@ -12,8 +15,11 @@ namespace CorelMcp.Host
         /// <summary>The lines by the cut, mm past it, closer together than the thinnest line is thick.</summary>
         private static readonly double[] ByTheCut = Enumerable.Range(-10, 21).Select(step => step / 20.0).ToArray();
 
-        /// <summary>Farther out one so often, but not more than so many; what is this near the bleed's edge is at it, mm.</summary>
-        private const double Step = 0.25, AtEdge = 0.2;
+        /// <summary>
+        /// Farther out one so often, but not more than so many; what is this near the bleed's edge is at it, mm, or a quarter of
+        /// a small one. Less than so much is no bleed.
+        /// </summary>
+        private const double Step = 0.25, AtEdge = 0.2, Least = 0.1;
         private const int MostSteps = 40;
 
         /// <summary>
@@ -22,6 +28,9 @@ namespace CorelMcp.Host
         /// </summary>
         public readonly int Number;
         public readonly double Long, Bleed, First, Last;
+
+        /// <summary>What is nearer than this to the bleed's edge, mm, reaches it.</summary>
+        public readonly double Hair;
 
         /// <summary>From the page's points to mm along the side and past the cut line; and where on the page all the lines lie.</summary>
         public readonly Turn To;
@@ -45,17 +54,45 @@ namespace CorelMcp.Host
             var cut = new[] { trim.X0, trim.X1, trim.Y0, trim.Y1 }[number];
             To = upright ? new Turn { C = mm, E = -trim.Y0 * mm, B = out_, F = -cut * out_ }
                 : new Turn { A = mm, E = -trim.X0 * mm, D = out_, F = -cut * out_ };
-            double last = ByTheCut[ByTheCut.Length - 1], rest = Bleed - AtEdge - last;
+            Hair = Math.Min(AtEdge, Bleed / 4);
+            double last = ByTheCut[ByTheCut.Length - 1], rest = Bleed - Hair - last;
             var depths = ByTheCut.Take(1).ToList();
-            if (Bleed > last)
+            if (Bleed > Least)
             {
-                depths.AddRange(ByTheCut.Skip(1).Where(depth => depth <= Bleed - AtEdge));
+                depths.AddRange(ByTheCut.Skip(1).Where(depth => depth <= Bleed - Hair));
                 Near = depths.Count;
                 var steps = rest <= 0 ? 0 : (int)Math.Min(MostSteps, Math.Ceiling(rest / Step));
                 for (var i = 1; i <= steps; i++) depths.Add(last + rest * i / steps);
             }
             Depths = depths.ToArray();
-            Here = Box.Of(new[] { new Spot(0, Depths[0]), new Spot(Long, Depths[Depths.Length - 1]) }.Select(at => To.Back(at).Value));
+            Here = Room();
+        }
+
+        /// <summary>A straight piece of a line from one spot to another, in points, and lines so far past it, mm.</summary>
+        /// <param name="number">Another one for each, from 4 on.</param>
+        /// <param name="isLeft">What lies on the left on the way is outside of what is cut out.</param>
+        public PdfSide(int number, Spot from, Spot to, bool isLeft, double[] depths)
+        {
+            Number = number;
+            double far = from.To(to), x = (to.X - from.X) / far * PdfPage.Mm, y = (to.Y - from.Y) / far * PdfPage.Mm, out_ = isLeft ? 1 : -1;
+            Long = far * PdfPage.Mm;
+            To = new Turn
+            {
+                A = x, C = y, E = -(from.X * x + from.Y * y),
+                B = -y * out_, D = x * out_, F = (from.X * y - from.Y * x) * out_
+            };
+            (Depths, Near, Bleed) = (depths, depths.Length, depths[depths.Length - 1]);
+            IsAslant = x != 0 && y != 0;
+            Here = Room();
+        }
+
+        /// <summary>It doesn't run as the page's sides do: a box on the page is none beside it.</summary>
+        public readonly bool IsAslant;
+
+        private Box Room()
+        {
+            double first = Depths[0], last = Depths[Depths.Length - 1];
+            return Box.Of(new[] { new Spot(0, first), new Spot(Long, first), new Spot(0, last), new Spot(Long, last) }.Select(at => To.Back(at).Value));
         }
 
         public bool Has(Box box)
@@ -147,14 +184,19 @@ namespace CorelMcp.Host
             return mark.Outline != null && !mark.IsTile && mark.IsSeen && _side.Has(mark.Frame) && mark.Boxes.Any(_side.Has);
         }
 
-        /// <summary>One thing, over all that came before it. Returns what it looks like by itself, and where a picture lies on each line.</summary>
-        public (PdfLook look, List<(double from, double to)>[] on) Take(PdfMark mark)
+        /// <summary>One thing, over all that came before it. Returns what it looks like by itself, and where it lies on each line if that is kept.</summary>
+        public (PdfLook look, List<(double from, double to)>[] on) Take(PdfMark mark, bool isKept = false)
         {
             var look = PdfLook.Of(mark, ++_marks);
             var depths = _side.Depths;
-            var on = mark.Photo == null ? null : depths.Select(_ => new List<(double, double)>()).ToArray();
+            var on = isKept ? depths.Select(_ => new List<(double, double)>()).ToArray() : null;
             var frame = _side.To.On(mark.Frame);
             var spans = Through(mark.Outline(), mark.Odd, _bends, mark.Photo == null ? frame.Y1 : double.NaN, frame);
+            if (_side.IsAslant && !(mark.Frame.Has(new Spot(_side.Here.X0, _side.Here.Y0)) && mark.Frame.Has(new Spot(_side.Here.X1, _side.Here.Y1))))
+            {
+                var room = Through(new List<PdfContour> { new PdfContour(Turn.None.Corners(mark.Frame)) }, false, Gaps());
+                spans = spans.Select((one, line) => one == null || room[line] == null ? null : Shared(one, room[line])).ToArray();
+            }
             var let = Let(mark.Clip)?.On;
             var shown = depths.Select(_ => PdfLet.None).ToArray();
             End(frame.Y0);
@@ -482,6 +524,12 @@ namespace CorelMcp.Host
         public List<PdfSpan>[] Seen()
         {
             return _laid.Select((laid, line) => Seen(laid, line)).ToArray();
+        }
+
+        /// <summary>And what is seen on each in its middle.</summary>
+        public PdfLook[] Middle()
+        {
+            return Seen().Select(line => line[First(line, _side.Long / 2)].Look).ToArray();
         }
 
         /// <summary>The same where one thing was laid over the other on one of them, or on none; all of it on the paper, or on nothing.</summary>

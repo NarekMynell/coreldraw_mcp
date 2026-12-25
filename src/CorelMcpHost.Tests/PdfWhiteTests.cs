@@ -77,6 +77,35 @@ namespace CorelMcpHost.Tests
         }
 
         [Theory]
+        // over inks that stay a colour becomes another; not where it takes them out, or is black alone
+        [InlineData("1 0 0 0 k", "/Over gs 0 1 0 0 k", Shape)]
+        [InlineData("1 0 0 0 k", "/Old gs 0 1 0 0 k", "")]
+        [InlineData("1 0 0 0 k", "/Not gs 0 1 0 0 k", "")]
+        [InlineData("1 0 0 0 k", "/Over gs 0.5 1 0 0 k", "")] // of cyan there is what it says itself
+        [InlineData("1 0 1 0 k", "/Over gs 0.5 1 0 0 k", Shape)]
+        [InlineData("1 0 0 0 k", "/Over gs 0 0 0 1 k", "")]
+        [InlineData("1 0 0 0 k", "/Over gs 0 0 0 0.4 k", "")]
+        [InlineData("1 0 0 0 k", "/Over gs 0 1 0 0 K 0.3 w", "", " 20 10 40 20 re S ")] // a thin line is there to close a gap
+        [InlineData("1 0 0 0 k", "/Over gs 0 1 0 0 K 0.6 w", "line at 40,20", " 20 10 40 20 re S ")]
+        [InlineData("0 0 0 0 k", "/Over gs 0 1 0 0 k", "")] // on the paper itself it is what it says
+        [InlineData("0 0 1 rg", "/Over gs 0 1 0 0 k", Shape)]
+        // over an ink of a book; one that is there for others to lie on, as the white of a film, makes no other colour of them
+        [InlineData("/Book cs 1 scn", "/Over gs 0 1 0 0 k", Shape)]
+        [InlineData("/Book cs 1 scn", "/Old gs 0 1 0 0 k", Shape)]
+        [InlineData("/Pink cs 1 scn", "/Over gs 0 1 0 0 k", "")]
+        [InlineData("/Pink cs 1 scn 0 0 1 0 k", "/Over gs 0 1 0 0 k", Shape)]
+        public void A_colour_that_leaves_what_lies_under_it_is_noted(string ground, string colour, string told, string drawn = Here)
+        {
+            var made = Card(ground + Field + colour + drawn, Settings + Spaces.Replace("/Pink [", "/Book [/Separation /PANTONE#20213#20C /DeviceCMYK 5 0 R] /Pink ["));
+            made.Add("<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>");
+            made.Stream("/N 4", "");
+            var said = Look(made);
+            Assert.DoesNotContain("overprint", All(said));
+            Assert.Equal(told, Regex.Match(All(said, "notes"),
+                "colours set to overprint, so what lies under them shows through and makes another colour of them: (.*?)( \\| |$)").Groups[1].Value);
+        }
+
+        [Theory]
         [InlineData("1 0 0 0 k 65 -3 28 56 re f " + White, "")] // beside it
         [InlineData("1 0 0 0 k 20 10 5 20 re f " + White, Shape)] // under a part of it, where none of the places is
         [InlineData("/Pink cs 1 scn 20 10 5 20 re f /Old gs 0 0 0 0 k" + Here, Shape)]

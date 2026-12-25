@@ -280,6 +280,19 @@ namespace CorelMcpHost.Tests
             if (asked == "cmyk") Assert.EndsWith("rgb shape of 6 x 6 mm at 13,13; rgb line at 25,10", told);
         }
 
+        [Theory]
+        [InlineData("0 0 0 1 k", "")]
+        [InlineData("0 0 0 0.3 k", "")] // a grey of it
+        [InlineData("/Four cs 0 0 0 1 sc", "")]
+        [InlineData("/K cs", "")]
+        [InlineData("0 0 0.1 1 k", "cmyk ")]
+        [InlineData("0 0 0 rg", "rgb ")] // of that a printer may make a black of all four
+        public void Black_alone_is_gray(string colour, string wrong)
+        {
+            var made = Card(colour + " 10 10 6 6 re f", Spaces);
+            Assert.Equal(wrong == "" ? "" : "not everything is gray: " + wrong + "shape of 6 x 6 mm at 13,13", All(Look(made, new PdfPlan { Colors = "gray" })));
+        }
+
         [Fact]
         public void A_colour_nobody_can_name_is_not_the_one_asked_for()
         {
@@ -482,13 +495,60 @@ namespace CorelMcpHost.Tests
                          "0.04 mm at 15,13; 0.05 mm at 15,12 and 2 more", All(said, "notes")); // the thinnest first, wherever it stands
             said = Look(Card("0 0 0 1 K " + string.Concat(Enumerable.Range(1, 5).Select(i => "0.0" + i + " w 10 " + (10 + i) + " m 20 " + (10 + i) + " l S "))));
             Assert.EndsWith("; 0.05 mm at 15,15", All(said, "notes")); // all five of them
-            Assert.Null(Look(Card("/Pink CS 1 SCN 0.01 w 10 10 m 20 10 l S", Spaces))["thinnestLineMm"]); // a plotter's line
             var set = Look(Card("0 0 0 1 K /Thick gs 10 10 m 20 10 l S", "/ExtGState << /Thick << /LW 0.7 >> >>"));
             Assert.Equal(0.7, set["thinnestLineMm"].Value<double>());
             // A white one is as hard to keep open in a colour; on the paper it is nothing.
             Assert.Equal("lines thinner than 0.09 mm (a quarter point) may not print: white 0.05 mm at 15,10",
                 All(Look(Card(Blue + "0 0 0 0 K 0.05 w 10 10 m 20 10 l S")), "notes"));
             Assert.Null(Look(Card("1 0 0 0 k 40 20 9 9 re f 0 0 0 0 K 0.05 w 10 10 m 20 10 l S"))["notes"]);
+        }
+
+        [Theory]
+        [InlineData("/Cut", "", null, "")] // for a plotter, whatever else is drawn in its ink
+        [InlineData("/Cut", "/Cut cs 1 scn 40 20 9 9 re f", null, "")]
+        [InlineData("/Own", "", null, "")] // for one too, as far as anybody can tell
+        [InlineData("/Own", "/Own cs 1 scn 40 20 9 9 re f", 0.05, "0.05 mm at 15,10")] // it is printed
+        [InlineData("/Own", "/Own cs 0 scn 40 20 9 9 re f", null, "")] // of nothing there is nothing
+        [InlineData("/Own", "/Own CS 1 SCN 2 w 40 20 m 50 20 l S", 0.05, "0.05 mm at 15,10")]
+        [InlineData("/Own", "/Other cs 1 scn 40 20 9 9 re f", null, "")]
+        [InlineData("/Pink", "", 0.05, "0.05 mm at 15,10")] // of a book
+        public void A_thin_line_in_an_ink_of_its_own_is_for_a_plotter_unless_that_is_printed(string ink, string other, double? thinnest, string told)
+        {
+            const string more = "/Cut [/Separation /CutContour /DeviceCMYK 9 0 R] /Own [/Separation /Own /DeviceCMYK 9 0 R] /Other [/Separation /Other /DeviceCMYK 9 0 R] ";
+            foreach (var first in new[] { true, false })
+            {
+                var line = ink + " CS 1 SCN 0.05 w 10 10 m 20 10 l S ";
+                var said = Look(Card("1 0 0 0 k 60 20 9 9 re f " + (first ? line + other : other + " " + line), Spaces.Replace("/Pink [", more + "/Pink [")));
+                Assert.Equal(thinnest, said["thinnestLineMm"]?.Value<double>());
+                Assert.Equal(told == "" ? "" : "lines thinner than 0.09 mm (a quarter point) may not print: " + told, All(said, "notes"));
+            }
+            // And so it is with one that lies along the cut.
+            Assert.Equal(told == "" ? "" : "line left from 0 to 50 mm; right from 0 to 50 mm; bottom from 0 to 90 mm; top from 0 to 90 mm",
+                Cut(Card("1 0 0 0 k 60 20 9 9 re f " + ink + " CS 1 SCN 0.3 w 0 0 90 50 re S " + other, Spaces.Replace("/Pink [", more + "/Pink ["))));
+        }
+
+        [Theory]
+        [InlineData("0.6 0.5 0.5 1 k", 3, true)]
+        [InlineData("0.6 0.5 0.5 1 k", 4, false)] // 11 points: large enough
+        [InlineData("0 0 0 1 k", 3, false)]
+        [InlineData("0.6 0 0 1 k", 3, false)] // two of them
+        [InlineData("0.6 0.05 0.05 1 k", 3, false)] // and next to nothing of the others
+        [InlineData("0.3 0.2 0.2 0.1 k", 3, false)] // a light grey
+        [InlineData("1 0.9 0.9 0.2 k", 3, true)] // as black without much of the black
+        [InlineData("1 0.9 0 0.2 k", 3, false)] // a dark blue
+        [InlineData("0 0 0 rg", 3, false)]
+        [InlineData("/Four cs 0.6 0.5 0.5 1 sc", 3, true)]
+        public void Small_letters_in_a_black_of_several_inks_are_noted(string colour, double size, bool isTold)
+        {
+            string Said(string setting)
+            {
+                var made = Card(colour + FormattableString.Invariant($" BT /In {size} Tf ") + setting + " 20 20 Td (AA) Tj ET", Spaces + Fonts);
+                made.Stream("", "the letters");
+                return All(Look(made), "notes");
+            }
+            const string told = "small letters in a black of several inks, which get coloured edges when a press is a hair off: make them black alone: text at ";
+            Assert.Equal(isTold, Said("").Contains(told));
+            Assert.Equal(isTold || size == 4 && colour == "0.6 0.5 0.5 1 k", Said("0.7 0 0 0.7 0 0 Tm").Contains(told)); // drawn smaller
         }
 
         [Theory]

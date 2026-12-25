@@ -29,8 +29,8 @@ namespace CorelMcp.Host
         /// <summary>What it is drawn with, gone through once something is seen through it.</summary>
         public List<PdfMark> Marks;
 
-        /// <summary>For whoever looks along the page's sides: what it lets through there, each side found once.</summary>
-        public readonly PdfLet[] Known = new PdfLet[4];
+        /// <summary>For whoever looks along the page's sides, or other lines: what it lets through there.</summary>
+        public readonly PdfLets Known = new PdfLets();
 
         /// <summary>How much it lets through where so much of it is light, or covers; no number: nobody can tell.</summary>
         public float Lets(float much)
