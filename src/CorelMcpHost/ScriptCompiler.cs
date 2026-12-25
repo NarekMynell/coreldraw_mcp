@@ -206,19 +206,21 @@ namespace CorelMcp.Host
             foreach (var type in typeof(corel.cdrFilter).Assembly.GetExportedTypes())
                 if (type.IsEnum && !type.IsNested)
                     text.Append("using static ").Append(type.FullName).Append(";\n");
-            // Properties, not variables: code may declare a 'doc' of its own, and one it just made is the active one.
+            // Properties, not variables: code may declare a 'doc' of its own, and one it just made is the active one. Whole
+            // names, as it may have a 'Page' or a 'Color' of its own too.
             return text.Append(
                 "public static class Script {\n" +
                 "static CorelMcp.Host.ScriptScope scope;\n" +
-                "static Application app => scope.App;\n" +
-                "static Document doc => scope.Doc;\n" +
-                "static Page page => scope.Page;\n" +
-                "static Layer layer => scope.Layer;\n" +
+                "static Corel.Interop.VGCore.Application app => scope.App;\n" +
+                "static Corel.Interop.VGCore.Document doc => scope.Doc;\n" +
+                "static Corel.Interop.VGCore.Page page => scope.Page;\n" +
+                "static Corel.Interop.VGCore.Layer layer => scope.Layer;\n" +
                 "static void print(object value) => scope.Print(value);\n" +
-                "static Color Spot(string name, string look = null) => scope.Spot(name, look);\n" +
-                "static Shape Barcode(string text, double x, double y, double width, string kind = \"qr\", double height = double.NaN, " +
-                "string correction = null) => scope.Barcode(text, x, y, width, kind, height, correction);\n" +
+                "static Corel.Interop.VGCore.Color Spot(string name, string look = null) => scope.Spot(name, look);\n" +
+                "static Corel.Interop.VGCore.Shape Barcode(string text, double x, double y, double width, string kind = \"qr\", " +
+                "double height = double.NaN, string correction = null) => scope.Barcode(text, x, y, width, kind, height, correction);\n" +
                 "static void " + ScriptMarks.Mark + "(int line) => scope.At(line);\n" +
+                "static T " + ScriptNew.With + "<T>(T made, Action<T> given) { given(made); return made; }\n" +
                 "public static object Run(CorelMcp.Host.ScriptScope given) { scope = given;\n").ToString();
         }
 

@@ -7,7 +7,8 @@ namespace CorelMcp.Host
 {
     /// <summary>
     /// Puts <c>At(line);</c> before every statement of the code, and first in every loop's body. So a failure can name
-    /// its line, and the code can be stopped at any statement. Nothing moves to another line.
+    /// its line, and the code can be stopped at any statement. No statement moves to another line. What CorelDRAW alone
+    /// can make is asked of it (<see cref="ScriptNew"/>).
     /// </summary>
     internal sealed class ScriptMarks : CSharpSyntaxRewriter
     {
@@ -54,6 +55,11 @@ namespace CorelMcp.Host
                 yield return At(own[i]).WithLeadingTrivia(visited[i].GetLeadingTrivia());
                 yield return visited[i].WithLeadingTrivia();
             }
+        }
+
+        public override SyntaxNode VisitObjectCreationExpression(ObjectCreationExpressionSyntax node)
+        {
+            return ScriptNew.Made((ObjectCreationExpressionSyntax)base.VisitObjectCreationExpression(node), _tree);
         }
 
         /// <summary>A body in braces of its own that begins with a mark, so that an empty one has one too.</summary>

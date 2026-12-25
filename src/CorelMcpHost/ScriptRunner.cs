@@ -97,6 +97,9 @@ namespace CorelMcp.Host
             catch (InvalidComObjectException ex) { Log.Warn("run_code: " + ex.Message); }
         }
 
+        /// <summary>What Windows says of a class it doesn't know, as it knows none of CorelDRAW's.</summary>
+        private const int NoSuchClass = unchecked((int)0x80040154);
+
         /// <summary>What went wrong and at which line of the code, with what it had printed.</summary>
         private static string Failure(Exception ex, ScriptScope scope)
         {
@@ -105,6 +108,9 @@ namespace CorelMcp.Host
             text += ex is ScriptStopped ? ex.Message : ex.GetType().Name + ": " + ex.Message;
             var com = ex as COMException;
             if (com != null) text += " (0x" + com.ErrorCode.ToString("X8") + ")";
+            if (com?.ErrorCode == NoSuchClass)
+                text += "\nCorelDRAW's objects aren't made with 'new' from outside it: app makes them, or the object they belong to " +
+                        "(search_api 'Create').";
             text += "\nWhat ran before it stays in the document, as one step (undo).";
             if (scope.Printed.Length > 0) text += "\nPrinted until then:\n" + scope.Printed;
             return text;

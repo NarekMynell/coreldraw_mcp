@@ -102,6 +102,41 @@ namespace CorelMcpHost.Tests
             Assert.Empty(_fake.Shapes);
         }
 
+        [Theory]
+        [InlineData("var r = new ShapeRange();\nr.Add(layer.CreateRectangle2(0, 0, 1, 1));\nreturn r.Count;", 1)]
+        [InlineData("ShapeRange r = null; if (r == null) r = new ShapeRange { }; return r.Count;", 0)]
+        [InlineData("return new[] { 1, 2 }.Select(n => new ShapeRange().Count + n).Sum();", 3)]
+        public void What_a_macro_makes_with_new_the_application_makes(string code, int result)
+        {
+            Assert.Equal(result, Run(code)["result"].Value<int>());
+            Assert.Contains("app.CreateShapeRange()", _fake.Calls);
+        }
+
+        [Fact]
+        public void What_it_is_given_as_it_is_made_it_gets()
+        {
+            Assert.Equal("5 True", Run("var width = 5;\nvar box = new StructExportOptions {\n  SizeX = width,\n  MaintainAspect = true\n};\n" +
+                                       "return box.SizeX + \" \" + box.MaintainAspect;")["result"].AsString());
+        }
+
+        [Theory]
+        [InlineData("var r = new Rect { X = 3 }; return r.X; class Rect { public int X; }")]
+        [InlineData("return Of(3); int Of(int x) => new Color { X = x }.X; struct Color { public int X; }")]
+        [InlineData("using Curve = System.Collections.Generic.List<int>; var all = new Curve { 1, 2, 3 }; return all.Count;")]
+        [InlineData("return new List<int> { 1, 2, 3 }.Count;")]
+        public void What_isnt_CorelDRAWs_is_made_as_it_was_written(string code)
+        {
+            Assert.Equal(3, Run(code)["result"].Value<int>());
+        }
+
+        [Fact]
+        public void What_nobody_can_make_from_outside_is_told_so()
+        {
+            var said = Refused("page.Name.ToString();\n" +
+                               "throw new System.Runtime.InteropServices.COMException(\"no class\", unchecked((int)0x80040154));");
+            Assert.StartsWith("line 2: COMException: no class (0x80040154)\nCorelDRAW's objects aren't made with 'new' from outside it", said);
+        }
+
         [Fact]
         public void A_call_with_wrong_arguments_gets_the_signature()
         {

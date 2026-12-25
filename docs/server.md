@@ -8,8 +8,9 @@ It adds what the add-on can't do from inside:
 
 - **`run_code`**: C# against CorelDRAW's whole object model, in one call and one undo step. It compiles in about 10 ms
   once warm. A name that is wrong only by its capital letters (`Subpaths`) is put right and told of, since a CorelDRAW
-  macro doesn't tell them apart; any other mistake is answered with its line and the names or the signature that were
-  meant. Code that runs past its time limit, or that the client takes back, is stopped.
+  macro doesn't tell them apart, and `new ShapeRange()`, which only works inside CorelDRAW, is asked of the application;
+  any other mistake is answered with its line and the names or the signature that were meant. Code that runs past its
+  time limit, or that the client takes back, is stopped.
 - **`search_api`**: the object model of the CorelDRAW installed here, offline: signatures, Corel's line about each member,
   constants, and the options of the export filters.
 - **`list_fonts`**: the installed fonts that have every letter of a text. CorelDRAW says nothing when a font lacks
