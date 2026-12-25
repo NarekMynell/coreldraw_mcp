@@ -35,7 +35,7 @@ namespace CorelMcp.Host
         /// <summary>Where it is least and where it is most; below nothing: before the cut line.</summary>
         public double Past, Most;
 
-        /// <summary>How much of it, from end to end, is really so; and how far past the cut line that was last.</summary>
+        /// <summary>How much of it, from end to end, is really so, as far as that is sure; and how far past the cut line that was last.</summary>
         internal double Real, Last;
     }
 
@@ -142,8 +142,11 @@ namespace CorelMcp.Host
         /// </summary>
         private const double Aslant = 19, AslantFar = 5.7;
 
-        /// <summary>From this length on a place is told, and two with less between them are one, mm.</summary>
-        private const double Long = 1, Between = 2;
+        /// <summary>
+        /// From this length on a place is told, and two with less between them are one, mm. Where two pictures meet and one is uneven
+        /// there, a square of them may differ by chance: that counts only so much.
+        /// </summary>
+        private const double Long = 1, Between = 2, Chance = 0.25;
 
         /// <summary>
         /// Where a bend only touches a line, nothing of it ends there: a circle that comes to the cut is a circle by the cut. Only
@@ -239,7 +242,7 @@ namespace CorelMcp.Host
                 if (!(aside.Back(new Spot(along, past)) is Spot page && mark.At.Back(page) is Spot place) ||
                     place.X < 0 || place.X > 1 || place.Y < 0 || place.Y > 1 || mark.Photo.Mask?.Covers(place) < PdfPicture.Least) return double.NaN;
                 var at = photo.At(place);
-                return 1 - (0.299 * photo.Means[at] + 0.587 * photo.Means[at + 1] + 0.114 * photo.Means[at + 2]) / 255;
+                return 1 - Math.Min(photo.Means[at], Math.Min(photo.Means[at + 1], photo.Means[at + 2])) / 255.0;
             }
             var count = (int)Math.Ceiling((to - from) / Often);
             for (var i = 0; i < count; i++)
@@ -305,10 +308,26 @@ namespace CorelMcp.Host
         {
             public double From, To, Past;
             public bool IsEnd, IsUnsure;
-            public int Pattern;
+            public int Pattern, Line;
 
-            /// <summary>Of one side of it nobody knows the colour: it may be that nothing is seen there.</summary>
-            public bool IsUntold;
+            /// <summary>What breaks off, and what follows.</summary>
+            public PdfLook Here, Next;
+
+            /// <summary>Nobody can tell whether what follows looks the same.</summary>
+            public bool IsUntold => PdfLook.Alike(Here, Next) == 0;
+
+            /// <summary>Of neither side of it the colour is one that nobody knows: where it is, nothing may be seen at all.</summary>
+            public bool AreKnown => Here.IsKnown && Next.IsKnown;
+
+            /// <summary>How much of it counts.</summary>
+            public double Counts => PdfLook.AreTwoPictures(Here, Next) && (Here.IsUneven || Next.IsUneven) ? Chance : 1;
+
+            /// <summary>
+            /// Something thin lies between what is seen on both sides and is alike; or these two meet in it, pictures that are
+            /// alike there only for being rough.
+            /// </summary>
+            public bool IsThin(PdfLook inside, PdfLook past) =>
+                !(PdfLook.AreOne(Here, inside) && PdfLook.AreOne(Next, past)) || PdfLook.Alike(inside.Even, past.Even) == 1;
 
             /// <summary>Most of what follows as far as the bleed goes is paper: whatever else lies there is no more of this.</summary>
             public bool IsLast;
@@ -343,8 +362,7 @@ namespace CorelMcp.Host
                                     (isBent ? touched : breaks).Add(new Break
                                     {
                                         From = g, To = h, Past = past, IsEnd = isEnd, IsUnsure = here.Unsure || next.Unsure,
-                                        IsUntold = PdfLook.Alike(here, next) == 0 && !(here.IsKnown && next.IsKnown),
-                                        Pattern = isSure ? 2 : isOne ? 1 : 0, IsLast = isLast
+                                        Pattern = isSure ? 2 : isOne ? 1 : 0, IsLast = isLast, Here = here, Next = next, Line = line
                                     });
                 }
             }
@@ -456,7 +474,7 @@ namespace CorelMcp.Host
             public readonly List<PdfPlace> Places = new List<PdfPlace>();
 
             /// <summary>One more; it goes on with one of its kind that ended just before and is as far past the cut, but for so much.</summary>
-            public void Add(PdfTrouble kind, double from, double to, double past, double farther = double.MaxValue)
+            public void Add(PdfTrouble kind, double from, double to, double past, double farther = double.MaxValue, double counts = 1)
             {
                 _open.RemoveAll(one => from - one.To > Between);
                 var place = _open.Where(one => one.Kind == kind && Math.Abs(past - one.Last) <= farther).OrderBy(one => Math.Abs(past - one.Last)).FirstOrDefault();
@@ -466,7 +484,7 @@ namespace CorelMcp.Host
                     _open.Add(place);
                     Places.Add(place);
                 }
-                place.Real += Math.Max(0, to - Math.Max(from, place.To));
+                place.Real += Math.Max(0, to - Math.Max(from, place.To)) * counts;
                 place.To = Math.Max(place.To, to);
                 (place.Past, place.Most, place.Last) = (Math.Min(place.Past, past), Math.Max(place.Most, past), past);
             }
@@ -492,8 +510,11 @@ namespace CorelMcp.Host
                     foreach (var (c, d, other) in Along(past, a, b))
                     {
                         var alike = PdfLook.Alike(one, other);
-                        told.Add(broken.Pattern > 0 ? PdfTrouble.Pattern : alike == 0 || broken.IsUnsure || alike == 1 && broken.IsUntold ? PdfTrouble.MayChange
-                            : alike == 1 ? PdfTrouble.Line : other.IsPaper ? PdfTrouble.Ends : PdfTrouble.Changes, c, d, broken.Past);
+                        var isUntold = broken.IsUntold && (alike == 1 ? !broken.AreKnown : Turns(one, broken.Here, seen, 0, broken.Line, c, d) ||
+                                                           Turns(other, broken.Next, seen, _side.Near - 1, broken.Line + 1, c, d));
+                        told.Add(broken.Pattern > 0 ? PdfTrouble.Pattern : alike == 0 || broken.IsUnsure || isUntold ? PdfTrouble.MayChange
+                            : alike == 1 && broken.IsThin(one, other) ? PdfTrouble.Line : other.IsPaper ? PdfTrouble.Ends : PdfTrouble.Changes,
+                            c, d, broken.Past, counts: broken.Counts);
                     }
             // Farther out: what ends of all that went on past the cut, with nothing after it. A mark for the press begins there. What
             // ends aslant ends a line farther each time, or two when a contour does.
@@ -520,6 +541,13 @@ namespace CorelMcp.Host
             foreach (var place in shorts.Where(one => !(one.Past < _enough - Enough) || shorts.Where(other => AreAsFar(one, other))
                          .Sum(other => other.Real) < LongShort - PdfLines.Crack).ToList()) place.Kind = PdfTrouble.Stops;
             return places.OrderBy(place => place.From).ToList();
+        }
+
+        /// <summary>Whether what is seen on one line is another thing on that one only because an edge runs aslant between them.</summary>
+        private bool Turns(PdfLook look, PdfLook other, List<PdfSpan>[] seen, int line, int next, double from, double to)
+        {
+            return PdfLook.Alike(look, other) < 1 &&
+                   GoesOn(look, seen[next], PdfLines.First(seen[next], from), from, to, Aslant * Math.Abs(_side.Depths[next] - _side.Depths[line]));
         }
 
         /// <summary>The parts of a stretch, each with what is seen there.</summary>

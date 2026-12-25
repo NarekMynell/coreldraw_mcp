@@ -45,6 +45,8 @@ It adds what the add-on can't do from inside:
 - **What that check doesn't see.** Pictures packed as fax, JBIG2 or JPEG 2000 aren't opened, and the answer says so, as it
   does where nobody can tell whether the bleed looks like what is inside. A page that is one picture is looked at in
   squares of 8 dots: where its ground ends at the cut is told from 10 mm on, and in a very coarse one it may go untold.
+  Where two pictures meet (a photo and the strip of it that is its bleed, as a rule) they may be as different as what lies
+  round these squares is, and for 4 mm by chance: a strip of another place of a busy photo may go untold.
   Nothing is said of a bit that changed in a JPEG (the format has no sum of its own to tell by), nor of a step from one
   colour to another inside one gradient or one mask. What is seen only through letters isn't looked at. A straight end
   shorter than 20 mm goes untold where a curve passes within a hair of it. How near text comes is told by the box round it.
@@ -201,6 +203,7 @@ names) as a client does, takes a minute or two, and leaves its numbers, and what
 | `drawings.py` | How large and how long it makes random lines, arcs, ellipses, splines of every kind and blocks in blocks, in every version and unit, to ezdxf and scipy |
 | `edges.py` | What `check_pdf` says of the cut line of random pages, to how MuPDF and PDFium draw them |
 | `patterns.py` | What it says of random pages full of stripes, bricks, confetti and ten more: nothing bad of one that goes on through the bleed, and every side of one that is cut off at the line or within the bleed |
+| `photos.py` | What it says of photos up to the cut line: nothing bad of a bleed made of the photo itself (turned over, drawn out, blurred, half as fine, packed anew), and each side whose bleed is plainly something else |
 | `pictures.py` | What it says of the data of random pictures in every packing: whole, cut off, a few bytes changed |
 | `pdfs.py` | What it makes of other people's PDFs, to MuPDF: 7 that CorelDRAW 12 to 2026 had made, 6 of Word's, a scanner's and ReportLab's, 1,134 of Mozilla's pdf.js |
 | `harm.py` | Small PDFs and DXFs that say very much: each is looked through or given up in the time a call may take and in its room, and at once when the call is taken back |

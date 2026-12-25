@@ -460,6 +460,19 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
+        public void What_turns_only_aslant_is_told_no_surer_than_what_ends_there()
+        {
+            // Up to the line one ink, from there on another; what they look like only the press knows. They begin 13 to 15 mm up, aslant.
+            string Ink(string name) => "/" + name + " [/Separation /" + name + " /DeviceGray << /FunctionType 2 /Domain [0 1] /C0 [1] /C1 [0] /N 1 >>] ";
+            string Two(string past) => Cut(Card("/One cs 1 scn 10 31.3 m 10 40 l -0.46 40 l -0.46 13.27 l f " + past + " -3 13.27 2.54 26.73 re f",
+                "/ColorSpace << " + Ink("One") + Ink("Other") + ">>"));
+            Assert.Equal("may change left from 13 to 40 mm", Two("/Other cs 1 scn"));
+            // The other way round: that the first one ends aslant past the line makes nothing surer either.
+            Assert.Equal("may change left from 15 to 40 mm", Cut(Card("/One cs 1 scn 0.46 15 9 25 re f /Other cs 1 scn 0.46 15 m -3 9.02 l -3 40 l 0.46 40 l f",
+                "/ColorSpace << " + Ink("One") + Ink("Other") + ">>")));
+        }
+
+        [Fact]
         public void Where_a_frame_cuts_a_bend_off_it_is_nobodys()
         {
             // A field that ends at the cut line, and a circle that comes to it at 20 mm.

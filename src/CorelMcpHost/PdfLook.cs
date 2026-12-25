@@ -8,7 +8,15 @@ namespace CorelMcp.Host
     {
         /// <summary>From here on, of 1, a colour is white; and how different two may be, their three numbers together, and be one.</summary>
         private const float White = 0.98f;
-        private const double Same = 0.2, SameRough = 0.35, SameAsPaper = 0.06, SameAsPaperRough = 0.2, SameThings = 0.01, Near = 0.02;
+        private const double Same = 0.2, SameAsPaper = 0.06, SameAsPaperRough = 0.2, SameThings = 0.01, Near = 0.02;
+
+        /// <summary>
+        /// So rough is a part of a picture at least, however even it is; and one that is half hidden by a mask, or a colour that comes
+        /// of two in one of the rarer ways, which depends on whether they are mixed as lights or as inks.
+        /// </summary>
+        public const float Least = 0.01f, Mingled = 0.15f;
+        private const float Uneven = 0.05f;
+        private const double Farther = 1.5;
 
         /// <summary>Of a colour nobody can tell so little, of 1, isn't seen; and what is this near to all of it is all of it.</summary>
         private const float Little = 0.02f, Hair = 0.001f;
@@ -34,8 +42,15 @@ namespace CorelMcp.Host
         /// </summary>
         private float _r, _g, _b;
 
-        /// <summary>The colour is the mean of a part of a picture.</summary>
-        public bool Rough;
+        /// <summary>A number for the things that lie there one over the other, in which any picture is taken for any other.</summary>
+        private int _things;
+        private const int Picture = 1;
+
+        /// <summary>
+        /// How far what is seen there may be from the colour, all three numbers together: it is the mean of a part of a picture;
+        /// 0: it is that very colour.
+        /// </summary>
+        public float Rough;
 
         /// <summary>
         /// How much of what lies under it isn't seen any more, 0 to 1, and how much of that a picture covers in this part of
@@ -57,6 +72,7 @@ namespace CorelMcp.Host
             if (own == null) return look;
             (look.R, look.G, look.B) = ((float)own[0], (float)own[1], (float)own[2]);
             (look._r, look._g, look._b) = look.Name == null ? (look.R, look.G, look.B) : (look.Tinted(0), look.Tinted(1), look.Tinted(2));
+            look._things = Number(look._r, look._g, look._b);
             return look;
         }
 
@@ -65,7 +81,10 @@ namespace CorelMcp.Host
         {
             var look = Of(mark.Ink, mark.Parts);
             if (!mark.IsBare && (!look.IsKnown || mark.Photo != null))
+            {
                 (look._r, look._g, look._b) = (Alone(number, 0), Alone(number, 1), Alone(number, 2));
+                look._things = mark.Photo?.Ink != null ? Picture : Number(look._r, look._g, look._b);
+            }
             look.Cover = (float)mark.Cover;
             look.Blend = mark.Blend;
             look.Shy = mark.Over && mark.Ink.Kind == "spot";
@@ -93,19 +112,34 @@ namespace CorelMcp.Host
 
         public bool IsPaper => !Unsure && Name == null && R >= White && G >= White && B >= White;
 
-        /// <summary>How dark it is, 0 to 1; no number: nobody can tell.</summary>
-        public double Dark => Unsure ? double.NaN : Name == null ? 1 - (0.299 * R + 0.587 * G + 0.114 * B) : Math.Max(R, Math.Max(G, B));
+        /// <summary>
+        /// How dark it is, 0 to 1, as inks are: how far from white it is in the light it has least of; no number: nobody can tell.
+        /// </summary>
+        public double Dark => Unsure ? double.NaN : Name == null ? 1 - Math.Min(R, Math.Min(G, B)) : Math.Max(R, Math.Max(G, B));
 
         /// <summary>Nothing under it is seen.</summary>
         public bool Hides => Cover * Part >= 1 - Hair && Blend == PdfBlend.Normal && !Shy && !Unsure;
 
         public bool IsKnown => !float.IsNaN(R);
 
+        public bool IsUneven => Rough > Uneven;
+
+        /// <summary>The same as if it were in that very colour all over.</summary>
+        public PdfLook Even
+        {
+            get
+            {
+                var look = this;
+                look.Rough = 0;
+                return look;
+            }
+        }
+
         /// <summary>Whether it is this very look, not one that only looks the same.</summary>
         public bool Is(PdfLook other)
         {
             return R.Equals(other.R) && G.Equals(other.G) && B.Equals(other.B) && _r == other._r && _g == other._g && _b == other._b &&
-                   Name == other.Name && Cover == other.Cover && Part == other.Part && Rough == other.Rough && Blend == other.Blend &&
+                   _things == other._things && Name == other.Name && Cover == other.Cover && Part == other.Part && Rough == other.Rough && Blend == other.Blend &&
                    Shy == other.Shy && Unsure == other.Unsure;
         }
 
@@ -117,7 +151,7 @@ namespace CorelMcp.Host
             look.Part *= let.Part;
             look.Blend = group.Blend;
             look.Unsure |= let.Unsure;
-            look.Rough |= let.Rough;
+            look.Rough = Math.Max(look.Rough, let.Rough);
             return look;
         }
 
@@ -153,9 +187,9 @@ namespace CorelMcp.Host
             if (there >= 1 - Hair && (idle || kept))
             {
                 seen = seen.In(under);
-                if (idle && !Rough || kept && !under.Rough)
+                if (idle && Rough == 0 || kept && under.Rough == 0)
                 {
-                    (seen._r, seen._g, seen._b, seen.Rough) = (under._r, under._g, under._b, under.Rough);
+                    (seen._r, seen._g, seen._b, seen._things, seen.Rough) = (under._r, under._g, under._b, under._things, under.Rough);
                     return seen;
                 }
             }
@@ -170,10 +204,11 @@ namespace CorelMcp.Host
                 var isSame = Name == null && PdfBlends.IsForInks(way) && Math.Abs(r - x) + Math.Abs(g - y) + Math.Abs(b - z) <= Known;
                 (seen.R, seen.G, seen.B) = isSame ? ((r + x) / 2, (g + y) / 2, (b + z) / 2) : (float.NaN, G, B);
             }
-            var (red, green, blue) = isTold ? Together(way, this, under) : Both(Own, under.Own);
+            var (red, green, blue, things) = isTold ? Together(way, this, under) : Both(way, Own, under.Own);
             (seen._r, seen._g, seen._b) = (Between(_r, red, under.Cover), Between(_g, green, under.Cover), Between(_b, blue, under.Cover));
-            // What comes of two colours in the rarer ways depends on whether they are mixed as lights or as inks.
-            seen.Rough |= under.Rough || !under.IsPaper && way != PdfBlend.Multiply && way != PdfBlend.Darken;
+            seen._things = Between(_things, things, under.Cover);
+            var isRare = !under.IsPaper && way != PdfBlend.Multiply && way != PdfBlend.Darken;
+            seen.Rough = Math.Max(Math.Max(seen.Rough, under.Rough), isRare ? Mingled : 0);
             return seen;
         }
 
@@ -190,36 +225,56 @@ namespace CorelMcp.Host
         /// else has, such as the darker of the two. So it is one more that nothing else has; yet that of one of them where the
         /// other changes nothing, whatever it lies with, and where nothing else than one of them can come of it.
         /// </summary>
-        private static (float, float, float) Together(PdfBlend way, PdfLook over, PdfLook under)
+        private static (float, float, float, int) Together(PdfBlend way, PdfLook over, PdfLook under)
         {
-            if (over.IsPlain && under.IsPlain) return PdfBlends.Mixed(way, over.Own, under.Own);
-            if (over.IsPlain && Any.All(one => AreAsOne(PdfBlends.Mixed(way, over.Own, one), one))) return under.Own;
-            if (over.IsPlain && Any.All(one => AreAsOne(PdfBlends.Mixed(way, over.Own, one), over.Own))) return over.Own;
-            if (under.IsPlain && Any.All(one => AreAsOne(PdfBlends.Mixed(way, one, under.Own), one))) return over.Own;
-            if (under.IsPlain && Any.All(one => AreAsOne(PdfBlends.Mixed(way, one, under.Own), under.Own))) return under.Own;
-            return Both(over.Own, under.Own);
+            (float r, float g, float b) own = (over._r, over._g, over._b), other = (under._r, under._g, under._b);
+            if (over.IsPlain && under.IsPlain)
+            {
+                var (r, g, b) = PdfBlends.Mixed(way, own, other);
+                return (r, g, b, Number(r, g, b));
+            }
+            if (over.IsPlain && Any.All(one => AreAsOne(PdfBlends.Mixed(way, own, one), one))) return under.Own;
+            if (over.IsPlain && Any.All(one => AreAsOne(PdfBlends.Mixed(way, own, one), own))) return over.Own;
+            if (under.IsPlain && Any.All(one => AreAsOne(PdfBlends.Mixed(way, one, other), one))) return over.Own;
+            if (under.IsPlain && Any.All(one => AreAsOne(PdfBlends.Mixed(way, one, other), other))) return under.Own;
+            return Both(way, over.Own, under.Own);
         }
 
-        /// <summary>Black, white and a colour: what is so with these is so with any.</summary>
-        private static readonly (float r, float g, float b)[] Any = { (0, 0, 0), (1, 1, 1), (0.3f, 0.5f, 0.8f) };
+        /// <summary>
+        /// Black, white and two colours, neither as light nor as strong as the other: what is so with these is so with any.
+        /// </summary>
+        private static readonly (float r, float g, float b)[] Any = { (0, 0, 0), (1, 1, 1), (0.3f, 0.5f, 0.8f), (0.9f, 0.6f, 0.2f) };
 
         private static bool AreAsOne((float r, float g, float b) one, (float r, float g, float b) other)
         {
             return Math.Max(Math.Abs(one.r - other.r), Math.Max(Math.Abs(one.g - other.g), Math.Abs(one.b - other.b))) <= Little + Hair;
         }
 
-        /// <summary>A colour that these two have together, and nothing else.</summary>
-        private static (float, float, float) Both((float r, float g, float b) one, (float r, float g, float b) other)
+        /// <summary>A colour that these two have together in that way, and nothing else.</summary>
+        private static (float, float, float, int) Both(PdfBlend way, (float r, float g, float b, int things) one, (float r, float g, float b, int things) other)
         {
             float Part(float a, float b)
             {
-                var much = 3.7f * a + 5.3f * b;
+                var much = 3.7f * a + 5.3f * b + 0.37f * (int)way;
                 return 0.1f + 0.8f * (much - (float)Math.Floor(much));
             }
-            return (Part(one.r, other.r), Part(one.g, other.g), Part(one.b, other.b));
+            return (Part(one.r, other.r), Part(one.g, other.g), Part(one.b, other.b), Number(one.things, other.things, (int)way));
         }
 
-        private (float r, float g, float b) Own => (_r, _g, _b);
+        private (float r, float g, float b, int things) Own => (_r, _g, _b, _things);
+
+        private static int Number(int one, int other, int more)
+        {
+            unchecked
+            {
+                return ((one * 397 ^ other) * 397 ^ more) * 397 + 7;
+            }
+        }
+
+        private static int Number(float r, float g, float b)
+        {
+            return Number((int)(r * 1000), (int)(g * 1000), (int)(b * 1000));
+        }
 
         /// <summary>It is in one colour all over, and what it is known by is that.</summary>
         private bool IsPlain => Name == null && Math.Abs(R - _r) + Math.Abs(G - _g) + Math.Abs(B - _b) <= SameThings;
@@ -251,7 +306,9 @@ namespace CorelMcp.Host
             else if (covers > Little) seen.R = float.NaN;
             var same = Cover / seen.Cover;
             (seen._r, seen._g, seen._b) = (Between(under._r, _r, same), Between(under._g, _g, same), Between(under._b, _b, same));
-            seen.Rough |= Rough;
+            seen._things = Between(under._things, _things, same);
+            // What is seen through half of something else is half as rough; less than so much, which isn't known that well, stays.
+            seen.Rough = Math.Max(Math.Max(under.Rough * (1 - covers), Rough * covers), Math.Min(Math.Max(under.Rough, Rough), Mingled));
             seen.Shy = false;
             return seen;
         }
@@ -260,6 +317,11 @@ namespace CorelMcp.Host
         private static float Between(float from, float to, float far)
         {
             return far <= Hair ? from : far >= 1 - Hair ? to : from + (to - from) * far;
+        }
+
+        private static int Between(int from, int to, float far)
+        {
+            return far <= Hair ? from : far >= 1 - Hair ? to : Number(from, to, (int)(far * 1000 + 0.5f));
         }
 
         /// <summary>The same thing where it has that colour.</summary>
@@ -284,6 +346,12 @@ namespace CorelMcp.Host
             return Math.Abs(a._r - b._r) + Math.Abs(a._g - b._g) + Math.Abs(a._b - b._b) <= SameThings;
         }
 
+        /// <summary>Whether they differ only in which picture lies there, with the same things over it and under it.</summary>
+        public static bool AreTwoPictures(PdfLook a, PdfLook b)
+        {
+            return a._things == b._things && a.Rough > 0 && b.Rough > 0 && !AreOne(a, b);
+        }
+
         /// <summary>
         /// Whether two look the same side by side: 1 yes, -1 no, 0 nobody can tell. A picture or a shade that goes on is the
         /// same whatever its colours are.
@@ -295,8 +363,11 @@ namespace CorelMcp.Host
             if (a.Unsure || b.Unsure) return 0;
             if (a.IsKnown && b.IsKnown && a.Name == b.Name)
             {
-                var rough = a.Rough || b.Rough;
-                var most = paper || other ? rough ? SameAsPaperRough : SameAsPaper : rough ? SameRough : Same;
+                var isRough = a.Rough > 0 || b.Rough > 0;
+                var most = paper || other ? isRough ? SameAsPaperRough : SameAsPaper : isRough ? Same + Mingled : Same;
+                // Where a picture goes on in another, its own mirrored strip as a rule, the squares of these two begin elsewhere:
+                // their means are as far from each other as both are rough, and no even one goes on in a rough one.
+                if (AreTwoPictures(a, b)) most = Same + Farther * Math.Sqrt(Math.Max(0, a.Rough - Least) * Math.Max(0, b.Rough - Least));
                 return Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B) <= most ? 1 : -1;
             }
             return paper || other ? -1 : 0;

@@ -211,6 +211,21 @@ namespace CorelMcpHost.Tests
             }
         }
 
+        [Theory]
+        [InlineData("Saturation", "0.1 0.6 0.2")]
+        [InlineData("Saturation", "0.9 0.6 0.2")]
+        [InlineData("Hue", "0.3 0.5 0.8")]
+        [InlineData("Color", "0.3 0.5 0.8")]
+        [InlineData("Color", "0.9 0.6 0.2")]
+        [InlineData("Luminosity", "0.47 0.47 0.47")]
+        public void What_leaves_some_colours_as_they_are_changes_a_picture_all_the_same(string way, string colour)
+        {
+            // Each is as strong, as light or of the same hue as one of those that such a way is tried with.
+            var made = Card("q 43 0 0 20 -3 10 cm /Photo Do Q /Way gs " + colour + " rg" + Here, "/ExtGState << /Way << /BM /" + way + " >> >> /XObject << /Photo 5 0 R >>");
+            made.Stream("/Subtype /Image /ColorSpace /DeviceRGB /Width 1 /Height 1 /BitsPerComponent 8 ", new byte[] { 0, 230, 255 });
+            Assert.Equal("changes", Cut(made));
+        }
+
         [Fact]
         public void Of_several_ways_the_first_that_is_known_counts()
         {

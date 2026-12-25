@@ -23,7 +23,7 @@ import numpy as np
 import pymupdf
 import pypdfium2 as pdfium
 from common import WORK, Server, receipt, side_by_side
-from pages import BLEED, FINE, FOR_TONES, PT, Flat, Pdf, Scene, ellipse, every, has_ink, sides
+from pages import BLEED, FINE, FOR_TONES, PT, Flat, Pdf, Scene, dots, ellipse, every, has_ink, sides
 
 # Ways of mixing that may make one color of two others, whatever a thing's own is: these want another one to tell them apart.
 WANT_THREE = [*FOR_TONES, "Darken", "Lighten"]
@@ -148,6 +148,49 @@ def bent(scene, deep):
     return sides
 
 
+def pictured(scene, real):
+    """
+    Where pictures may lie along each side; where they are in one colour as far round as the check looks: it knows only the means
+    of squares of 8 dots, and two pictures that meet are as alike to it as what lies round these is; and where two may meet.
+    """
+    ways = {0: ((1, 0), (0, 1)), 90: ((0, 1), (-1, 0)), 180: ((-1, 0), (0, -1)), 270: ((0, -1), (1, 0))}
+    turned = np.array(ways[scene.turn], float)
+    middle = np.array([scene.w, scene.h]) / 2
+    wide, high = np.abs(turned @ (2 * middle))
+    found = []
+    for side, colours in enumerate(real):
+        along = (np.arange(colours.shape[0]) + 0.5) / FINE
+        there, even = np.zeros(len(along), bool), np.ones(len(along), bool)
+        inside, past, one_ends = (np.zeros(len(along), bool) for _ in range(3))
+        for part in every(scene.parts):
+            if "blocks" not in part:
+                continue
+            a, b, c, d, x, y = part["at"]
+            square = max(mm for _, mm in dots(part)) + 0.1
+            into = np.linalg.pinv(turned @ np.array([[a, c], [b, d]], float))
+            corner = turned @ (np.array([x, y]) - middle) + [wide / 2, high / 2]
+            margin = np.abs(into).sum(1) * 0.3
+            lies = []
+            for depth in np.linspace(-0.6, 0.6, 13):
+                edge = np.full(len(along), depth)
+                at = {0: (-edge, along), 1: (wide + edge, along), 2: (along, -edge), 3: (along, high + edge)}[side]
+                places = into @ (np.stack(at) - corner[:, None])
+                lies.append(((places >= -margin[:, None]) & (places <= 1 + margin[:, None])).all(0))
+            here = np.logical_or.reduce(lies)
+            there, inside, past = there | here, inside | lies[0], past | lies[-1]
+            one_ends |= lies[0] ^ lies[-1]
+            n, cut = math.ceil(square * FINE), round(INSIDE * FINE)
+            for rows in (slice(cut - n, cut), slice(cut, cut + n)) if n <= cut else ():
+                most, least = colours[:, rows].max(1), colours[:, rows].min(1)
+                most, least = (np.pad(one, ((n, n), (0, 0)), mode="edge") for one in (most, least))
+                windows = [np.lib.stride_tricks.sliding_window_view(one, 2 * n + 1, axis=0) for one in (most, least)]
+                even &= ~here | ((windows[0].max(-1) - windows[1].min(-1)).sum(-1) < 0.1)
+            if n > cut:
+                even &= ~here
+        found.append((there, even, one_ends & inside & past))
+    return found
+
+
 def grown(there, along, across):
     """The same with so many dots more on every side."""
     more = there.copy()
@@ -250,11 +293,12 @@ def lasting(places, least):
     return left
 
 
-def judged(real, own, bends, surely):
+def judged(real, own, bends, pictures, surely):
     """
     What is wrong at each place along a side, by kind, as it is drawn (`real`) and with each thing in a colour of its own
     (`own`): what is surely so has to be told, and nothing may be told that isn't perhaps so. Where bends only touch a line
-    nothing ends, unless they run along it for 20 mm. And how far past the cut what goes past it ends.
+    nothing ends, unless they run along it for 20 mm. And how far past the cut what goes past it ends. `pictures`: where any
+    lie by the cut, where in one colour, and where two may meet.
     """
     long = real.shape[0]
     bends, long_bend = (grown(bends, 2, 1), 26) if surely else (grown(bends, 1, 0), 10)
@@ -271,7 +315,7 @@ def judged(real, own, bends, surely):
 
     first, last = (row(-0.4), row(0.4)) if surely else (row(-0.6), row(0.6) - 1)
     bend = 1.4 if surely else 0.6  # how aslant something may go on
-    broken, others, touched = (np.zeros(long, bool) for _ in range(3))
+    broken, others, touched, direct = (np.zeros(long, bool) for _ in range(4))
     each = np.arange(long)
 
     def parted(r, aside, q=None):
@@ -284,6 +328,7 @@ def judged(real, own, bends, surely):
         breaks = parted(r, 19)
         if surely:  # what a picture shows may end a hair before that itself does
             breaks &= apart(real[:, r - 2], real[:, r]) < 0.05
+            direct |= breaks & white(real[:, r + 1])
         else:  # and then both are one
             breaks |= parted(r, 19, r + 2)
         broken |= breaks & ~bends[:, r]
@@ -301,9 +346,9 @@ def judged(real, own, bends, surely):
         # of what it hides.
         thin = np.sum([apart(inside, real[:, r]) >= 0.25 for r in range(first + 1, last)], 0) >= 2
         wrong = {
-            "ends": change & ~white(inside) & white(past),
-            "changes": change & ~white(past),
-            "line": steady & (apart(inside, past) <= 0.1) & thin,
+            "ends": change & ~white(inside) & white(past) & (direct & ~pictures[2] | pictures[1]),
+            "changes": change & ~white(past) & pictures[1],
+            "line": steady & (apart(inside, past) <= 0.1) & thin & pictures[1],
         }
     else:
         # What is seen half a mm on either side may be told a dot or two farther on, and as it is a hair nearer or farther.
@@ -314,7 +359,7 @@ def judged(real, own, bends, surely):
                 ends |= ~white(one) & white(other)
                 changes |= differ(each, each, r, q) & ~white(other)
                 line |= (apart(one, other) < 0.45) | (apart(own[:, r], own[:, q]) < 0.05)
-        about = {"ends": ends, "changes": changes, "line": line}
+        about = {"ends": ends, "changes": changes, "line": line | pictures[0]}
         wrong = {kind: broken & near(long, 3, lambda i, j, what=what: what[j]) for kind, what in about.items()}
         wrong["may change"] = others | broken
         wrong["pattern"] = broken
@@ -406,8 +451,8 @@ def compared(scene, answer, real, own):
     also = {"changes": ["line"], "line": ["changes", "ends"], "stops": ["short"]}
     # What an ink with a name comes to in any other way than these two only a press knows: that it can't be told is true of all of it.
     unknown = any(map(has_ink, scene.parts)) and {one["blend"] for one in every(scene.parts)} - {"Normal", "Multiply"}
-    for side, (name, bends) in enumerate(zip(SIDES, bent(scene, INSIDE), strict=True)):
-        (surely, sure), (perhaps, maybe) = (judged(real[side], own[side], bends, one) for one in (True, False))
+    for side, (name, bends, pictures) in enumerate(zip(SIDES, bent(scene, INSIDE), pictured(scene, real), strict=True)):
+        (surely, sure), (perhaps, maybe) = (judged(real[side], own[side], bends, pictures, one) for one in (True, False))
         # What falls short of the bleed is a problem when 10 mm of it do, all as far out.
         for _, low, high, (past, most) in (one for kind in ("stops", "short") for one in says.get(kind, []) if one[0] == side):
             if [side, low, high, (past, most)] in [list(one) for one in says.get("short", [])]:
@@ -425,7 +470,8 @@ def compared(scene, answer, real, own):
             if cut.intersection(ways):
                 continue
             have = [one for way in ways for one in says.get(way, []) if one[0] == side]
-            for low, high in stretches(surely[kind], 1.5, 1.5):
+            # The end of something narrow that one of the check's lines crosses in its middle is an edge aslant to it on both sides.
+            for low, high in stretches(surely[kind], 1.5, 2):
                 # Where a thing's own end cuts what runs aslant short up to a mm of it is let go, and as much at a page's corner.
                 corner = low < 0.1 or high > len(surely[kind]) / FINE - 0.1
                 if untold(surely[kind], low, high, have) > (2 if corner else 1.2):

@@ -51,6 +51,23 @@ namespace CorelMcp.Host
             return Math.Abs(lower) / _across + Math.Abs(left) / _down;
         }
 
+        /// <summary>
+        /// How different a square is from the most different one round it, all its numbers together, 0 to 1 each: what is seen in
+        /// a place of it, or in a square that is laid otherwise, may be so far from its mean.
+        /// </summary>
+        public float Rough(int at)
+        {
+            int cell = at / _parts, row = cell / _wide, column = cell % _wide, most = 0;
+            for (var y = Math.Max(0, row - 1); y <= Math.Min(_high - 1, row + 1); y++)
+                for (var x = Math.Max(0, column - 1); x <= Math.Min(_wide - 1, column + 1); x++)
+                {
+                    int far = 0, other = (y * _wide + x) * _parts;
+                    for (var i = 0; i < _parts; i++) far += Math.Abs(Means[at + i] - Means[other + i]);
+                    most = Math.Max(most, far);
+                }
+            return most / 255f;
+        }
+
         /// <summary>The middle of each square, by its place in the grid.</summary>
         public Spot Middle(int square)
         {

@@ -274,7 +274,21 @@ class Scene:
         if space != "stencil" and rnd.random() < 0.3:
             seen = [[rnd.choice([0, 1, 1, 0.5]) for _ in range(rnd.randint(1, 5))]]
         at = x1 - x0, y1 - y0, x3 - x0, y3 - y0, x0, y0
-        return {"space": space, "blocks": blocks, "seen": seen, "at": at, "colour": self.colour(0.05)}
+        fine = rnd.random() < 0.5
+        return {"space": space, "blocks": blocks, "seen": seen, "at": at, "colour": self.colour(0.05), "fine": fine}
+
+
+def dots(part):
+    """
+    How many dots each block of a picture has in the file that is looked at, both ways, and how many mm 8 of these are. Whole
+    eights: what ends in the middle of one is held to the pages that are one picture.
+    """
+    a, b, c, d, _, _ = part["at"]
+    found = []
+    for long, cells in ((math.hypot(a, b), len(part["blocks"][0])), (math.hypot(c, d), len(part["blocks"]))):
+        many = max(2, min(190 // cells, round(long / cells * 2))) if part["fine"] else 2
+        found.append((8 * many, long / cells / many))
+    return found
 
 
 def every(parts):
@@ -564,11 +578,13 @@ class Pdf:
         space, blocks = part["space"], part["blocks"]
         a, b, c, d, _, _ = part["at"]
 
-        def dots(long, cells):
+        def judged(long, cells):
             # Nearly as many as it is drawn with: MuPDF is up to half a dot off where a picture is turned.
-            return max(1, min(1500 // cells, round(long / cells * 15))) if self.judged else 16
+            return max(1, min(1500 // cells, round(long / cells * 15)))
 
-        across, down = dots(math.hypot(a, b), len(blocks[0])), dots(math.hypot(c, d), len(blocks))
+        across, down = judged(math.hypot(a, b), len(blocks[0])), judged(math.hypot(c, d), len(blocks))
+        if not self.judged:
+            (across, _), (down, _) = dots(part)
         cells, before = np.array(blocks, float), ""
         if space == "stencil":
             before = said(*self.own()) + " rg " if self.apart else self.paint(part["colour"], used) + " "
@@ -585,7 +601,7 @@ class Pdf:
             seen = np.array(part["seen"], float)
             if self.apart:
                 seen = np.ceil(seen)  # how much of it is seen is the picture's own matter too
-            seen = np.repeat(np.repeat(seen, 16, 0), dots(math.hypot(a, b), seen.shape[1]), 1)
+            seen = np.repeat(np.repeat(seen, 16, 0), judged(math.hypot(a, b), seen.shape[1]) if self.judged else 16, 1)
             how += f" /SMask {self.image(seen, '/ColorSpace /DeviceGray /BitsPerComponent 8', (seen * 255).round().astype(np.uint8))} 0 R"
         name = self.keep(used, "XObject", f"{self.image(cells, how, data)} 0 R")
         return f"{before}{said(*part['at'])} cm /{name} Do"

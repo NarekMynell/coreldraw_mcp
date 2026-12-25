@@ -243,12 +243,13 @@ namespace CorelMcp.Host
                 var covers = photo.Unsure ? double.NaN : photo.Ink == null ? photo.Covers(place) : photo.Mask?.Covers(place) ?? 1;
                 if (double.IsNaN(covers)) piece.Unsure = true;
                 else if (covers < PdfPicture.Least) continue;
-                else if (covers < 0.97) (piece.Part, piece.Rough) = ((float)covers, true);
+                else if (covers < 0.97) (piece.Part, piece.Rough) = ((float)covers, PdfLook.Mingled);
                 if (photo.Ink != null && photo.Colours != null)
                 {
                     var at = photo.Colours.At(place);
                     var means = photo.Colours.Means;
-                    (piece.R, piece.G, piece.B, piece.Rough) = (means[at] / 255f, means[at + 1] / 255f, means[at + 2] / 255f, true);
+                    (piece.R, piece.G, piece.B) = (means[at] / 255f, means[at + 1] / 255f, means[at + 2] / 255f);
+                    piece.Rough = Math.Max(piece.Rough, Math.Max(PdfLook.Least, photo.Colours.Rough(at)));
                 }
                 Lay(mark, line, a, b, piece);
             }

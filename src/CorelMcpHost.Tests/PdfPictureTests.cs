@@ -50,7 +50,7 @@ namespace CorelMcpHost.Tests
 
         private static PdfMade Pictured(string drawing, string picture, byte[] dots)
         {
-            var made = Card(drawing, "/XObject << /Photo 5 0 R /Form 6 0 R >> /ExtGState << /Dark << /BM /Multiply >> >>");
+            var made = Card(drawing, "/XObject << /Photo 5 0 R /Form 6 0 R >> /ExtGState << /Dark << /BM /Multiply >> /Light << /BM /Screen >> >>");
             made.Stream("/Type /XObject /Subtype /Image " + picture, dots);
             made.Stream("/Type /XObject /Subtype /Form /Matrix [2 0 0 2 5 5] /BBox [0 0 10 10] /Resources << /XObject << /Own 5 0 R >> >>",
                 "q 10 0 0 10 0 0 cm /Own Do Q 1 0 0 rg 8 8 100 100 re f");
@@ -339,7 +339,106 @@ namespace CorelMcpHost.Tests
             byte Wavy(int x, int y) => (byte)(128 + 100 * Math.Sin(x / 9.0) * Math.Cos(y / 7.0));
             const string photo = "q 0 -3 93 56 re W n 96 0 0 56 -3 -3 cm /Photo Do Q ";
             Assert.Equal("", All(Look(Full(Wavy, photo + "q -3 -3 3 56 re W n -96 0 0 56 3 -3 cm /Photo Do Q"))));
-            Assert.StartsWith(Changes + "left from ", All(Look(Full(Wavy, photo + "q -3 -3 3 56 re W n -96 0 0 56 48 -3 cm /Photo Do Q"))));
+            Assert.StartsWith(Changes + "left from ", All(Look(Full((x, y) => (byte)(20 + 2 * x),
+                photo + "q -3 -3 3 56 re W n -96 0 0 56 93 -3 cm /Photo Do Q"))));
+        }
+
+        /// <summary>The card with a picture up to the cut line and one past it, both gray and so many dots a mm, by how light they are at a place.</summary>
+        private static PdfMade Two(int each, int wide, Func<double, int> inside, Func<double, int> past, string side = "left", string over = "")
+        {
+            // Both are written from their left, so that the squares of the left one that end at the line are not whole ones.
+            byte[] Dots(int from, int count, Func<double, int> light) =>
+                Enumerable.Range(0, count * each * 8).Select(i => (byte)light((i % (count * each) + 0.5) / each + from)).ToArray();
+            var isLeft = side == "left";
+            var made = Card((isLeft ? "q 40 0 0 20 0 10 cm /One Do Q q " + wide + " 0 0 20 " + -wide + " 10 cm /Other Do Q "
+                : "q 40 0 0 20 50 10 cm /One Do Q q " + wide + " 0 0 20 90 10 cm /Other Do Q ") + over,
+                "/XObject << /One 5 0 R /Other 6 0 R >> /ExtGState << /Half << /ca 0.5 >> >>");
+            made.Stream("/Subtype /Image /ColorSpace /DeviceGray " + PdfPictureTests.Dots(40 * each, 8, ""), Dots(isLeft ? 0 : -40, 40, inside));
+            made.Stream("/Subtype /Image /ColorSpace /DeviceGray " + PdfPictureTests.Dots(wide * each, 8, ""), Dots(isLeft ? -wide : 0, wide, past));
+            return made;
+        }
+
+        [Fact]
+        public void The_strip_of_a_photo_goes_on_wherever_its_squares_begin()
+        {
+            // It is dark at its edge and light a mm from there. What of that a square of 8 dots has in it depends on where it begins.
+            int Edge(double x) => (int)(20 + 220 * Math.Min(1, Math.Abs(x)));
+            foreach (var (each, wide) in new[] { (8, 3), (12, 3), (10, 3), (4, 3), (4, 5) })
+            {
+                Assert.Equal("", Cut(Two(each, wide, Edge, Edge)));
+                // One that is dark all over is another, and so is one from where the photo is light.
+                Assert.Equal("changes", Cut(Two(each, wide, Edge, x => 10)));
+                Assert.Equal("changes", Cut(Two(each, wide, Edge, x => 240)));
+            }
+            // An even one goes on in what is as even, and no farther from it than two colours may be.
+            Assert.Equal("", Cut(Two(8, 3, x => 128, x => 142)));
+            Assert.Equal("changes", Cut(Two(8, 3, x => 128, x => 150)));
+            // A white square beside one that has a dot of the dark next to it is no paper; but an even white strip is.
+            int Light(double x) => Math.Abs(x) < 2.1 ? 255 : 0;
+            Assert.Equal("", Cut(Two(8, 3, Light, x => Light(x - 0.25))));
+            Assert.Equal("ends", Cut(Two(8, 3, x => x < 1.1 ? 230 : 60, x => 255)));
+        }
+
+        [Fact]
+        public void What_lies_over_a_photo_ends_where_it_does_however_rough_that_is()
+        {
+            int Rough(double x) => Math.Floor(Math.Abs(x)) % 2 == 0 ? 230 : 5;
+            const string half = "/Half gs 0 g ", past = " -3 12 3 16 re f ", inside = " 0 12 20 16 re f ";
+            // The very picture on both sides, darkened by half on one of them.
+            PdfMade One(string over) => Pictured("q 40 0 0 20 -3 10 cm /Photo Do Q " + over, Dots(320, 160, "/ColorSpace /DeviceGray"),
+                Enumerable.Range(0, 320 * 160).Select(i => (byte)((i % 320 / 8 + i / 320 / 8) % 2 == 0 ? 230 : 150)).ToArray());
+            Assert.Equal("", Cut(One("")));
+            Assert.Equal("", Cut(One("/Dark gs 0.5 g" + inside + past)));
+            Assert.Equal("changes left from 12 to 28 mm", Cut(One("/Dark gs 0.5 g" + inside)));
+            // A photo and its strip: what lies over both of them goes on, what lies over the photo alone ends there.
+            Assert.Equal("", Cut(Two(8, 3, Rough, Rough, "left", half + inside + past)));
+            Assert.Equal("changes left from 12 to 28 mm", Cut(Two(8, 3, x => 250 - (int)(20 * (x % 2)), x => 250 - (int)(20 * (-x % 2)), "left", half + inside)));
+        }
+
+        [Fact]
+        public void The_same_laid_over_a_photo_in_another_way_is_something_else()
+        {
+            PdfMade Over(string inside, string past) => Pictured("q 40 0 0 20 -3 10 cm /Photo Do Q 0.5 g " + inside + " gs 0 10 20 20 re f " + past + " gs -3 10 3 20 re f",
+                Dots(320, 160, "/ColorSpace /DeviceGray"), Enumerable.Range(0, 320 * 160).Select(i => (byte)(100 + i % 50)).ToArray());
+            Assert.Equal("", Cut(Over("/Dark", "/Dark")));
+            Assert.Equal("changes", Cut(Over("/Dark", "/Light")));
+        }
+
+        [Fact]
+        public void A_square_of_an_uneven_photo_may_be_another_by_chance()
+        {
+            // A photo of squares of a mm, and one past the cut, so many of whose squares from 15 mm up on are dark.
+            PdfMade Bands(int dark)
+            {
+                byte[] Squares(int wide, bool isOuter) => Enumerable.Range(0, wide * 8 * 160).Select(i =>
+                {
+                    int up = 19 - i / (wide * 8) / 8, right = i % (wide * 8) / 8;
+                    return (byte)(isOuter && up >= 5 && up < 5 + dark ? 20 : 180 + (up + right) % 2 * 20);
+                }).ToArray();
+                var made = Card("q 40 0 0 20 0 10 cm /One Do Q q 3 0 0 20 -3 10 cm /Other Do Q", "/XObject << /One 5 0 R /Other 6 0 R >>");
+                made.Stream("/Subtype /Image /ColorSpace /DeviceGray " + Dots(320, 160, ""), Squares(40, false));
+                made.Stream("/Subtype /Image /ColorSpace /DeviceGray " + Dots(24, 160, ""), Squares(3, true));
+                return made;
+            }
+            Assert.Equal("", Cut(Bands(0)));
+            Assert.Equal("", Cut(Bands(3)));
+            Assert.Equal("changes left from 15 to 20 mm", Cut(Bands(5)));
+            // Of two that are even all over none is.
+            var even = Card("0.706 g -3 10 3 20 re f q 40 0 0 20 0 10 cm /One Do Q q 3 0 0 2 -3 15 cm /Other Do Q", "/XObject << /One 5 0 R /Other 6 0 R >>");
+            even.Stream("/Subtype /Image /ColorSpace /DeviceGray " + Dots(320, 160, ""), Enumerable.Repeat((byte)180, 320 * 160).ToArray());
+            even.Stream("/Subtype /Image /ColorSpace /DeviceGray " + Dots(24, 16, ""), Enumerable.Repeat((byte)20, 24 * 16).ToArray());
+            Assert.Equal("changes left from 15 to 17 mm", Cut(even));
+        }
+
+        [Fact]
+        public void Where_two_photos_meet_nothing_thin_lies_between()
+        {
+            // Squares of 0.4 mm. The last one before the line is light; the photo looks like the other one half a mm before it.
+            int Light(double x) => x > -0.4 ? 210 : 125;
+            Assert.Equal("changes right from 10 to 30 mm", Cut(Two(20, 3, Light, x => 100, "right")));
+            // But a thin strip of its own does, between white and white, or between two that are the same.
+            Assert.Equal("line right from 10 to 30 mm", Cut(Two(20, 3, x => x > -0.4 ? 0 : 255, x => 255, "right")));
+            Assert.Equal("line right from 10 to 30 mm", Cut(Two(20, 3, x => x > -0.4 ? 210 : 100, x => 100, "right")));
         }
 
         /// <summary>
@@ -395,6 +494,17 @@ namespace CorelMcpHost.Tests
             foreach (var (from, told) in new[] { (-2.875, ""), (-2.625, "short 2.6 mm") })
                 Assert.Equal((from, told), (from, Cut(Pictured("q 4 0 0 20 -3 10 cm /Photo Do Q", Dots(256, 1280, "/ColorSpace /DeviceGray"),
                     Enumerable.Range(0, 256 * 1280).Select(i => (byte)(i % 256 / 64.0 - 3 > from ? 90 : 255)).ToArray()))));
+        }
+
+        [Fact]
+        public void The_ground_of_a_picture_may_be_in_any_colour()
+        {
+            // A light yellow is as light as white is to an eye; what is printed of it ends all the same. The dots are 8 a mm.
+            string Ending(string colour) => Cut(Pictured("q 96 0 0 56 -3 -3 cm /Photo Do Q", Dots(768, 448, "/ColorSpace [/Indexed /DeviceRGB 1 <ffffff" + colour + ">]"),
+                Enumerable.Range(0, 768 * 448).Select(i => (byte)(i % 768 < 24 ? 0 : 1)).ToArray()));
+            Assert.Equal("ends left from 0 to 50 mm", Ending("ffffa0"));
+            Assert.Equal("ends left from 0 to 50 mm", Ending("f0f0ff"));
+            Assert.Equal("", Ending("fffff8"));
         }
 
         [Fact]
