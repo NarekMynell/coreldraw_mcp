@@ -68,7 +68,7 @@ namespace CorelMcpHost.Tests
         [InlineData("/Dark gs 0 0 0 rg" + There, "")] // how much ink that will be nobody knows
         [InlineData("/Dark gs 0 0 0 0 k" + There, "")]
         [InlineData("/Dark gs " + Black + "/Light gs 0.9 0.9 0.9 0.5 k" + There, "")] // it lightens again
-                [InlineData("q /Dark gs " + Black + "Q 0 0 0 0 k" + There, "")] // covered after all
+        [InlineData("q /Dark gs " + Black + "Q 0 0 0 0 k" + There, "")] // covered after all
         [InlineData("q /Dark gs " + Black + "Q 0 0 0 0 k 20 10 38 30 re f", "")] // but for less than is told
         [InlineData("q /Dark gs " + Black + "Q 0 0 0 0 k 20 10 36 30 re f", "340 over at 58,25")]
         [InlineData("/Way gs 0.3 0.9 0.9 0.6 k" + There, "320 over at 40,25", "/BM /Darken")]
@@ -80,6 +80,23 @@ namespace CorelMcpHost.Tests
         public void What_is_laid_so_that_it_darkens_adds_some(string drawing, string told, string way = "")
         {
             Assert.Equal(told, Ink(Field + drawing, "/Way << " + way + " >> "));
+        }
+
+        /// <summary>An ink that is left as it is counts as one of what is laid (ISO 32000, 11.7.4.5), so that it is laid on itself.</summary>
+        [Theory]
+        [InlineData("/Way gs 0 0 0 1 k", "/BM /Multiply /OP true /OPM 1", "388 over at 40,25")] // 0.96 of each of the three
+        [InlineData("/Way gs 0 0 0 1 k", "/BM /Multiply /OP true", "340 over at 40,25")]
+        [InlineData("/Way gs 0.5 0 0 1 k", "/BM /Multiply /OP true /OPM 1", "382 over at 40,25")]
+        [InlineData("/Way gs 0 0 0 1 k", "/BM /Darken /OP true /OPM 1", "340 over at 40,25")]
+        [InlineData("/Way gs 0 0 0 1 k", "/BM /ColorBurn /OP true /OPM 1", "400 over at 40,25", "0.8 0.8 0.8 0.5 k -3 -3 96 56 re f ")]
+        [InlineData("/Way gs /K cs 1 scn", "/BM /Multiply /OP true", "388 over at 40,25")] // of the three it says nothing
+        [InlineData("/Way gs /K cs 1 scn", "/BM /Multiply", "340 over at 40,25")] // and has none of them
+        [InlineData("/Way gs 0 g", "/BM /Multiply /OP true /OPM 1", "340 over at 40,25")]
+        [InlineData("/Way gs 0 0 0 1 k", "/BM /Multiply /OP true /OPM 1 /ca 0.5", "314 over at 40,25")] // half of the way to 0.96, and half a black
+        [InlineData("/Way gs 0 0 0 1 k", "/BM /Multiply /OP true /OPM 1", "352 over at 40,25", "0.6 0.6 0.6 0 k -3 -3 96 56 re f ")] // without that no more than 280
+        public void What_is_left_is_darkened_by_itself(string laid, string way, string told, string under = Field)
+        {
+            Assert.Equal(told, Ink(under + laid + There, "/Way << " + way + " >> "));
         }
 
         [Theory]

@@ -46,6 +46,8 @@ namespace CorelMcp.Host
             var inks = new float[4];
             mark.Ink.Press(mark.Parts, inks);
             var isLaid = IsLaid(mark, inks);
+            // What it leaves of the others it darkens too, by what they are themselves.
+            var leaves = inks.Select(ink => mark.Blend != PdfBlend.Normal && Leaves(mark, ink)).ToArray();
             // Of a picture or a gradient it is known how much ink there is at most, not of which.
             var most = mark.Photo?.Ink != null ? mark.Photo.MostInk : mark.Shade?.MostInk;
             for (var i = 0; i < 4; i++)
@@ -60,7 +62,7 @@ namespace CorelMcp.Host
                 Room = Box.Of(large.SelectMany(box => new[] { new Spot(box.X0, box.Y0), new Spot(box.X1, box.Y1) }));
             }
             for (var i = 0; i < 4; i++)
-                if (isLaid) _more[i] += inks[i];
+                if (isLaid) _more[i] += leaves[i] ? 1 : inks[i];
                 else _own[i] = Math.Max(_own[i], inks[i]);
         }
 
@@ -86,8 +88,7 @@ namespace CorelMcp.Host
         /// </summary>
         public static bool Leaves(PdfMark mark, float ink)
         {
-            return mark.Over && mark.Blend == PdfBlend.Normal &&
-                   (float.IsNaN(ink) || ink <= 0 && mark.OverMode == 1 && mark.Ink == PdfInk.Cmyk && mark.Parts != null);
+            return mark.Over && (float.IsNaN(ink) || ink <= 0 && mark.OverMode == 1 && mark.Ink == PdfInk.Cmyk && mark.Parts != null);
         }
     }
 
@@ -374,7 +375,7 @@ namespace CorelMcp.Host
         /// Something is laid in a place, by the standard's formulas (ISO 32000-2, 11.3 and 11.4).
         /// </summary>
         /// <param name="own">Its inks.</param>
-        /// <param name="leaves">Which of the inks under it it leaves as they are; null: none.</param>
+        /// <param name="leaves">Which of the inks under it it leaves, as if it had as much of them itself (11.7.4.5); null: none.</param>
         /// <param name="hides">How much of what lies there it hides; no number: nobody can tell, and the least is taken that may come of it.</param>
         private void Lay(int row, int column, float[] own, bool[] leaves, float hides, PdfBlend way)
         {
@@ -395,14 +396,14 @@ namespace CorelMcp.Host
             var isTold = _mask != null || PdfBlends.IsForInks(way); // of a rarer way nobody knows what a press makes
             var there = way == PdfBlend.Normal && leaves == null ? 0 : Under(at);
             float Under_(int i) => 1 - _under[i] / there;
-            var (cyan, magenta, yellow) = there <= 0 ? default : PdfBlends.Mixed(way, (1 - own[0], 1 - own[1], 1 - own[2]), (Under_(0), Under_(1), Under_(2)));
-            var black = there <= 0 ? 0 : PdfBlends.Mixed(way, (1 - own[3], 0, 0), (Under_(3), 0, 0)).r;
+            float Own(int i) => there > 0 && leaves != null && leaves[i] ? _under[i] : float.IsNaN(own[i]) ? 0 : own[i];
+            var (cyan, magenta, yellow) = there <= 0 ? default : PdfBlends.Mixed(way, (1 - Own(0), 1 - Own(1), 1 - Own(2)), (Under_(0), Under_(1), Under_(2)));
+            var black = there <= 0 ? 0 : PdfBlends.Mixed(way, (1 - Own(3), 0, 0), (Under_(3), 0, 0)).r;
             var isAlone = layer.Group != null && layer.Group.Knocks;
             for (var i = 0; i < 4; i++)
             {
-                var ink = !isTold || float.IsNaN(own[i]) ? 0 : own[i];
-                if (there > 0 && isTold)
-                    ink = leaves != null && leaves[i] ? _under[i] : (1 - there) * ink + there * (1 - (i == 0 ? cyan : i == 1 ? magenta : i == 2 ? yellow : black));
+                var ink = isTold ? Own(i) : 0;
+                if (there > 0 && isTold) ink = (1 - there) * ink + there * (1 - (i == 0 ? cyan : i == 1 ? magenta : i == 2 ? yellow : black));
                 var before = layer.Inks[4 * at + i];
                 var now = (isAlone ? 0 : before * (1 - hides)) + ink * hides;
                 layer.Inks[4 * at + i] = isUnsure ? Math.Min(before, now) : now;
