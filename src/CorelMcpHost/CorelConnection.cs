@@ -326,7 +326,7 @@ namespace CorelMcp.Host
             {
                 try
                 {
-                    return (corel.Application)Activator.CreateInstance(type);
+                    return Driven(Activator.CreateInstance(type));
                 }
                 catch (COMException ex)
                 {
@@ -340,6 +340,26 @@ namespace CorelMcp.Host
                     throw new InvalidOperationException(
                         "CorelDRAW did not start or does not answer (" + ex.Message + ")." + Showing());
                 }
+            }
+        }
+
+        /// <summary>
+        /// CorelDRAW by its object model, which Windows must know to carry a call into another program. A newer CorelDRAW
+        /// takes the older one's registration over as it is installed, and takes it along when it is removed.
+        /// </summary>
+        internal static corel.Application Driven(object started)
+        {
+            try
+            {
+                return (corel.Application)started;
+            }
+            catch (InvalidCastException ex)
+            {
+                throw new InvalidOperationException(
+                    "Windows no longer knows the object model of " + CorelInstall.Name + ", so no program can drive it. That " +
+                    "is what a newer CorelDRAW leaves behind when it is removed. A person has to repair it on this PC, once: " +
+                    "Control Panel, Programs and Features, CorelDRAW Graphics Suite, Uninstall/Change, Repair; tell them, " +
+                    "and don't try again before that. (" + ex.Message + ")", ex);
             }
         }
 

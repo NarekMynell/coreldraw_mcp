@@ -34,6 +34,27 @@ namespace CorelMcpHost.Tests
             _desktop.Dispose();
         }
 
+        /// <summary>What a newer CorelDRAW leaves behind when it is removed: the program starts, and Windows can't carry a
+        /// call to it.</summary>
+        [Fact]
+        public void One_that_Windows_can_not_carry_calls_to_is_a_persons_to_repair()
+        {
+            var failure = Assert.Throws<InvalidOperationException>(() => CorelConnection.Driven(new object()));
+
+            Assert.Contains("the object model of " + CorelInstall.Name, failure.Message);
+            Assert.Contains("Uninstall/Change, Repair", failure.Message);
+            Assert.IsType<InvalidCastException>(failure.InnerException);
+        }
+
+        [Theory]
+        [InlineData(24, "CorelDRAW 2022")]
+        [InlineData(25, "CorelDRAW 2024")]
+        [InlineData(27, "CorelDRAW 2026")]
+        public void A_version_is_named_as_people_call_it(int major, string name)
+        {
+            Assert.Equal(name, CorelInstall.NameOf(major));
+        }
+
         private static CorelConnection Connection(bool background)
         {
             return new CorelConnection(new HostSettings { Background = background });

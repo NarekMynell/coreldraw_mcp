@@ -90,6 +90,9 @@ It adds what the add-on can't do from inside:
   licence come in windows that look alike to Windows. Where the page in it, by Corel's own list of its pages, only says
   that the licence has days left, or that a sign-in may wait, CorelDRAW is let go on by the button there that does no
   more, and the answer says so. All the rest is a person's.
+- **A registration a newer CorelDRAW took along is named.** Installed beside an older one, it takes over what Windows
+  knows of the older one's object model, and once it is removed no program can drive the older one. The answer says so,
+  and that a repair of CorelDRAW puts it right.
 - **A broken link is made anew.** When CorelDRAW was closed, the next call starts one and says so. When only the link to
   it broke, the answer says that CorelDRAW stands, and the next call links to the same one, with all that is open in it;
   only one that nobody sees and that hangs, or lets nobody in, is ended. The server's own end links to it anew too, for
@@ -247,9 +250,10 @@ names) as a client does, takes a minute or two, and leaves its numbers, and what
 On CorelDRAW 2024 (25.2.1) alone: the build, the protocol, the compiler, the stops, the dialogs, that a CorelDRAW
 started with `--background` has all its windows on the hidden desktop, and that one which stops at its sign-in is ended
 and told of in 11 s. Every page Corel keeps on a PC for that window, a subscription's and a trial's, was shown in a
-stand-in's: those that only tell of days left, and the sign-in where it may wait, are passed, no other is. For 2025 and
-2026 it is built the same way, against their own interop, and was never tried. How a whole file ends was read off real
-ones: the 185 drawings and templates that come with CorelDRAW, and 939 SVG files it had exported (6 of them in UTF-16).
+stand-in's: those that only tell of days left, and the sign-in where it may wait, are passed, no other is. It was built
+against 2026's interop too (27.3), whose object model is 2024's but for two more file versions, and has not run there;
+2025's was not at hand. How a whole file ends was read off real ones: the 185 drawings and templates that come with
+CorelDRAW, and 939 SVG files it had exported (6 of them in UTF-16).
 
 Not tried live yet, for the CorelDRAW at hand was not signed in: drawing, pictures, exports (the DXF's options among
 them) and saving, two hidden CorelDRAWs at work at once, and one beside a person's own. To look at first: which windows

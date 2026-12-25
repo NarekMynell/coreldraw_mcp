@@ -40,6 +40,17 @@ namespace CorelMcp.Host
             get { return ProgIdOf(typeof(global::Corel.Interop.VGCore.Application).Assembly.GetName().Version); }
         }
 
+        /// <summary>That CorelDRAW as people call it: CorelDRAW 2024, whose files are of version 25.</summary>
+        public static string Name
+        {
+            get { return NameOf(int.Parse(ProgId.Substring(Any.Length + 1))); }
+        }
+
+        internal static string NameOf(int major)
+        {
+            return "CorelDRAW " + (major < 25 ? 1998 + major : 1999 + major);
+        }
+
         /// <summary>The COM name of the CorelDRAW an interop assembly of this version belongs to.</summary>
         internal static string ProgIdOf(Version version)
         {
