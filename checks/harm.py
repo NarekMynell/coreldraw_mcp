@@ -4,9 +4,10 @@
 # ///
 """
 Small files that say very much: PDFs of up to 60 MB of drawing in some 100 KB, lists that name one another over and over,
-tables of contents of a quarter of a billion entries, DXFs whose blocks lie in each other a million times. The server is told
-that no call may take longer than SECONDS: each file has to be looked through or given up by then, in its room, or at once when
-the call is taken back; the next call has to be answered as ever, and what a look took given back.
+tables of contents of a quarter of a billion entries, letters and drawings that have each other ten to the twentieth times,
+DXFs whose blocks lie in each other a million times. The server is told that no call may take longer than SECONDS: each file has
+to be looked through or given up by then, in its room, or at once when the call is taken back; the next call has to be answered
+as ever, and what a look took given back.
 
     uv run checks/harm.py                   all of them, four at once
     uv run checks/harm.py joins             one
@@ -150,6 +151,81 @@ def locked():
     return whole.replace(b"/Root 1 0 R >>", b"/Root 1 0 R /Info 5 0 R /Encrypt %s >>" % lock)
 
 
+def form(drawing, more=b""):
+    """A drawing of its own, as large as the page."""
+    return stream(drawing, b"/Type /XObject /Subtype /Form /BBox [0 0 300 200] " + more)
+
+
+def inks():
+    """150,000 things as large as the page, each of which darkens what lies under it."""
+    drawing = b".8 .8 .8 0 k 0 0 300 200 re f /D gs " + b"0 0 0 .01 k 0 0 300 200 re f " * 150000
+    return page(drawing, resources=b"<< /ExtGState << /D << /BM /Multiply >> >> >>")
+
+
+def masks():
+    """2,000 things, each seen through a mask of its own that is 3,000 things."""
+    drawing = b".8 .8 .8 0 k 0 0 300 200 re f " + b"".join(b"/M%d gs 0 0 0 .5 k 0 0 300 200 re f " % i for i in range(2000))
+    one = b"/M%d << /BM /Multiply /SMask << /S /Luminosity /G 5 0 R >> >>"
+    resources = b"<< /ExtGState << %s >> >>" % b" ".join(one % i for i in range(2000))
+    light = b"".join(b"%d g %d 0 9 200 re f " % (i % 2, i % 300) for i in range(3000))
+    return page(drawing, resources=resources, more=[form(light, b"/Group << /S /Transparency /CS /DeviceGray >>")])
+
+
+def whites():
+    """200 whites that overprint, over half a million things."""
+    drawing = b"0 1 0 0 k " + b"".join(b"%d %d 40 40 re f " % (i % 260, i % 170) for i in range(M // 2))
+    drawing += b"/W gs 0 0 0 0 k " + b"".join(b"%d %d 99 99 re f " % (i, i % 90) for i in range(200))
+    return page(drawing, resources=b"<< /ExtGState << /W << /OP true /op true /OPM 1 >> >> >>")
+
+
+def hairs():
+    """300,000 shapes thinner than a hairline, one over the other."""
+    return page(b"0 0 0 1 k " + b"".join(b"0 %d m 300 %d l 300 %d.1 l 0 %d.1 l f " % ((i % 190,) * 4) for i in range(300000)))
+
+
+def letters():
+    """Letters that are drawings, each of ten others: ten to the twentieth of them."""
+    font = (
+        b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1 1] /FontMatrix [1 0 0 1 0 0] /FirstChar 97 /LastChar 97 /Widths [1] "
+        b"/Encoding << /Differences [97 /a] >> /CharProcs << /a %d 0 R >> /Resources << /Font << /F %d 0 R >> >> >>"
+    )
+    fonts = [font % (25 + i, min(6 + i, 24)) for i in range(20)]
+    text = b"BT /F 9 Tf (aaaaaaaaaa) Tj ET"
+    drawn = [stream(b"1 0 d0 " + (text if i < 19 else b"0 0 1 1 re f")) for i in range(20)]
+    return page(text, resources=b"<< /Font << /F 5 0 R >> >>", more=fonts + drawn)
+
+
+def programs():
+    """100,000 gradients whose colours a little program of 9,000 words works out anew in every place."""
+    way = b"/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1]"
+    colour = stream(b"{ " + b"dup sin pop " * 3000 + b"dup dup dup }", way)
+    shade = b"<< /ShadingType 2 /ColorSpace /DeviceCMYK /Coords [0 0 300 0] /Function 5 0 R /Extend [true true] >>"
+    return page(b"/S sh " * 100000, resources=b"<< /Shading << /S %s >> >>" % shade, more=[colour])
+
+
+def mesh():
+    """400,000 triangles that each cover the page, drawn a hundred times."""
+    corners = b"".join(b"\0" + spot + b"\x20\x80\xc0" for spot in (b"\0\0\0\0", b"\xff\xff\0\0", b"\0\0\xff\xff"))
+    how = b"/ShadingType 4 /ColorSpace /DeviceRGB /BitsPerCoordinate 16 /BitsPerComponent 8 /BitsPerFlag 8"
+    data = stream(corners * 400000, how + b" /Decode [-300 900 -300 900 0 1 0 1 0 1]")
+    return page(b"/S sh " * 100, resources=b"<< /Shading << /S 5 0 R >> >>", more=[data])
+
+
+def tiles():
+    """20,000 shapes filled with a pattern of 20,000 things."""
+    how = b"/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 90 90] /XStep 90 /YStep 90 /Resources << >>"
+    tile = stream(b"".join(b"%d %d 9 9 re f " % (i % 80, i % 77) for i in range(20000)), how)
+    drawing = b"/Pattern cs /P scn " + b"0 0 300 200 re f " * 20000
+    return page(drawing, resources=b"<< /Pattern << /P 5 0 R >> >>", more=[tile])
+
+
+def forms():
+    """Drawings one within the other, each of which has the next one ten times: ten to the twentieth of them."""
+    apart = b"/Group << /S /Transparency /I true /K true >> /Resources << /XObject << /X %d 0 R >> >>"
+    inner = [form(b"/X Do " * 10 if i < 19 else b"0 0 300 200 re f", apart % min(6 + i, 24)) for i in range(20)]
+    return page(b"/X Do " * 10, resources=b"<< /XObject << /X 5 0 R >> >>", more=inner)
+
+
 def dxf(*groups):
     return "\n".join(
         ["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "9", "$INSUNITS", "70", "4", "0", "ENDSEC", *groups, ""]
@@ -187,6 +263,15 @@ FILES = {
     "runs": runs,
     "photo": photo,
     "locked": locked,
+    "inks": inks,
+    "masks": masks,
+    "whites": whites,
+    "hairs": hairs,
+    "letters": letters,
+    "programs": programs,
+    "mesh": mesh,
+    "tiles": tiles,
+    "forms": forms,
     "dxf blocks": blocks,
     "dxf groups": groups,
 }
