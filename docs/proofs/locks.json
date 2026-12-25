@@ -1,0 +1,20 @@
+{
+ "commit": "bccb885",
+ "at": "2026-12-25 18:51",
+ "seconds": 10.5,
+ "passed": true,
+ "what": "what check_pdf says of random pages locked by qpdf in each way, held to what it says of them open",
+ "version": "1.0.47",
+ "pages": 72,
+ "ways": [
+  "RC4, 40 bits",
+  "RC4, 128 bits",
+  "RC4 by name",
+  "AES, 128 bits",
+  "AES, 128 bits, its metadata open",
+  "AES, 256 bits, the first way",
+  "AES, 256 bits"
+ ],
+ "files": 504,
+ "wrong": []
+}

@@ -1,0 +1,17 @@
+{
+ "commit": "bccb885",
+ "at": "2026-12-25 18:46",
+ "seconds": 32.1,
+ "passed": true,
+ "what": "what check_pdf tells of the colours, lines, pictures, fonts, white and ink of random pages, held to what MuPDF draws",
+ "version": "1.0.47",
+ "against": {
+  "mupdf": "1.28.7"
+ },
+ "pages": {
+  "things": 1000,
+  "white": 1000,
+  "ink": 600
+ },
+ "wrong": []
+}

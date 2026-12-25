@@ -1,73 +1,278 @@
 {
- "commit": "8f310dc",
- "at": "2026-12-25 01:19",
- "seconds": 73.2,
+ "commit": "bccb885",
+ "at": "2026-12-25 18:56",
+ "seconds": 177.9,
  "passed": true,
- "what": "small PDFs that say very much: how long check_pdf looks at each and how much memory it takes",
+ "what": "small files that say very much: how long check_pdf and check_dxf look at each, how much memory that takes, and how soon the next call is answered when one is taken back",
  "version": "1.0.47",
+ "longest_call_s": 20,
  "files": {
   "rectangles": {
    "kb": 99,
-   "seconds": 16.5,
-   "most_mb": 1209,
-   "left_mb": 40,
+   "seconds": 18.0,
+   "most_mb": 780,
+   "left_mb": 79,
+   "taken_back_s": 0.1,
    "said": "there is more in it than can be looked at."
   },
   "bends": {
    "kb": 124,
-   "seconds": 13.4,
-   "most_mb": 1787,
-   "left_mb": 41,
+   "seconds": 16.6,
+   "most_mb": 1094,
+   "left_mb": 84,
+   "taken_back_s": 0.1,
    "said": "there is more in it than can be looked at."
   },
   "joins": {
    "kb": 27,
-   "seconds": 22.2,
-   "most_mb": 1495,
-   "left_mb": 73,
-   "said": "there is more in it than can be looked at."
+   "seconds": 20.0,
+   "most_mb": 875,
+   "left_mb": 161,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
   },
   "dots": {
    "kb": 46,
-   "seconds": 28.4,
-   "most_mb": 1145,
-   "left_mb": 69,
-   "said": "there is more in it than can be looked at."
+   "seconds": 20.0,
+   "most_mb": 685,
+   "left_mb": 97,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
   },
   "bent lines": {
    "kb": 62,
-   "seconds": 8.8,
-   "most_mb": 2113,
-   "left_mb": 88,
+   "seconds": 7.3,
+   "most_mb": 1013,
+   "left_mb": 70,
+   "taken_back_s": 0.2,
    "said": "there is more in it than can be looked at."
   },
   "frames": {
    "kb": 31,
-   "seconds": 18.7,
-   "most_mb": 704,
-   "left_mb": 195,
-   "said": "looked through: 1 problems"
+   "seconds": 20.0,
+   "most_mb": 756,
+   "left_mb": 125,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
   },
   "stripes": {
    "kb": 3024,
-   "seconds": 12.7,
-   "most_mb": 1842,
-   "left_mb": 136,
-   "said": "there is more in it than can be looked at."
+   "seconds": 20.0,
+   "most_mb": 1291,
+   "left_mb": 148,
+   "taken_back_s": 0.2,
+   "said": "it takes longer than 20 s to be looked through."
   },
   "lines": {
    "kb": 9,
-   "seconds": 32.1,
-   "most_mb": 1110,
-   "left_mb": 203,
-   "said": "looked through: 0 problems"
+   "seconds": 20.1,
+   "most_mb": 688,
+   "left_mb": 85,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
   },
   "contours": {
    "kb": 31,
-   "seconds": 25.1,
-   "most_mb": 1326,
-   "left_mb": 153,
+   "seconds": 20.1,
+   "most_mb": 1117,
+   "left_mb": 130,
+   "taken_back_s": 0.2,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "one text": {
+   "kb": 57,
+   "seconds": 1.7,
+   "most_mb": 201,
+   "left_mb": 66,
+   "said": "looked through: 2 problems"
+  },
+  "one list": {
+   "kb": 57,
+   "seconds": 1.6,
+   "most_mb": 226,
+   "left_mb": 43,
+   "said": "there is more in it than can be looked at."
+  },
+  "layers": {
+   "kb": 2,
+   "seconds": 0.5,
+   "most_mb": 49,
+   "left_mb": 34,
    "said": "looked through: 0 problems"
+  },
+  "switches": {
+   "kb": 352,
+   "seconds": 20.0,
+   "most_mb": 85,
+   "left_mb": 66,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "fonts": {
+   "kb": 839,
+   "seconds": 2.7,
+   "most_mb": 1296,
+   "left_mb": 43,
+   "said": "there is more in it than can be looked at."
+  },
+  "contents": {
+   "kb": 249,
+   "seconds": 4.4,
+   "most_mb": 947,
+   "left_mb": 123,
+   "taken_back_s": 0.1,
+   "said": "no pages can be found in it."
+  },
+  "trailers": {
+   "kb": 4688,
+   "seconds": 20.1,
+   "most_mb": 205,
+   "left_mb": 151,
+   "taken_back_s": 0.0,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "beginnings": {
+   "kb": 5469,
+   "seconds": 0.4,
+   "most_mb": 56,
+   "left_mb": 41,
+   "said": "no pages can be found in it."
+  },
+  "nothing but zeros": {
+   "kb": 307200,
+   "seconds": 9.5,
+   "most_mb": 387,
+   "left_mb": 67,
+   "taken_back_s": 0.4,
+   "said": "no pages can be found in it."
+  },
+  "objects": {
+   "kb": 1202,
+   "seconds": 5.1,
+   "most_mb": 1060,
+   "left_mb": 65,
+   "taken_back_s": 0.1,
+   "said": "it unpacks to more than can be looked at."
+  },
+  "eighty fives": {
+   "kb": 239,
+   "seconds": 14.8,
+   "most_mb": 1109,
+   "left_mb": 111,
+   "taken_back_s": 0.1,
+   "said": "there is more in it than can be looked at."
+  },
+  "runs": {
+   "kb": 120,
+   "seconds": 20.2,
+   "most_mb": 842,
+   "left_mb": 103,
+   "taken_back_s": 0.2,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "photo": {
+   "kb": 18433,
+   "seconds": 20.4,
+   "most_mb": 929,
+   "left_mb": 204,
+   "taken_back_s": 0.5,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "locked": {
+   "kb": 43946,
+   "seconds": 20.1,
+   "most_mb": 226,
+   "left_mb": 120,
+   "taken_back_s": 0.0,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "inks": {
+   "kb": 11,
+   "seconds": 20.0,
+   "most_mb": 708,
+   "left_mb": 237,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "masks": {
+   "kb": 131,
+   "seconds": 20.1,
+   "most_mb": 566,
+   "left_mb": 81,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "whites": {
+   "kb": 1120,
+   "seconds": 20.0,
+   "most_mb": 583,
+   "left_mb": 203,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "hairs": {
+   "kb": 76,
+   "seconds": 20.1,
+   "most_mb": 620,
+   "left_mb": 47,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "letters": {
+   "kb": 8,
+   "seconds": 13.5,
+   "most_mb": 81,
+   "left_mb": 64,
+   "taken_back_s": 0.1,
+   "said": "there is more in it than can be looked at."
+  },
+  "programs": {
+   "kb": 2,
+   "seconds": 20.1,
+   "most_mb": 645,
+   "left_mb": 199,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "mesh": {
+   "kb": 24,
+   "seconds": 20.0,
+   "most_mb": 1105,
+   "left_mb": 48,
+   "taken_back_s": 0.0,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "tiles": {
+   "kb": 48,
+   "seconds": 20.0,
+   "most_mb": 99,
+   "left_mb": 75,
+   "taken_back_s": 0.1,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "forms": {
+   "kb": 5,
+   "seconds": 20.1,
+   "most_mb": 761,
+   "left_mb": 86,
+   "taken_back_s": 0.0,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "dxf blocks": {
+   "kb": 0,
+   "seconds": 20.0,
+   "most_mb": 97,
+   "left_mb": 81,
+   "taken_back_s": 0.0,
+   "said": "it takes longer than 20 s to be looked through."
+  },
+  "dxf groups": {
+   "kb": 61440,
+   "seconds": 9.2,
+   "most_mb": 1423,
+   "left_mb": 138,
+   "taken_back_s": 0.1,
+   "said": "there is more in it than can be looked at."
   }
  },
  "wrong": []

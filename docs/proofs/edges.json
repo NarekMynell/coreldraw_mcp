@@ -1,7 +1,7 @@
 {
- "commit": "8f310dc",
- "at": "2026-12-25 01:16",
- "seconds": 78.9,
+ "commit": "bccb885",
+ "at": "2026-12-25 18:46",
+ "seconds": 193.0,
  "passed": true,
  "what": "what check_pdf says of the cut line of random pages, against how MuPDF and PDFium draw them",
  "version": "1.0.47",
@@ -11,6 +11,6 @@
  },
  "pages": 440,
  "pages_as_one_picture": 440,
- "places_told": 2728,
+ "places_told": 2692,
  "wrong": []
 }

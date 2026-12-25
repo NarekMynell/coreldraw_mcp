@@ -1,17 +1,24 @@
 {
- "commit": "8f310dc",
- "at": "2026-12-25 01:17",
- "seconds": 7.8,
+ "commit": "bccb885",
+ "at": "2026-12-25 18:51",
+ "seconds": 5.0,
  "passed": true,
  "what": "what list_fonts says of the fonts on this PC, against the letter tables in the font files",
  "version": "1.0.47",
- "fonts": 425,
- "held_to_their_files": 374,
+ "fonts": 486,
+ "held_to_their_files": 382,
+ "not_read": [
+  "DFGothic-EB.ttf",
+  "DFKaiSho-SB.ttf",
+  "DFMincho-SU.ttf",
+  "DFMincho-UB.ttf",
+  "DFPOP1-W9.ttf"
+ ],
  "with_every_letter": {
   "armenian": 19,
-  "cyrillic": 165,
-  "western": 134
+  "cyrillic": 217,
+  "western": 180
  },
- "list_seconds": 0.05,
+ "list_seconds": 0.03,
  "wrong": []
 }

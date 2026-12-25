@@ -1,7 +1,7 @@
 {
- "commit": "8f310dc",
- "at": "2026-12-25 01:16",
- "seconds": 39.3,
+ "commit": "bccb885",
+ "at": "2026-12-25 18:47",
+ "seconds": 29.8,
  "passed": true,
  "what": "what check_dxf says of random plates, against what shapely makes of the same",
  "version": "1.0.47",

@@ -1,0 +1,11 @@
+{
+ "commit": "bccb885",
+ "at": "2026-12-25 18:50",
+ "seconds": 116.4,
+ "passed": true,
+ "what": "what check_pdf says of random pages full of a pattern: whole, cut off at the cut line, cut off in the bleed",
+ "version": "1.0.47",
+ "patterns": 13,
+ "pages": 1040,
+ "wrong": []
+}

@@ -1,19 +1,24 @@
 {
- "commit": "8f310dc",
- "at": "2026-12-25 01:21",
- "seconds": 89.9,
+ "commit": "bccb885",
+ "at": "2026-12-25 19:00",
+ "seconds": 239.6,
  "passed": true,
  "what": "the unit tests of the server and of the tools it shares with the add-on",
  "coreldraw": 25,
- "tests": 1303,
+ "tests": 2312,
+ "passed_by_themselves": [
+  "Frames_in_frames_take_seconds",
+  "Thousands_of_lines_on_each_other_take_seconds",
+  "FifthRequest_WaitsForASlotBeforeAnswering503"
+ ],
  "CorelMcpHost.Tests": {
   "failed": 0,
-  "passed": 1050,
+  "passed": 2051,
   "skipped": 0
  },
  "CorelMcpAddon.Tests": {
   "failed": 0,
-  "passed": 253,
+  "passed": 261,
   "skipped": 0
  },
  "wrong": []

@@ -1,0 +1,12 @@
+{
+ "commit": "bccb885",
+ "at": "2026-12-25 18:51",
+ "seconds": 60.1,
+ "passed": true,
+ "what": "what check_pdf says of photos up to the cut line, with a bleed made of them on each side or of something else",
+ "version": "1.0.47",
+ "pages": 450,
+ "good_sides": 1485,
+ "sides_plainly_made_of_something_else": 98,
+ "wrong": []
+}

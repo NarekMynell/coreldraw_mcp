@@ -1,0 +1,14 @@
+{
+ "commit": "bccb885",
+ "at": "2026-12-25 18:47",
+ "seconds": 20.5,
+ "passed": true,
+ "what": "what check_pdf says of random pages of which it is known what ends where: things, lines that are cut along, pictures",
+ "version": "1.0.47",
+ "pages": {
+  "things": 800,
+  "cuts": 400,
+  "pictures": 300
+ },
+ "wrong": []
+}
