@@ -77,6 +77,9 @@ namespace CorelMcp.Host
 
         public bool IsPaper => !Unsure && Name == null && R >= White && G >= White && B >= White;
 
+        /// <summary>How dark it is, 0 to 1; no number: nobody can tell.</summary>
+        public double Dark => Unsure ? double.NaN : Name == null ? 1 - (0.299 * R + 0.587 * G + 0.114 * B) : Math.Max(R, Math.Max(G, B));
+
         /// <summary>Nothing under it is seen.</summary>
         public bool Hides => Cover * Part >= 1 && !Darkens && !Shy && !Unsure;
 

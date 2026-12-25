@@ -346,7 +346,7 @@ namespace CorelMcpHost.Tests
         /// A page made one picture with its bleed, 8 dots a mm, each as light as that place of it is, or only its left part, so
         /// many mm of it; perhaps stored lying on its side and turned back by the page.
         /// </summary>
-        private static PdfMade Flat(Func<double, double, int> light, string over = "", bool turned = false, int part = 16, int from = -3)
+        private static PdfMade Flat(Func<double, double, int> light, string over = "", bool turned = false, int part = 16, int from = -3, string frame = "")
         {
             const int each = 8;
             int wide = (turned ? 56 : part) * each, high = (turned ? part : 56) * each;
@@ -357,7 +357,7 @@ namespace CorelMcpHost.Tests
                 dots[i] = (byte)(turned ? light(down, across) : light(across, 50 - down));
             }
             var place = turned ? "0 56 -" + part + " 0 " + (part + from) + " -3" : part + " 0 0 56 " + from + " -3";
-            return Pictured("q " + place + " cm /Photo Do Q " + over, Dots(wide, high, "/ColorSpace /DeviceGray"), dots);
+            return Pictured("q " + frame + place + " cm /Photo Do Q " + over, Dots(wide, high, "/ColorSpace /DeviceGray"), dots);
         }
 
         [Fact]
@@ -369,10 +369,15 @@ namespace CorelMcpHost.Tests
                 foreach (var (from, told) in new[]
                          {
                              (0, "ends"), (0.375, "ends, 0.4 mm before it"), (-0.375, "ends, 0.4 mm past it"),
-                             (-0.75, "stops 0.8 mm"), (-1.5, "stops 1.5 mm"), (-1.875, "stops 1.9 mm"), (-9, ""), (0.625, ""), (5, ""),
+                             (-0.75, "short 0.8 mm"), (-1.5, "short 1.5 mm"), (-1.875, "short 1.9 mm"), (-9, ""), (0.625, ""), (5, ""),
                              (-2.5, "") // less than 8 dots of white, by whose means it is looked at
                          })
                     Assert.Equal((from, told), (from, Cut(Flat(Ground(from), turned: turned))));
+            // Where a frame cuts it off its own end isn't seen; it is in one that goes on farther.
+            Assert.Equal("ends", Cut(Flat(Ground(-1.5), frame: "0 0 90 50 re W n ")));
+            Assert.Equal("short 1 mm", Cut(Flat(Ground(-1.5), frame: "-1 0 60 50 re W n ")));
+            Assert.Equal("short 2 mm", Cut(Flat(Ground(-1.5), frame: "-2 0 60 50 re W n "))); // through dots that are half of it still
+            Assert.Equal("short 1.5 mm", Cut(Flat(Ground(-1.5), frame: "-2.6 0 60 50 re W n ")));
             // On the other sides, and in one that doesn't reach the bleed's edge itself.
             Assert.Equal("ends right from 10 to 30 mm", Cut(Flat((x, y) => x < 10 && y > 10 && y < 30 ? 90 : 255, from: 77)));
             Assert.Equal("ends bottom from 1 to 12 mm", Cut(Flat((x, y) => x > 1 && x < 12 && y > 0 ? 90 : 255)));
@@ -387,7 +392,7 @@ namespace CorelMcpHost.Tests
             Assert.Equal("", Cut(Flat((x, y) => x > -1 && y > 10 && y < 30 ? 255 - (int)Math.Min(160, 40 * x + 40) : 255)));
             Assert.Equal("ends", Cut(Flat((x, y) => x > 0 && y > 10 && y < 30 ? 155 - (int)Math.Min(150, 10 * x) : 255))); // darker farther in
             // Where the dots are so small that a hair of white is seen: one at the bleed's edge is nothing.
-            foreach (var (from, told) in new[] { (-2.875, ""), (-2.625, "stops 2.6 mm") })
+            foreach (var (from, told) in new[] { (-2.875, ""), (-2.625, "short 2.6 mm") })
                 Assert.Equal((from, told), (from, Cut(Pictured("q 4 0 0 20 -3 10 cm /Photo Do Q", Dots(256, 1280, "/ColorSpace /DeviceGray"),
                     Enumerable.Range(0, 256 * 1280).Select(i => (byte)(i % 256 / 64.0 - 3 > from ? 90 : 255)).ToArray()))));
         }
@@ -412,6 +417,11 @@ namespace CorelMcpHost.Tests
             Assert.Equal("", Cut(Flat(ground, "0 0 0 0 k -3 9 40 22 re f")));
             Assert.Equal("ends left from 20 to 30 mm", Cut(Flat(Shown(y => y < 18 ? 90 : 0), "1 0 0 0 k -3 9 40 11 re f")));
             Assert.Equal("changes left from 9 to 31 mm", Cut(Flat(ground, "1 0 0 0 k -3 9 3 22 re f")));
+            // It does so too where that ends in the bleed itself.
+            Assert.Equal("ends left from 10 to 22 mm, changes left from 22 to 30 mm, stops 2 mm left from 22 to 30 mm",
+                         Cut(Flat(ground, "1 0 0 0 k -2 22 2 8 re f")));
+            Assert.Equal("changes left from 22 to 32 mm, short 1 mm left from 10 to 22 mm; 2.5 mm left from 22 to 32 mm",
+                         Cut(Flat(Shown(y => -1), "1 0 0 0 k -2.5 22 2.6 10 re f")));
         }
 
         /// <summary>32 by 16 dots, the first 8 of each row white, the others red, the colour written for two dots each way together.</summary>
@@ -502,7 +512,7 @@ namespace CorelMcpHost.Tests
             // A corner of it lies far out of the page; what is seen of it ends at the cut line, or in the bleed.
             const string aslant = " re W n 40 40 -40 40 20 -20 cm /Photo Do Q";
             Assert.Equal("ends", Cut(Pictured("q 0 10 40 20" + aslant, Dots(8, 8, "/ColorSpace /DeviceGray"), new byte[64])));
-            Assert.Equal("stops 1 mm", Cut(Pictured("q -1 10 40 20" + aslant, Dots(8, 8, "/ColorSpace /DeviceGray"), new byte[64])));
+            Assert.Equal("short 1 mm", Cut(Pictured("q -1 10 40 20" + aslant, Dots(8, 8, "/ColorSpace /DeviceGray"), new byte[64])));
             Assert.Equal("", Cut(Pictured("q -3 10 40 20" + aslant, Dots(8, 8, "/ColorSpace /DeviceGray"), new byte[64])));
             // White in the half that lies past its middle, which runs aslant from 0, 20.
             var half = Enumerable.Range(0, 64).Select(i => (byte)(i / 8 < 4 ? 255 : 0)).ToArray();

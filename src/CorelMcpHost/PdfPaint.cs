@@ -17,8 +17,11 @@ namespace CorelMcp.Host
         /// <summary>Where, each part of it by itself, in the page's points; what a frame round it cuts off isn't there.</summary>
         public List<Box> Boxes;
 
-        /// <summary>Its contours in straight pieces, for whoever needs to know where it really is; null for text.</summary>
-        public Func<List<Spot[]>> Outline;
+        /// <summary>The same as they were drawn, whatever cuts them off.</summary>
+        public List<Box> Whole;
+
+        /// <summary>Its contours, for whoever needs to know where it really is; null for text.</summary>
+        public Func<List<PdfContour>> Outline;
 
         /// <summary>What lies in two of its contours is out of it.</summary>
         public bool Odd;
@@ -314,7 +317,7 @@ namespace CorelMcp.Host
                     var pen = state.Pen;
                     pen.Width = Math.Max(width, Thinnest);
                     var boxes = width < Thick ? drawn.Boxes.Select(box => Grown(box, width / 2)).ToList() : new List<Box>();
-                    List<Spot[]> strips = width < Thick ? null : drawn.Strips(pen, boxes);
+                    var strips = width < Thick ? null : drawn.Strips(pen, boxes);
                     Mark("line", boxes, state, false, depth, resources, () => strips ?? (strips = drawn.Strips(pen)), false, width);
                 }
                 (state.Group, state.Darkens) = (group, darkens);
@@ -513,7 +516,7 @@ namespace CorelMcp.Host
                             Emit(new PdfMark
                             {
                                 What = "shape", Ink = _inks.Of(shade["ColorSpace"], resources),
-                                Outline = () => new List<Spot[]> { Turn.None.Corners(all) }
+                                Outline = () => new List<PdfContour> { new PdfContour(Turn.None.Corners(all)) }
                             }, new List<Box> { all }, state, true);
                         }
                         break;
@@ -627,7 +630,7 @@ namespace CorelMcp.Host
 
         // ------------------------------------------------------------ what is painted
 
-        private void Mark(string what, List<Box> boxes, State state, bool fill, int depth, PdfDict resources, Func<List<Spot[]>> outline,
+        private void Mark(string what, List<Box> boxes, State state, bool fill, int depth, PdfDict resources, Func<List<PdfContour>> outline,
             bool odd = false, double width = 0, PdfFont font = null)
         {
             if (IsHidden()) return;
@@ -656,6 +659,7 @@ namespace CorelMcp.Host
         private void Emit(PdfMark mark, List<Box> boxes, State state, bool fill)
         {
             mark.IsTile = _tiled != null;
+            mark.Whole = boxes;
             mark.Boxes = _tiled ?? boxes.Select(box => Cut(box, state.Frame)).Where(box => box != null).Select(box => box.Value).ToList();
             if (mark.Boxes.Count == 0) return;
             (mark.Ink, mark.Parts) = mark.Ink.Plain(mark.Parts);
@@ -681,7 +685,7 @@ namespace CorelMcp.Host
                 // One dot of a single colour spread over a field is no coarse picture.
                 Dpi = photo.Wide * photo.High <= 4 || wide <= 0 || high <= 0 ? 0 : Math.Min(photo.Wide / wide, photo.High / high),
                 Clear = _file.Get(picture.Dict, "SMask") is PdfStream,
-                Photo = photo, At = at, Outline = () => new List<Spot[]> { at.Corners(all) }
+                Photo = photo, At = at, Outline = () => new List<PdfContour> { new PdfContour(at.Corners(all)) }
             }, new List<Box> { at.On(all) }, state, true);
         }
 

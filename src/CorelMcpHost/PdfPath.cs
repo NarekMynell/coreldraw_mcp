@@ -70,6 +70,22 @@ namespace CorelMcp.Host
         public double Limit;
     }
 
+    /// <summary>A contour in straight pieces.</summary>
+    internal sealed class PdfContour
+    {
+        /// <summary>Where each piece ends; the first of them begins where the last one ends.</summary>
+        public readonly Spot[] Spots;
+
+        /// <summary>Of each piece whether it is a part of a bend; null: none is. There may be more of these than pieces.</summary>
+        public readonly bool[] Bent;
+
+        public PdfContour(Spot[] spots, bool[] bent = null)
+        {
+            Spots = spots;
+            Bent = bent;
+        }
+    }
+
     /// <summary>
     /// An outline on the page: the box round each of its contours, its bends by where they really go, and the contours in
     /// straight pieces for whoever needs them.
@@ -79,6 +95,13 @@ namespace CorelMcp.Host
         /// <summary>How far, in points, a straight piece may lie from the bend it is a part of; and the most pieces of one.</summary>
         private const double Off = 0.05;
         private const int MostPieces = 500;
+
+        /// <summary>
+        /// Many programs write a bend as drawn lines. One of these is a part of a bend when it turns the same way at both its
+        /// ends, by a hair at least and 30 degrees at most (as sines), when those beside it are as long but for so many times,
+        /// and when it lies as near to a true bend as a tenth of a mm, in points.
+        /// </summary>
+        private const double Straight = 0.0003, Corner = 0.5, AsLong = 3, Near = 0.28;
 
         /// <summary>A gap this small between two pieces of a line isn't seen, points.</summary>
         private const double Crack = 0.01;
@@ -93,7 +116,7 @@ namespace CorelMcp.Host
         private readonly Looking _looking;
         private readonly List<Spot> _spots = new List<Spot>();
         private readonly List<byte> _kinds = new List<byte>();
-        private List<Spot[]> _contours;
+        private List<PdfContour> _contours;
         private Box _box;
         private bool _any;
         private Spot _first;
@@ -206,33 +229,77 @@ namespace CorelMcp.Host
         }
 
         /// <summary>Its contours in straight pieces, each as its corners one after another.</summary>
-        public List<Spot[]> Contours()
+        public List<PdfContour> Contours()
         {
             if (_contours != null) return _contours;
-            var contours = new List<Spot[]>();
-            var contour = new List<Spot>();
+            var contours = new List<PdfContour>();
+            var legs = new List<Leg>();
             for (var i = 0; i < _spots.Count; i++)
             {
                 _looking.GoOn();
                 if (_kinds[i] == Begins) End();
-                if (_kinds[i] != Handle)
+                var isBent = false;
+                if (_kinds[i] == Handle)
                 {
-                    _looking.Put(contour, _spots[i], 16);
-                    continue;
+                    foreach (var spot in Pieces(i))
+                    {
+                        Go(spot, true);
+                        isBent = true;
+                    }
+                    i += 2; // past both handles, to its end
                 }
-                foreach (var spot in Pieces(i)) _looking.Put(contour, spot, 16);
-                i++; // past the other handle: its end comes next
+                Go(_spots[i], isBent);
             }
             End();
             return _contours = contours;
 
+            void Go(Spot to, bool isBent)
+            {
+                var from = legs.Count == 0 ? to : legs[legs.Count - 1].End;
+                _looking.Put(legs, new Leg(from, to) { IsBent = isBent }, LegSize);
+            }
+
             void End()
             {
-                if (contour.Count == 0) return;
-                _looking.Room(16L * contour.Count);
-                contours.Add(contour.ToArray());
-                contour.Clear();
+                if (legs.Count == 0) return;
+                legs[0] = new Leg(legs[legs.Count - 1].End, legs[0].End);
+                Round(legs, true);
+                _looking.Room(17L * legs.Count);
+                contours.Add(new PdfContour(legs.Select(leg => leg.End).ToArray(), legs.Any(leg => leg.IsBent) ? legs.Select(leg => leg.IsBent).ToArray() : null));
+                legs.Clear();
             }
+        }
+
+        /// <summary>Finds of the drawn lines among those pieces the parts of a bend; in a ring the first comes after the last.</summary>
+        private void Round(List<Leg> legs, bool ring)
+        {
+            for (var i = 0; i < legs.Count; i++)
+            {
+                _looking.GoOn();
+                var leg = legs[i];
+                if (leg.IsBent || !(leg.Size > 0) || !(Beside(i, -1) is Leg before) || !(Beside(i, 1) is Leg after)) continue;
+                if (Math.Max(before.Size, after.Size) > AsLong * leg.Size || leg.Size > AsLong * Math.Min(before.Size, after.Size)) continue;
+                double one = Turned(before.Way, leg.Way), other = Turned(leg.Way, after.Way), most = Math.Max(Math.Abs(one), Math.Abs(other));
+                if (!(one * other > 0) || Math.Min(Math.Abs(one), Math.Abs(other)) < Straight || most > Corner || leg.Size * most / 8 > Near) continue;
+                leg.IsBent = true;
+                legs[i] = leg;
+            }
+
+            // The nearest that has a length, that way.
+            Leg? Beside(int i, int step)
+            {
+                for (var j = i + step; ring || j >= 0 && j < legs.Count; j += step)
+                {
+                    j = (j + legs.Count) % legs.Count;
+                    if (j == i) break;
+                    _looking.GoOn();
+                    if (legs[j].Size > 0) return legs[j];
+                }
+                return null;
+            }
+
+            // By how much it turns, as a sine; back: by more than any bend.
+            double Turned(Spot way, Spot next) => way.X * next.X + way.Y * next.Y > 0 ? way.X * next.Y - way.Y * next.X : 1;
         }
 
         /// <summary>Where the straight pieces of a bend meet, by the place of its first handle.</summary>
@@ -245,30 +312,48 @@ namespace CorelMcp.Host
             return Enumerable.Range(1, pieces - 1).Select(n => On(from, one, two, to, (double)n / pieces));
         }
 
-        /// <summary>One straight piece of a line: where it begins, which way it goes, and whether the line has a corner there.</summary>
+        /// <summary>
+        /// One straight piece of a line: where it begins and ends, which way it goes and how far, whether the line has a corner
+        /// where it begins, and whether it is a part of a bend.
+        /// </summary>
         private struct Leg
         {
-            public Spot At, Way;
-            public bool IsCorner;
+            public readonly Spot At, End, Way;
+            public readonly double Size;
+            public bool IsCorner, IsBent;
+
+            public Leg(Spot from, Spot to)
+            {
+                (At, End, Way, Size) = (from, to, PdfPath.Way(from, to), from.To(to));
+            }
+
+            /// <summary>One without a length, that only says which way it goes there.</summary>
+            public Leg(Spot at, Spot from, Spot to)
+            {
+                (At, End, Way, Size) = (at, at, PdfPath.Way(from, to), 0);
+            }
         }
+
+        private const int LegSize = 64;
 
         /// <summary>
         /// The pieces of each contour, and where it ends. A bend begins and ends the way its handles say, which its first and its
         /// last piece don't quite: a piece without a length stands for that.
         /// </summary>
-        private IEnumerable<(List<Leg> legs, Spot end)> Lines()
+        private IEnumerable<(List<Leg> legs, Spot end, bool ring)> Lines()
         {
+            var which = 0;
             for (var i = 0; i < _spots.Count;)
             {
                 var legs = new List<Leg>();
                 var here = _spots[i++];
-                void Go(Spot to, bool isCorner)
+                void Go(Spot to, bool isCorner, bool isBent = false)
                 {
                     if (to.Equals(here)) return;
-                    Put(new Leg { At = here, Way = Way(here, to), IsCorner = isCorner });
+                    Put(new Leg(here, to) { IsCorner = isCorner, IsBent = isBent });
                     here = to;
                 }
-                void Put(Leg leg) => _looking.Put(legs, leg, 40);
+                void Put(Leg leg) => _looking.Put(legs, leg, LegSize);
                 for (; i < _spots.Count && _kinds[i] != Begins; i++)
                 {
                     _looking.GoOn();
@@ -283,66 +368,77 @@ namespace CorelMcp.Host
                         i += 2;
                         continue;
                     }
-                    Put(new Leg { At = here, Way = Way(here, bend.First(spot => !spot.Equals(bend[0]))), IsCorner = true });
-                    foreach (var spot in Pieces(i)) Go(spot, false);
-                    Go(bend[3], false);
-                    Put(new Leg { At = here, Way = Way(bend.Last(spot => !spot.Equals(bend[3])), bend[3]) });
+                    Put(new Leg(here, here, bend.First(spot => !spot.Equals(bend[0]))) { IsCorner = true });
+                    var isBent = false;
+                    foreach (var spot in Pieces(i))
+                    {
+                        Go(spot, false, true);
+                        isBent = true;
+                    }
+                    Go(bend[3], false, isBent);
+                    Put(new Leg(here, bend.Last(spot => !spot.Equals(bend[3])), bend[3]));
                     i += 2;
                 }
-                yield return (legs, here);
+                var ring = _closed[which++];
+                Round(legs, ring);
+                yield return (legs, here, ring);
             }
         }
+
+        /// <summary>
+        /// Of the four pieces round a strip along a bend the long ones are parts of it; round an arc all but the two that go to
+        /// its middle.
+        /// </summary>
+        private static readonly bool[] LongOnes = { false, true, false, true }, RoundOnes = Enumerable.Range(0, 100).Select(i => i > 1).ToArray();
 
         /// <summary>
         /// What that pen leaves along it: a strip for each straight piece, and what the pen adds where it has a corner and at its
         /// ends. All run the same way round. The box round each contour's is added to <paramref name="boxes"/>.
         /// </summary>
-        public List<Spot[]> Strips(PdfPen pen, List<Box> boxes = null)
+        public List<PdfContour> Strips(PdfPen pen, List<Box> boxes = null)
         {
-            var strips = new List<Spot[]>();
+            var strips = new List<PdfContour>();
             var half = pen.Width / 2;
             // A round in so many pieces is as good as a bend.
             var piece = 2 * Math.PI / Math.Max(8, Math.Min(90, Math.Ceiling(Math.PI / Math.Sqrt(2 * Off / half))));
-            void Lay(params Spot[] strip)
+            void Lay(bool[] bent, params Spot[] strip)
             {
                 _looking.GoOn(strip.Length);
-                _looking.Put(strips, strip, 8);
+                _looking.Put(strips, new PdfContour(strip, bent), 32);
             }
-            var which = 0;
-            foreach (var (legs, end) in Lines())
+            foreach (var (legs, end, ring) in Lines())
             {
                 var before = strips.Count;
-                var ring = _closed[which++];
                 if (legs.Count == 0)
                 {
                     if (pen.Cap != 1) continue;
-                    Lay(Arc(end, new Spot(half, 0), 2 * Math.PI, piece)); // a dot
+                    Lay(RoundOnes, Arc(end, new Spot(half, 0), 2 * Math.PI, piece)); // a dot
                 }
                 for (var i = 0; i < legs.Count; i++)
                 {
-                    Spot a = legs[i].At, b = i + 1 < legs.Count ? legs[i + 1].At : end, way = legs[i].Way;
-                    if (i > 0 || ring) Turn(a, legs[(i + legs.Count - 1) % legs.Count].Way, way, legs[i].IsCorner ? pen.Join : 1);
-                    if (!a.Equals(b)) Strip(a, b, way);
+                    var leg = legs[i];
+                    if (i > 0 || ring) Turn(leg.At, legs[(i + legs.Count - 1) % legs.Count].Way, leg.Way, leg.IsCorner ? pen.Join : 1);
+                    if (leg.Size > 0) Strip(leg.At, leg.End, leg.Way, leg.IsBent ? LongOnes : null);
                 }
                 if (!ring && legs.Count > 0)
                 {
                     End(legs[0].At, new Spot(-legs[0].Way.X, -legs[0].Way.Y));
                     End(end, legs[legs.Count - 1].Way);
                 }
-                if (boxes != null) boxes.Add(Box.Of(strips.GetRange(before, strips.Count - before).SelectMany(strip => strip)));
+                if (boxes != null) boxes.Add(Box.Of(strips.GetRange(before, strips.Count - before).SelectMany(strip => strip.Spots)));
             }
             return strips;
 
-            void Strip(Spot a, Spot b, Spot way)
+            void Strip(Spot a, Spot b, Spot way, bool[] bent = null)
             {
                 double nx = -way.Y * half, ny = way.X * half;
-                Lay(new Spot(a.X + nx, a.Y + ny), new Spot(b.X + nx, b.Y + ny), new Spot(b.X - nx, b.Y - ny), new Spot(a.X - nx, a.Y - ny));
+                Lay(bent, new Spot(a.X + nx, a.Y + ny), new Spot(b.X + nx, b.Y + ny), new Spot(b.X - nx, b.Y - ny), new Spot(a.X - nx, a.Y - ny));
             }
 
             // What is added where it ends going that way.
             void End(Spot at, Spot way)
             {
-                if (pen.Cap == 1) Lay(Arc(at, new Spot(-way.Y * half, way.X * half), Math.PI, piece));
+                if (pen.Cap == 1) Lay(RoundOnes, Arc(at, new Spot(-way.Y * half, way.X * half), Math.PI, piece));
                 if (pen.Cap == 2) Strip(at, new Spot(at.X + way.X * half, at.Y + way.Y * half), way);
             }
 
@@ -356,20 +452,20 @@ namespace CorelMcp.Host
                 Spot from = new Spot(one.Y * out_, -one.X * out_), to = new Spot(next.Y * out_, -next.X * out_);
                 if (aside > 0) (from, to) = (to, from);
                 Spot a = new Spot(at.X + from.X, at.Y + from.Y), b = new Spot(at.X + to.X, at.Y + to.Y);
-                if (join == 1) Lay(Arc(at, from, Math.Atan2(Math.Abs(aside), along), piece));
+                if (join == 1) Lay(RoundOnes, Arc(at, from, Math.Atan2(Math.Abs(aside), along), piece));
                 else if (join == 0 && 2 <= pen.Limit * pen.Limit * (1 + along))
-                    Lay(at, a, new Spot(at.X + (from.X + to.X) / (1 + along), at.Y + (from.Y + to.Y) / (1 + along)), b);
-                else Lay(at, a, b);
+                    Lay(null, at, a, new Spot(at.X + (from.X + to.X) / (1 + along), at.Y + (from.Y + to.Y) / (1 + along)), b);
+                else Lay(null, at, a, b);
             }
         }
 
-        /// <summary>What lies between a spot and those round it with the clock, the first of them that far from it, on to so far round.</summary>
+        /// <summary>A spot, and those round it with the clock, the first of them that far from it, on to so far round.</summary>
         private static Spot[] Arc(Spot at, Spot first, double round, double piece)
         {
             var pieces = (int)Math.Max(1, Math.Ceiling(round / piece - 1e-6));
-            return Enumerable.Range(0, pieces + 1).Select(n => n * round / pieces).Select(angle => new Spot(
-                at.X + first.X * Math.Cos(angle) + first.Y * Math.Sin(angle), at.Y + first.Y * Math.Cos(angle) - first.X * Math.Sin(angle)))
-                .Concat(new[] { at }).ToArray();
+            return new[] { at }.Concat(Enumerable.Range(0, pieces + 1).Select(n => n * round / pieces).Select(angle => new Spot(
+                at.X + first.X * Math.Cos(angle) + first.Y * Math.Sin(angle), at.Y + first.Y * Math.Cos(angle) - first.X * Math.Sin(angle))))
+                .ToArray();
         }
 
         /// <summary>Which way it is from one spot to the other, as long as one.</summary>

@@ -138,6 +138,10 @@ namespace CorelMcpHost.Tests
         protected const string Lies = "something thin lies along the cut line, and a cut a hair off leaves a part of it: take it away or move it: ";
         protected const string May = "something ends at the cut line, and whether what follows in the bleed looks the same can't be told here: look at it: ";
         protected const string Stops = "some of it goes past the cut line, but not to the bleed's edge: ";
+        protected const string Short = "what goes past the cut line ends before the bleed does, and a cut that is off leaves a white edge: " +
+            "draw it on to the bleed's edge: ";
+        protected const string Pattern = "the edge of a pattern runs along the cut line, and a cut a hair off shows a thin line beside it: " +
+            "move the pattern if that matters: ";
         protected const string Bare = "it has no bleed, and what is printed reaches the edge: ";
 
         public void Dispose()
@@ -208,7 +212,11 @@ namespace CorelMcpHost.Tests
         /// </summary>
         private protected string Cut(PdfMade made, PdfPlan plan = null)
         {
-            var words = new[] { ("ends", Ends), ("changes", Changes), ("line", Lies), ("may change", May), ("stops", Stops), ("bare", Bare) };
+            var words = new[]
+            {
+                ("ends", Ends), ("changes", Changes), ("line", Lies), ("may change", May), ("stops", Stops), ("short", Short), ("pattern", Pattern),
+                ("bare", Bare)
+            };
             var said = Look(made, plan);
             var told = new[] { "problems", "notes" }.SelectMany(key => said[key] == null ? new string[0] :
                 ((JsonArray)said[key]).Select(one => one.AsString()).Where(one => key == "problems" || words.Any(word => one.StartsWith(word.Item2))));

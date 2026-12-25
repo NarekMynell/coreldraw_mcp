@@ -26,14 +26,17 @@ It adds what the add-on can't do from inside:
   crossings, text, a middle that falls out, what the file has and doesn't show, or only links to, and a spline told only by
   the points it goes through, which each program bends its own way between them (told from 0.2 mm on; its size here is the
   one AutoCAD gives it); and with the plate's `thickness` every hole, strip of steel and gap that is narrower, however it
-  lies or bends. Contours nearer than 0.02 mm touch: no table keeps them apart. It is held to what was planned, where the call says it: `size`, `pieces`, `holes`, and `cutLayers`,
-  whose names must be there. A file whose version could name its unit and doesn't is no clean one until `size` or the
-  drawing itself proves its scale; R12 and R14 can't name one, and that is only noted. **`check_dxf`** does it to any
-  DXF, with no CorelDRAW.
+  lies or bends. Contours nearer than 0.02 mm touch: no table keeps them apart. It is held to what was planned, where the
+  call says it: `size`, `pieces`, `holes`, and `cutLayers`, whose names must be there. A file whose version could name its
+  unit and doesn't is no clean one until `size` or the drawing itself proves its scale; R12 and R14 can't name one, and
+  that is only noted. **`check_dxf`** does it to any DXF, with no CorelDRAW.
 - **`export_pdf` for a print shop**: every PDF is read back as a shop does before it takes a job (`check` in the answer).
   Its pages' size and bleed are held to the drawing's and the call's. Along each side of a page it looks at what is seen
-  there, whatever lies over what: what reaches the cut line has to go on into the bleed, the same as it is inside, and
-  nothing thin may lie along the line. It tells how near the rest comes, the colours by kind and named inks by name, fonts
+  there, whatever lies over what: what reaches the cut line has to go on into the bleed, the same as it is inside, and out
+  to its edge (where 10 mm of it stop short that is a problem, less is noted); and nothing thin may lie along the line. A
+  curve that only touches the line doesn't end there. Nor do the things of a pattern, of one size one behind the other:
+  where one of them ends at the line that is noted, for the page is good as long as the next one follows. It tells how near
+  the rest comes, the colours by kind and named inks by name, fonts
   that aren't in the file, the coarsest picture and the thinnest line as they are printed, the most ink, white that prints
   nothing, what is damaged or missing (a picture's data, a drawing, a font, pages, the table of contents), and the PDF/X
   standard the file says it keeps, to which it is held, asked or not. **`check_pdf`** does it to any PDF, with no
@@ -42,7 +45,8 @@ It adds what the add-on can't do from inside:
   does where nobody can tell whether the bleed looks like what is inside. A page that is one picture is looked at in
   squares of 8 dots: where its ground ends at the cut is told from 10 mm on, and in a very coarse one it may go untold.
   Nothing is said of a bit that changed in a JPEG (the format has no sum of its own to tell by), nor of a gradient that
-  fades to white at the cut: one that goes on is taken as one colour. How near text comes is told by the box round it.
+  fades to white at the cut: one that goes on is taken as one colour. A straight end shorter than 20 mm goes untold where
+  a curve passes within a hair of it. How near text comes is told by the box round it.
 - **A look through a file holds nothing up**, whatever is in the file. It ends with the call it is for, after 120 s (or
   sooner, when a call may take less) and once it needs more than 1 GB of memory; one that doesn't end by itself is ended
   from outside. With what the last clearing left over, the server held 1.5 GB at most, and a second later 0.3 GB.
@@ -195,6 +199,7 @@ names) as a client does, takes a minute or two, and leaves its numbers, and what
 | `contours.py` | What `check_dxf` finds too thin in random plates, or touching, and their sizes and metres of cut, to shapely |
 | `drawings.py` | How large and how long it makes random lines, arcs, ellipses, splines of every kind and blocks in blocks, in every version and unit, to ezdxf and scipy |
 | `edges.py` | What `check_pdf` says of the cut line of random pages, to how MuPDF and PDFium draw them |
+| `patterns.py` | What it says of random pages full of stripes, bricks, confetti and ten more: nothing bad of one that goes on through the bleed, and every side of one that is cut off at the line or within the bleed |
 | `pictures.py` | What it says of the data of random pictures in every packing: whole, cut off, a few bytes changed |
 | `pdfs.py` | What it makes of other people's PDFs, to MuPDF: 7 that CorelDRAW 12 to 2026 had made, 6 of Word's, a scanner's and ReportLab's, 1,134 of Mozilla's pdf.js |
 | `harm.py` | Small PDFs and DXFs that say very much: each is looked through or given up in the time a call may take and in its room, and at once when the call is taken back |

@@ -20,6 +20,14 @@ namespace CorelMcpHost.Tests
                    FormattableString.Invariant($"{-by} {-bow} {-bow} {-by} 0 {-by} c {bow} {-by} {by} {-bow} {by} 0 c h ");
         }
 
+        /// <summary>The same in so many drawn lines, one of which lies along the foot of it.</summary>
+        private static string Sided(double by, int sides)
+        {
+            return string.Concat(Enumerable.Range(0, sides).Select(i => (2 * i + 1) * Math.PI / sides - Math.PI / 2).Select((angle, i) =>
+                FormattableString.Invariant($"{by / Math.Cos(Math.PI / sides) * Math.Cos(angle):0.####} {by / Math.Cos(Math.PI / sides) * Math.Sin(angle):0.####} ") +
+                (i == 0 ? "m " : "l "))) + "h ";
+        }
+
         [Theory]
         [InlineData("0 0 90 50 re f", AllRound)]
         [InlineData("-3 -3 96 53 re f", "top from 0 to 90 mm")]
@@ -165,30 +173,150 @@ namespace CorelMcpHost.Tests
         }
 
         [Fact]
-        public void A_circle_is_judged_where_it_really_is()
+        public void A_bend_that_only_touches_the_line_does_not_end_there()
         {
-            string At(double x, double y) => FormattableString.Invariant($"1 0 0 0 k q 1 0 0 1 {x} {y} cm ") + Round(20) + "f Q";
-            // It touches the line in one place, and only there it is told; the box round it lies along 40 mm.
-            var told = All(Look(Card(At(45, 20))));
-            Assert.StartsWith(Ends + "bottom from 4", told);
-            Assert.DoesNotContain(";", told);
-            Assert.EndsWith("to 46 mm", told);
-            Assert.Equal("", All(Look(Card(At(45, 22))))); // near it
-            Assert.Null(Look(Card(At(45, 5)))["problems"]); // across it, and out of the bleed
+            // Its foot so far past the bottom's cut line, or before it; in the ink that is set, or as a line round it.
+            string At(double past, string round, double by = 20, string paint = "f") =>
+                Cut(Card("1 0 0 0 k 1 0 0 0 K " + FormattableString.Invariant($"q 1 0 0 1 45 {by - past} cm ") + round + paint + " Q"));
+            foreach (var past in new[] { -2, -0.5, -0.33, -0.05, 0, 0.02, 0.2, 0.5, 1, 2, 2.9, 15 })
+                foreach (var paint in new[] { "f", "0.1 w S", "4 w S", "1 j 4 w S", "W n -45 -45 90 90 re f" })
+                {
+                    Assert.Equal((past, paint, ""), (past, paint, At(past, Round(20), 20, paint)));
+                    Assert.Equal((past, paint, ""), (past, paint, At(past, Sided(20, 48), 20, paint)));
+                }
+            Assert.Equal("", Cut(Card(Blue + "0 0 0 1 k q 1 0 0 1 45 20 cm " + Round(20) + "f Q"))); // nor does what lies round it begin
+            // One that is so large that it goes along the line for long is as good as straight; and so is one with corners that are seen.
+            Assert.Equal("", At(0, Round(180), 180));
+            Assert.StartsWith("ends bottom from 3", At(0, Round(250), 250));
+            Assert.StartsWith("ends bottom from 3", At(0, Sided(250, 400), 250));
+            Assert.Equal("ends bottom from 41 to 49 mm", At(0, Sided(20, 16)));
+            Assert.Equal("ends bottom from 37 to 53 mm", At(0, Sided(20, 8)));
+            // Of a rectangle with round corners it is the side, however its corners are drawn, and of one with a hump where that isn't.
+            Assert.Equal("ends", Cut(Card("1 0 0 0 k 0 10 m 0 30 l 0 32 2 34 4 34 c 20 34 l 20 6 l 4 6 l 2 6 0 8 0 10 c h f")));
+            Assert.Equal("ends", Cut(Card("1 0 0 0 k 0 10 m 0 30 l 0.08 30.78 l 0.3 31.53 l 0.67 32.22 l 1.17 32.83 l 1.78 33.33 l 2.47 33.7 l " +
+                                          "3.22 33.92 l 4 34 l 20 34 l 20 10 l h f")));
+            Assert.Equal("ends left from 5 to 15 mm; left from 25 to 40 mm", Cut(Card("1 0 0 0 k 0 5 m 0 15 l 6 18 6 22 0 25 c 0 40 l 20 40 l 20 5 l h f")));
+            // Points on a straight side make no bend of it, one a hair aside neither.
+            Assert.Equal("ends", Cut(Card("1 0 0 0 k 0 10 m 0 13 l 0 16 l 0.002 19 l 0 22 l 0 25 l 0 28 l 0 30 l 20 30 l 20 10 l h f")));
+            // What a pen adds round its corner or its end is no bend on the side of the line itself: a frame may cut it off there.
+            string Framed(string line) => Cut(Card("1 0 0 0 K q 0 0 90 50 re W n 8 w " + line + " S Q"));
+            Assert.Equal("ends left from 14 to 44 mm", Framed("1 j 0 14 m 0 40 l 30 40 l"));
+            Assert.Equal("ends left from 16 to 24 mm", Framed("1 J 0 20 m 30 20 l"));
+            // A row of them that all touch it, one by the other, is an edge of its own.
+            Assert.StartsWith("ends bottom from ", Cut(Card("1 0 0 0 k " + string.Concat(Enumerable.Range(0, 45).Select(i => "q 1 0 0 1 " + (1 + 2 * i) + " 1 cm " + Round(1) + "f Q ")))));
         }
 
         [Fact]
-        public void What_goes_only_some_way_into_the_bleed_is_noted()
+        public void What_goes_only_some_way_into_the_bleed_is_told()
         {
-            var said = Look(Card("1 0 0 0 k -1 10 20 20 re f"));
-            Assert.Equal("", All(said));
-            Assert.Equal(Stops + "1 mm left from 10 to 30 mm", All(said, "notes"));
+            string Told(string drawing, PdfPlan plan = null, string boxes = null) => Cut(Card("1 0 0 0 k " + drawing, boxes: boxes), plan);
+            Assert.Equal(Short + "1 mm left from 10 to 30 mm", All(Look(Card("1 0 0 0 k -1 10 20 20 re f"))));
             // What goes farthest is what a cut that is off meets, whatever ends before it.
-            said = Look(Card("1 0 0 0 k -2 10 20 20 re f 0 15 10 5 re f"));
+            Assert.Equal("short 2 mm", Told("-2 10 20 20 re f 0 15 10 5 re f"));
+            Assert.Equal("short 2 mm left from 10 to 20 mm; 1 mm left from 20 to 30 mm", Told("-2 10 20 10 re f -1 20 20 10 re f"));
+            // A little of it is noted: 6 mm, though not where there is as much again beside it, unless that ends elsewhere.
+            Assert.Equal("stops 1 mm left from 10 to 16 mm", Told("-1 10 20 6 re f"));
+            Assert.Equal("short 0.9 mm left from 10 to 16 mm; 1.1 mm left from 24 to 30 mm", Told("-0.92 10 20 6 re f -1.08 24 20 6 re f"));
+            Assert.Equal("stops 1 mm left from 10 to 16 mm; 2 mm left from 24 to 30 mm", Told("-1 10 20 6 re f -2 24 20 6 re f"));
+            // As far as was asked for is enough, or as shops ask for when nobody did; and more than that need only be there.
+            const string wide = "/TrimBox [14.173 14.173 255.118 147.402] /BleedBox [0 0 272.126 158.74]"; // 5 mm on the left and at the foot
+            Assert.Equal("", Told("-2 10 20 20 re f", new PdfPlan { Bleed = 2 }));
+            Assert.Equal("", Told("-1.85 10 20 20 re f", new PdfPlan { Bleed = 2 }));
+            Assert.Equal("short 1.7 mm", Told("-1.7 10 20 20 re f", new PdfPlan { Bleed = 2 }));
+            Assert.Equal("stops 3 mm left from 8 to 28 mm", Told("-1 10 20 20 re f", null, wide));
+            Assert.Equal("short 2 mm left from 8 to 28 mm", Told("0 10 20 20 re f", null, wide));
+            Assert.Equal("", Told("-1 10 20 20 re f", new PdfPlan { Bleed = 3 }, wide));
+            Assert.EndsWith("short 3 mm left from 8 to 28 mm", Told("-1 10 20 20 re f", new PdfPlan { Bleed = 5 }, wide));
+            // Where something is seen again farther out nobody meets paper.
+            Assert.Equal("", Told("-1 10 20 20 re f -3 10 1.5 20 re f"));
+            Assert.Equal("short 1 mm left from 10 to 20 mm", Told("-1 10 20 20 re f -3 20 1.5 10 re f"));
+        }
+
+        /// <summary>Things as large as that, so far from one to the next; those of every second row are moved by so much.</summary>
+        private static string Many(double wide, double high, double across, double up, double x, double y, double moved = 0, double to = 1000)
+        {
+            var many = "";
+            for (var row = 0; y + row * up < 60; row++)
+                for (var at = x + (row % 2) * moved; at < 100 && at + wide <= to; at += across)
+                    many += FormattableString.Invariant($"{at:0.###} {y + row * up:0.###} {wide} {high} re ");
+            return many + "f ";
+        }
+
+        [Theory]
+        // bricks on grey: an edge of every second row at the line, or by it; all of them on white
+        [InlineData("0 0 0 0.2 k -3 -3 96 56 re f 0 0.8 0.8 0 k ", 11, 4, 12, 5, -11, -4, 6, "pattern left from 6 to 10 mm; left from 16 to 20 mm; ")]
+        [InlineData("0 0 0 0.2 k -3 -3 96 56 re f 0 0.8 0.8 0 k ", 11, 4, 12, 5, -10.7, -4, 6, "pattern left from 6 to 10 mm; left from 16 to 20 mm; ")]
+        [InlineData("0 0.8 0.8 0 k ", 11, 4, 12, 5, -11, -4, 6, "pattern left from 6 to 10 mm; left from 16 to 20 mm; ")]
+        // a chessboard of 5 mm that goes on, and stripes across; stripes with less between them than the bleed is wide, and with more
+        [InlineData("0 0 0 1 k ", 5, 5, 10, 5, -5, -5, 5, "pattern left from 0 to 50 mm; right from 0 to 50 mm; ")]
+        [InlineData("0 0 0 1 k ", 4, 56, 6, 60, -4.2, -3, 0, "pattern left from 0 to 50 mm")]
+        [InlineData("0 0 0 1 k ", 4, 56, 8, 60, -0.2, -3, 0, "pattern left from 0 to 50 mm")]
+        [InlineData("0 0 0 1 k ", 4, 56, 8, 60, -1.2, -3, 0, "stops 1.2 mm left from 0 to 50 mm")]
+        // and thin lines, one of which nearly always lies there
+        [InlineData("0 0 0 1 k ", 0.3, 56, 2, 60, -2.1, -3, 0, "pattern left from 0 to 50 mm")]
+        public void A_pattern_ends_where_it_does_as_long_as_it_goes_on(string before, double wide, double high, double across, double up, double x,
+            double y, double moved, string told)
+        {
+            var said = Look(Card(before + Many(wide, high, across, up, x, y, moved)));
             Assert.Equal("", All(said));
-            Assert.EndsWith(": 2 mm left from 10 to 30 mm", All(said, "notes"));
-            said = Look(Card("1 0 0 0 k -2 10 20 10 re f -1 20 20 10 re f"));
-            Assert.Equal(Stops + "2 mm left from 10 to 20 mm; 1 mm left from 20 to 30 mm", All(said, "notes"));
+            Assert.Contains(told, Cut(Card(before + Many(wide, high, across, up, x, y, moved))));
+        }
+
+        [Fact]
+        public void What_makes_a_pattern_is_how_large_its_things_are()
+        {
+            string Told(string drawing) => Cut(Card(drawing));
+            // Stripes of 9 mm side by side, each in another colour, or a hair wider; the frame that cuts them off doesn't matter.
+            string Rainbow(double at, double wider = 0) => string.Concat(Enumerable.Range(0, 12).Select(i => FormattableString.Invariant(
+                $"0 {0.1 * (i % 7) + 0.2:0.0} {(i % 2 == 0 ? 0.9 : 0.1)} 0 k {at + 9 * i} -30 {9 + wider * (i % 2)} 110 re f ")));
+            Assert.Equal("pattern left from 0 to 50 mm; right from 0 to 50 mm", Told(Rainbow(-9)));
+            Assert.Equal("pattern left from 0 to 50 mm; right from 0 to 50 mm", Told("q -3 -3 96 56 re W n " + Rainbow(-9, 0.04) + "Q"));
+            Assert.StartsWith("changes left from 0 to 50 mm", Told("0 0 0 1 k -3 -3 10 56 re f " + Rainbow(0).Replace(" 9 110 re", " 8 110 re")));
+            // Aslant by 6 degrees they are cut off anywhere.
+            Assert.Equal("", Told("0 0 0 1 k q 0.99452 0.10453 -0.10453 0.99452 45 0 cm " + Many(4, 200, 9, 300, -80, -70, to: 90) + "Q"));
+            // Three side by side that end by the cut were put there; five are a pattern, and so are three that go on past it elsewhere.
+            string Row(int count, double last) => "0 0 0 1 k " + Many(10, 20, 15, 100, last - 10 - 15 * (count - 1), 10, to: last + 1);
+            Assert.Equal("ends right from 10 to 30 mm, 0.3 mm before it", Told(Row(3, 89.7)));
+            Assert.Equal("ends right from 10 to 30 mm, 0.3 mm before it", Told(Row(4, 89.7)));
+            Assert.Equal("pattern right from 10 to 30 mm", Told(Row(5, 89.7)));
+            Assert.Equal("pattern right from 10 to 30 mm", Told(Row(3, 89.7) + "-4 10 10 20 re f"));
+            Assert.Equal("ends right from 10 to 30 mm", Told(Row(6, 90))); // where the page is cut to a hair nobody's pattern ends
+            Assert.Equal("ends right from 10 to 30 mm, 0.3 mm past it", Told(Row(3, 90.3)));
+            // The lines of a table are none, however many; those that go on past the cut are.
+            string Table(double from, double step) => "0 0 0 1 K 0.2 w " + string.Concat(Enumerable.Range(0, 12).Select(i =>
+                FormattableString.Invariant($"{from + step * i} 0 m {from + step * i} 50 l S ")));
+            Assert.Equal("line right from 0 to 50 mm", Told(Table(2, 8)));
+            Assert.Equal("pattern right from 0 to 50 mm", Told(Table(-2.5, 92.5 / 11)));
+            // What begins by the cut is followed by the next one as far on as it is from one to the other: past the bleed, or in it.
+            Assert.Equal("pattern right from 0 to 50 mm", Told("0 0 0 1 k " + Many(0.6, 56, 3.4, 100, 1.15, -3, to: 91)));
+            Assert.Equal("line right from 0 to 50 mm", Told("0 0 0 1 k " + Many(0.6, 56, 3.2, 100, 3.15, -3, to: 91)));
+        }
+
+        [Theory]
+        // drawn as far as the page is cut, or a mm more; with stripes, though they would have ended there themselves
+        [InlineData(5, 5, 10, 5, 0, 0, 5, 90, "ends left from 0 to 5 mm; left from 10 to 15 mm; ")]
+        [InlineData(5, 5, 10, 5, -1, -1, 5, 91, "short 1 mm left from 0 to 4 mm; 1 mm left from 9 to 14 mm; ")]
+        [InlineData(4, 56, 6, 60, 0, -3, 0, 1000, "ends left from 0 to 50 mm")]
+        [InlineData(4, 56, 8, 60, 0, -3, 0, 1000, "ends left from 0 to 50 mm")]
+        [InlineData(4, 56, 5, 60, -1, -3, 0, 1000, "short 1 mm left from 0 to 50 mm")]
+        // two of them are no pattern
+        [InlineData(20, 20, 30, 30, 0, 10, 0, 60, "ends; left from 40 to 50 mm")]
+        public void One_that_does_not_go_on_ends_as_anything_else(double wide, double high, double across, double up, double x, double y, double moved,
+            double to, string told)
+        {
+            Assert.StartsWith(told, Cut(Card("0 0 0 1 k " + Many(wide, high, across, up, x, y, moved, to))));
+        }
+
+        [Fact]
+        public void What_only_looks_as_a_pattern_does_is_none()
+        {
+            // The frame cuts it off, not its own edge; and what is of another size.
+            var many = Many(11, 4, 12, 5, -11, -4, 6);
+            Assert.StartsWith("ends left from 1 to 5 mm; left from 11 to 15 mm; ", Cut(Card("0 0 0 1 k q 0 0 90 50 re W n " + many + " Q")));
+            Assert.StartsWith("ends left from 2 to 5 mm; left from 11 to 15 mm; ", Cut(Card("0 0 0 1 k q 0 2 m 0 48 l 90 48 l 90 0 l h W n " + many + " Q")));
+            const string odd = "0 10 11 20 re f ";
+            Assert.Equal("ends", Cut(Card("0 0 0 1 k " + Many(11.4, 4, 24, 40, 24, 2) + odd)));
+            Assert.DoesNotContain("ends", Cut(Card("0 0 0 1 k " + Many(11, 4, 12, 40, -12, 2) + odd))); // but this is one
         }
 
         [Fact]
@@ -235,9 +363,9 @@ namespace CorelMcpHost.Tests
         [InlineData("-2 10 1 20 re f", "")]
         [InlineData("-3 10 40 20 re f 0 0 0 1 k -3 10 1.5 20 re f", "")]
         // where something ends that nobody sees, nothing does
-        [InlineData("-0.8 10 40 20 re f /None gs -0.95 10 40 20 re f", "stops 0.8 mm")]
+        [InlineData("-0.8 10 40 20 re f /None gs -0.95 10 40 20 re f", "short 0.8 mm")]
         // what ends aslant there is one
-        [InlineData("20 5 m -0.6 5 l -1.6 30 l 20 30 l h f", "stops 0.6 to 1.6 mm left from 5 to 30 mm")]
+        [InlineData("20 5 m -0.6 5 l -1.6 30 l 20 30 l h f", "short 0.6 to 1.6 mm left from 5 to 30 mm")]
         [InlineData("20 5 m -0.6 5 l -0.6 12 l -2.1 12 l -2.1 20 l 20 20 l h f", "stops 0.6 mm left from 5 to 12 mm; 2.1 mm left from 12 to 20 mm")]
         public void Any_form_ends_where_it_does(string drawing, string told)
         {
@@ -266,7 +394,7 @@ namespace CorelMcpHost.Tests
         [InlineData("0.1 w -0.7 10 m -0.7 30 l S", "")]
         // in an ink of its own a thin one is for a plotter, a thick one is a line as any other
         [InlineData("/Cut CS 1 SCN 1.005 w 0 10 m 0 30 l S", "")]
-        [InlineData("/Cut CS 1 SCN 1.02 w 0 10 m 0 30 l S", "stops 0.5 mm")]
+        [InlineData("/Cut CS 1 SCN 1.02 w 0 10 m 0 30 l S", "short 0.5 mm")]
         [InlineData("/Cut CS 1 SCN 3 w 1.5 10 m 1.5 30 l S", "ends")]
         public void A_line_ends_where_its_pen_leaves_off(string drawing, string told)
         {

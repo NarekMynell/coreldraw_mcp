@@ -26,15 +26,20 @@ from common import WORK, Server, receipt, side_by_side
 from pages import BLEED, FINE, PT, Flat, Pdf, Scene
 
 PARTS = [("drawn", seed, 55) for seed in range(1, 9)] + [("flat", seed, 110) for seed in range(9, 13)]
-SAYS = {
+PROBLEMS = {
     "what reaches the cut line": "ends",
     "past the cut line lies": "changes",
     "something thin lies": "line",
+    "what goes past the cut line ends": "short",
+}
+NOTES = {
     "some of it goes past": "stops",
+    "the edge of a pattern runs": "pattern",
     "something ends at the cut line": "may change",
     "it has no bleed, and what": "bare",
 }
 SIDES = ["left", "right", "bottom", "top"]
+PLACE = r"(?:([\d.]+)(?: to ([\d.]+))? mm )?(left|right|bottom|top) from (-?\d+) to (-?\d+) mm"
 
 pymupdf.TOOLS.set_aa_level(0)
 pymupdf.TOOLS.set_icc(False)
@@ -43,16 +48,76 @@ pymupdf.TOOLS.mupdf_display_warnings(False)
 
 
 def told(answer):
-    """What is said of the cut line: of each kind (side, from, to) in mm; and the kinds of which only the worst are named."""
+    """
+    What is said of the cut line: of each kind (side, from, to, how far past it) in mm; and the kinds of which only the worst are
+    named.
+    """
     places, cut = {}, set()
-    for one in answer.get("problems", []) + answer.get("notes", []):
-        for begins, kind in SAYS.items():
-            if one.startswith(begins):
-                for side, low, high in re.findall(r"(left|right|bottom|top) from (-?\d+) to (-?\d+) mm", one):
-                    places.setdefault(kind, []).append((SIDES.index(side), int(low), int(high)))
-                if re.search(r" and \d+ more", one):
-                    cut.add(kind)
+    for says, begin in ((answer.get("problems", []), PROBLEMS), (answer.get("notes", []), NOTES)):
+        for one in says:
+            for begins, kind in begin.items():
+                if one.startswith(begins):
+                    for past, most, side, low, high in re.findall(PLACE, one):
+                        far = (float(past), float(most or past)) if past else None
+                        places.setdefault(kind, []).append((SIDES.index(side), int(low), int(high), far))
+                    if re.search(r" and \d+ more", one):
+                        cut.add(kind)
     return places, cut
+
+
+def curves(parts):
+    """Points close together along all that is bent in what a page is drawn with: outlines, frames, the round ends of lines."""
+    found = []
+    for part in parts:
+        outlines = [outline for outline, _ in part["frames"]] + ([part["outline"][0]] if "outline" in part else [])
+        half = part["width"] / 2 if part["kind"] == "line" else 0
+        for outline in outlines:
+            aside = [half, -half] if half and outline is part["outline"][0] else [0]
+            here = None
+            for word, points in outline:
+                if word == "c":
+                    t = np.linspace(0, 1, 6000)[:, None]
+                    a, b, c, d = (np.array(one, float) for one in [here, *points])
+                    on = (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t**2 * c + t**3 * d
+                    way = np.gradient(on, axis=0)
+                    way /= np.maximum(np.hypot(*way.T), 1e-12)[:, None]
+                    found += [on + by * way[:, ::-1] * [1, -1] for by in aside]
+                here = points[-1] if points else here
+        if half and 1 in (part["cap"], part["join"]):
+            round_ = np.linspace(0, 2 * math.pi, 6000)
+            on = half * np.stack([np.cos(round_), np.sin(round_)], 1)
+            found += [on + points[-1] for word, points in part["outline"][0] if points and word != "c"]
+        found += curves(part.get("parts", []))
+    return found
+
+
+def bent(scene, deep):
+    """
+    Where bends pass along each side as it is shown, laid out as `strips` is: between the middle of a dot and that of the next
+    one farther out.
+    """
+    points = np.concatenate([*curves(scene.parts), np.full((1, 2), 1e6)])
+    (x, y), w, h = points.T, scene.w, scene.h
+    x, y = {0: (x, y), 90: (y, w - x), 180: (w - x, h - y), 270: (h - y, x)}[scene.turn]
+    if scene.turn in (90, 270):
+        w, h = h, w
+    sides = []
+    for along, past, long in ((y, -x, h), (y, x - w, h), (x, -y, w), (x, y - h, w)):
+        there = np.zeros((round(long * FINE), round((deep + BLEED) * FINE)), bool)
+        r, c = np.floor(along * FINE).astype(int), np.floor((past + deep) * FINE - 0.5).astype(int)
+        inside = (r >= 0) & (r < there.shape[0]) & (c >= 0) & (c < there.shape[1])
+        there[r[inside], c[inside]] = True
+        sides.append(there)
+    return sides
+
+
+def grown(there, along, across):
+    """The same with so many dots more on every side."""
+    more = there.copy()
+    for i in range(-along, along + 1):
+        for j in range(-across, across + 1):
+            more |= np.roll(there, (i, j), (0, 1))
+    return more
 
 
 def strips(scene, data, deep, google=False):
@@ -125,12 +190,24 @@ def near(long, shift, alike):
 INSIDE = 0.7  # mm looked at inside the cut
 
 
-def judged(real, own, surely):
+def lasting(places, least):
+    """Of places those with so many mm of them one beside the other, no farther than 2 mm apart."""
+    left = np.zeros_like(places)
+    for low, high in stretches(places, 2, 0):
+        there = slice(round(low * FINE), round(high * FINE))
+        if places[there].sum() / FINE >= least:
+            left[there] = places[there]
+    return left
+
+
+def judged(real, own, bends, surely):
     """
     What is wrong at each place along a side, by kind, as it is drawn (`real`) and with each thing in a colour of its own
-    (`own`): what is surely so has to be told, and nothing may be told that isn't perhaps so.
+    (`own`): what is surely so has to be told, and nothing may be told that isn't perhaps so. Where bends only touch a line
+    nothing ends, unless they run along it for 20 mm. And how far past the cut what goes past it ends.
     """
     long = real.shape[0]
+    bends, long_bend = (grown(bends, 2, 1), 26) if surely else (grown(bends, 1, 0), 10)
 
     def row(mm):
         return round((mm + INSIDE) * FINE)
@@ -144,17 +221,21 @@ def judged(real, own, surely):
 
     first, last = (row(-0.4), row(0.4)) if surely else (row(-0.6), row(0.6) - 1)
     bend = 1.4 if surely else 0.6  # how aslant something may go on
-    broken, others = np.zeros(long, bool), np.zeros(long, bool)
+    broken, others, touched = (np.zeros(long, bool) for _ in range(3))
     shift = max(1, math.ceil(19 * bend))
     for r in range(first, last):
-        broken |= ~near(long, shift, lambda i, j, r=r: ~differ(i, j, r, r + 1))
+        breaks = ~near(long, shift, lambda i, j, r=r: ~differ(i, j, r, r + 1))
+        broken |= breaks & ~bends[:, r]
+        touched |= breaks & bends[:, r]
         if not surely:
             others |= ~near(long, shift, lambda i, j, r=r: apart(own[i, r], own[j, r + 1]) <= 0.02)
+    broken |= lasting(touched, long_bend)
     every = np.arange(long)
     if surely:
         inside, past = real[:, first], real[:, last]
         steady = broken & (white(inside) == white(real[:, row(-0.6)]))
-        steady &= (apart(inside, real[:, row(-0.6)]) < 0.05) & (apart(past, real[:, row(0.55)]) < 0.05)
+        for one, rows in ((inside, range(row(-0.6), first)), (past, range(last + 1, row(0.55) + 1))):
+            steady &= np.logical_and.reduce([apart(one, real[:, r]) < 0.05 for r in rows])
         change = steady & differ(every, every, first, last)
         wrong = {
             "ends": change & ~white(inside) & white(past),
@@ -173,27 +254,40 @@ def judged(real, own, surely):
         about = {"ends": ends, "changes": changes, "line": line}
         wrong = {kind: broken & near(long, 3, lambda i, j, what=what: what[j]) for kind, what in about.items()}
         wrong["may change"] = others | broken
+        wrong["pattern"] = broken
 
-    # What goes past the cut and ends in the bleed: color here, paper there, and nothing alike near.
-    goes, edge = np.zeros(long, bool), real.shape[1] - 1
+    # What goes past the cut and ends in the bleed: color here, paper there, and nothing alike near. The check looks there every
+    # 0.25 mm, and takes what ends between two of its lines for a bend where any passes there.
+    goes, touched, edge, far = np.zeros(long, bool), np.zeros(long, bool), real.shape[1] - 1, np.full(long, np.nan)
+    bends = grown(bends, 0, 4) if surely else bends
     shift = max(1, math.ceil(5.7 * bend))
     for r in range(*((row(0.6), row(BLEED - 0.3)) if surely else (row(0.4), row(BLEED - 0.05) - 1))):
         here, paper = ~white(real[:, r]), white(real[:, r + 1])
         if surely:  # no thin line that only lies there, nor a thin white one
             here &= apart(real[:, r], real[:, r - 6]) < 0.05
             paper &= white(real[:, min(r + 7, edge)])
-        goes |= here & paper & ~near(long, shift, lambda i, j, r=r: ~differ(i, j, r, r + 1))
+        ends = here & paper & ~near(long, shift, lambda i, j, r=r: ~differ(i, j, r, r + 1))
         if not surely:  # what a picture's soft edge hides is seen where it is in one colour
             soft = near(long, shift, lambda i, j, r=r: apart(own[i, r], own[j, r + 1]) <= 0.02)
-            goes |= ~white(real[:, r - 4]) & white(real[:, min(r + 6, edge)]) & ~soft
-    wrong["stops"] = goes & np.logical_and.reduce([~white(real[:, row(mm)]) for mm in (0.4, 0.5, 0.6)]) if surely else goes
+            ends |= ~white(real[:, r - 4]) & white(real[:, min(r + 6, edge)]) & ~soft
+        goes |= ends & ~bends[:, r]
+        touched |= ends & bends[:, r]
+        far[ends] = (r + 1) / FINE - INSIDE
+    goes |= lasting(touched, long_bend)
+    # Where something is seen again by the bleed's edge nothing is missing there.
+    empty = [white(real[:, row(BLEED - mm)]) for mm in (0.3, 0.25, 0.2, 0.15, 0.1)]
+    goes &= np.logical_and.reduce(empty) if surely else np.logical_or.reduce(empty)
+    if surely:
+        goes &= np.logical_and.reduce([~white(real[:, row(mm)]) for mm in (0.4, 0.5, 0.6)])
+    wrong["stops"] = wrong["short"] = goes
     wrong["bare"] = np.logical_and.reduce([~white(real[:, row(mm)]) for mm in ((-0.5, -0.55, -0.45) if surely else (-0.5,))])
 
     # Where a picture itself turns white: from there on all is white, whatever is one with the other.
     pale = white(real)
     turns = np.where(pale.all(1), 0, np.where(pale[:, -1], pale.shape[1] - np.argmin(pale[:, ::-1], 1), 0)) / FINE - INSIDE
     wrong["own ends"], wrong["own stops"] = (turns > -0.65) & (turns < 0.8), (turns > 0.3) & (turns < BLEED)
-    return wrong
+    wrong["own short"] = wrong["own stops"]
+    return wrong, far
 
 
 def stretches(places, gap, least):
@@ -206,7 +300,7 @@ def stretches(places, gap, least):
 def untold(places, low, high, have):
     """How many mm of those places in a stretch nothing that is told covers; whole mm are told."""
     left = places.copy()
-    for _, start, end in have:
+    for _, start, end, _ in have:
         left[max(0, int((start - 0.7) * FINE)) : int((end + 0.7) * FINE)] = False
     return left[int(low * FINE) : int(high * FINE)].sum() / FINE
 
@@ -214,13 +308,23 @@ def untold(places, low, high, have):
 def compared(scene, answer, real, own):
     """What is said of a page against how it is drawn."""
     says, cut = told(answer)
-    wrong = []
+    wrong = [] if answer["clean"] == (not answer.get("problems")) else ["it says that it is clean, and names problems"]
     # Something else half a mm past it, or something thin along it: a hair nearer or farther it is the other.
-    also = {"changes": ["line"], "line": ["changes"]}
-    for side, name in enumerate(SIDES):
-        surely, perhaps = judged(real[side], own[side], True), judged(real[side], own[side], False)
+    also = {"changes": ["line"], "line": ["changes"], "stops": ["short"]}
+    for side, (name, bends) in enumerate(zip(SIDES, bent(scene, INSIDE), strict=True)):
+        (surely, sure), (perhaps, maybe) = (judged(real[side], own[side], bends, one) for one in (True, False))
+        # What falls short of the bleed is a problem when 10 mm of it do, all as far out.
+        for _, low, high, (past, most) in (one for kind in ("stops", "short") for one in says.get(kind, []) if one[0] == side):
+            if [side, low, high, (past, most)] in [list(one) for one in says.get("short", [])]:
+                much = (perhaps["short"] & (maybe > past - 0.35) & (maybe < most + 0.35)).sum() / FINE
+                if much < 9 and not perhaps["own short"].sum() / FINE > 9:
+                    wrong.append(f"not a problem: {name} from {low} to {high}, {past} mm past; {much:.1f} mm of it")
+            elif most < BLEED - 0.25 and not cut:
+                much = (surely["stops"] & (sure > past - 0.1) & (sure < past + 0.1)).sum() / FINE
+                if much > 11:
+                    wrong.append(f"a problem: {name} from {low} to {high}, {past} mm past; {much:.1f} mm of it")
         for kind in ["ends", "changes", "line", "stops"] if scene.bleed else ["bare"]:
-            ways = [kind, *also.get(kind, []), *(["may change"] if scene.odd and kind in also else [])]
+            ways = [kind, *also.get(kind, []), *(["may change"] if scene.odd and kind in ("changes", "line") else [])]
             if cut.intersection(ways):
                 continue
             have = [one for way in ways for one in says.get(way, []) if one[0] == side]
@@ -229,12 +333,13 @@ def compared(scene, answer, real, own):
                 if untold(surely[kind], low, high, have) > 1.2:
                     wrong.append(f"untold: {kind} {name} from {low:.1f} to {high:.1f}; told {have}")
         for kind, places in says.items():
-            for where, low, high in places:
+            for where, low, high, _ in places:
                 if where != side:
                     continue
                 start, end = max(0, int((low - 0.6) * FINE)), int((high + 0.6) * FINE)
-                there = perhaps[kind] | (perhaps["own " + kind] if kind in ("ends", "stops") and high - low >= 9 else False)
-                there = there[start:end]
+                there = perhaps[kind][start:end]
+                if kind in ("ends", "stops", "short") and high - low >= 9:
+                    there = there | perhaps["own " + kind][start:end]
                 at = np.flatnonzero(there) / FINE
                 if len(at) / FINE < (0.05 if high - low <= 3 else 0.7):
                     wrong.append(f"not so: {kind} {name} from {low} to {high}")
@@ -263,7 +368,7 @@ def compared_flat(answer, real, square):
         after = gone.shape[1] - np.argmin(gone[:, ::-1], 1)  # from where on it is white
         past = (inner + (first + after) / 2) / FINE - DEEP
         sharp = (ground > 0.08) & (after - first <= 3) & gone[:, -1]
-        for kind, low, high in (("ends", -0.3, 0.3), ("stops", 0.7, BLEED - 0.4)):
+        for kind, low, high in (("ends", -0.3, 0.3), ("short", 0.7, BLEED - 0.4)):
             have = [one for one in says.get(kind, []) if one[0] == side]
             here = sharp & (past > low) & (past < high)
             for start, end in stretches(here, 0.01, 12 + 2 * square):
@@ -274,9 +379,9 @@ def compared_flat(answer, real, square):
         # does is sure; nor is it along the side.
         ink = dark > 0.02
         final = np.where(ink.any(1), many - np.argmax(ink[:, ::-1], 1), 0) / FINE - DEEP
-        bounds = {"ends": (-0.6, 0.6), "stops": (0.4, BLEED)}
+        bounds = {"ends": (-0.6, 0.6), "stops": (0.4, BLEED), "short": (0.4, BLEED)}
         for kind, places in says.items():
-            for where, low, high in places:
+            for where, low, high, _ in places:
                 if where == side:
                     least, most = bounds.get(kind, (99, -99))
                     less = min(square, (high - low) / 4)

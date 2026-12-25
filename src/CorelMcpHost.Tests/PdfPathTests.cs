@@ -36,8 +36,9 @@ namespace CorelMcpHost.Tests
         /// <summary>Whether a place lies in one of the strips a pen leaves, which all run the same way round.</summary>
         private static bool Covers(PdfPath path, PdfPen pen, double x, double y)
         {
-            bool IsIn(Spot[] strip)
+            bool IsIn(PdfContour contour)
             {
+                var strip = contour.Spots;
                 var round = 0;
                 for (int i = 0, j = strip.Length - 1; i < strip.Length; j = i++)
                 {

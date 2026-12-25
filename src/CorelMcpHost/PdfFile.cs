@@ -6,20 +6,22 @@ using System.Text;
 
 namespace CorelMcp.Host
 {
-    /// <summary>A page: its boxes in its own points, and how many mm one of these is.</summary>
+    /// <summary>A page: its boxes in points as it is shown, whatever unit it is drawn in.</summary>
     internal sealed class PdfPage
     {
+        /// <summary>How many mm a point is.</summary>
+        public const double Mm = 25.4 / 72;
+
         public PdfDict Dict;
         public PdfDict Resources;
 
         /// <summary>All of it; what it is cut to, all of it too when the file names nothing; what is printed round that.</summary>
         public Box Media, Trim, Bleed;
 
-        /// <summary>The file says where it is cut.</summary>
-        public bool Named;
-        public double Mm;
+        /// <summary>The file says where it is cut; and how far it is printed round that.</summary>
+        public bool Named, Bled;
 
-        /// <summary>How it is turned to be shown; its boxes are as it is shown.</summary>
+        /// <summary>From what it is drawn in to points as it is shown: turned, and larger when its unit is.</summary>
         public Turn Turn;
     }
 
@@ -197,7 +199,8 @@ namespace CorelMcp.Host
             object Of(string key) => line.Select(node => Get(node, key)).FirstOrDefault(value => value != null);
             // With the clock, by a quarter for each 90.
             var quarters = (((int)Math.Round((Of("Rotate") as double? ?? 0) / 90 % 4)) + 4) % 4;
-            var turn = Turn.None;
+            var unit = Math.Max(1e-6, Number(line[0], "UserUnit", 1));
+            var turn = new Turn { A = unit, D = unit };
             for (var i = 0; i < quarters; i++) turn = turn.Then(new Turn { B = -1, C = 1 });
             var media = new Box { X0 = double.MinValue, Y0 = double.MinValue, X1 = double.MaxValue, Y1 = double.MaxValue };
             Box? Room(string key)
@@ -216,6 +219,7 @@ namespace CorelMcp.Host
             media = Room("MediaBox") ?? turn.On(new Box { X1 = 612, Y1 = 792 }); // a letter, by the standard
             var named = Room("TrimBox") ?? (exchanged ? Room("ArtBox") : null);
             var trim = named ?? Room("CropBox") ?? media;
+            var bleed = Room("BleedBox");
             return new PdfPage
             {
                 Dict = line[0],
@@ -224,8 +228,8 @@ namespace CorelMcp.Host
                 Trim = trim,
                 Named = named != null,
                 // Room for marks round a page is no bleed: only what the file calls one.
-                Bleed = Room("BleedBox") ?? trim,
-                Mm = Math.Max(1e-6, Number(line[0], "UserUnit", 1)) * 25.4 / 72,
+                Bleed = bleed ?? trim,
+                Bled = bleed != null,
                 Turn = turn
             };
         }

@@ -219,7 +219,7 @@ namespace CorelMcp.Host
                                                Is(one.width, size.height) && Is(one.height, size.width))) return;
             foreach (var page in pages)
             {
-                var by = bleed / page.Mm;
+                var by = bleed / PdfPage.Mm;
                 page.Bleed = page.Trim;
                 page.Trim = new Box { X0 = page.Bleed.X0 + by, Y0 = page.Bleed.Y0 + by, X1 = page.Bleed.X1 - by, Y1 = page.Bleed.Y1 - by };
             }
@@ -228,14 +228,14 @@ namespace CorelMcp.Host
 
         private static (double width, double height) Size(PdfPage page)
         {
-            return (page.Trim.Width * page.Mm, page.Trim.Height * page.Mm);
+            return (page.Trim.Width * PdfPage.Mm, page.Trim.Height * PdfPage.Mm);
         }
 
         /// <summary>How far a page goes on round what it is cut to, where it goes on least.</summary>
         private static double Bleed(PdfPage page)
         {
             Box trim = page.Trim, bleed = page.Bleed;
-            var least = new[] { trim.X0 - bleed.X0, trim.Y0 - bleed.Y0, bleed.X1 - trim.X1, bleed.Y1 - trim.Y1 }.Min() * page.Mm;
+            var least = new[] { trim.X0 - bleed.X0, trim.Y0 - bleed.Y0, bleed.X1 - trim.X1, bleed.Y1 - trim.Y1 }.Min() * PdfPage.Mm;
             return least > Same ? least : 0;
         }
 
@@ -265,6 +265,8 @@ namespace CorelMcp.Host
             Told(PdfTrouble.Changes, _problems, "past the cut line lies something else than inside it, and a cut a hair off shows a thin " +
                                                 "line of it: draw what is inside on into the bleed");
             Told(PdfTrouble.Line, _problems, "something thin lies along the cut line, and a cut a hair off leaves a part of it: take it away or move it");
+            Told(PdfTrouble.Short, _problems, "what goes past the cut line ends before the bleed does, and a cut that is off leaves a white edge: " +
+                                              "draw it on to the bleed's edge");
             if (_wrong.Count > 0)
                 _problems.Add("not everything is " + _colors + (_colors == _plan.Colors ? "" : ", as PDF/X-1a has it") + ": " + _wrong);
             if (_plan.Spots != null) Spots();
@@ -281,6 +283,8 @@ namespace CorelMcp.Host
 
             if (_plan.Dpi <= 0 && _dpi < 150) _notes.Add("the coarsest picture has " + Number(_dpi, 0) + " dots an inch as large as it is printed: " + _dpiAt);
             Told(PdfTrouble.Stops, _notes, "some of it goes past the cut line, but not to the bleed's edge");
+            Told(PdfTrouble.Pattern, _notes, "the edge of a pattern runs along the cut line, and a cut a hair off shows a thin line beside it: " +
+                                             "move the pattern if that matters");
             Told(PdfTrouble.MayChange, _notes, "something ends at the cut line, and whether what follows in the bleed looks the same can't be told " +
                                                "here: look at it");
             if (_plan.Bleed == null && !_plan.Part) Told(PdfTrouble.Bare, _notes, "it has no bleed, and what is printed reaches the edge");
@@ -340,6 +344,7 @@ namespace CorelMcp.Host
             private readonly PdfPage _page;
             private readonly string _called;
             private readonly PdfEdge[] _edges;
+            private readonly PdfPatterns _patterns = new PdfPatterns();
             private readonly List<Box> _fields = new List<Box>();
             private int _marks;
 
@@ -348,7 +353,7 @@ namespace CorelMcp.Host
                 _check = check;
                 _page = page;
                 _called = called;
-                _edges = PdfEdge.Sides.Select((_, side) => new PdfEdge(side, page, check._looking)).ToArray();
+                _edges = PdfSide.Names.Select((_, side) => new PdfEdge(side, page, _patterns, check._plan.Bleed, check._looking)).ToArray();
             }
 
             public void Look()
@@ -359,7 +364,7 @@ namespace CorelMcp.Host
                     foreach (var place in _edges[side].Places())
                     {
                         if (!_check._sides.TryGetValue(place.Kind, out var places)) _check._sides[place.Kind] = places = new Places();
-                        places.Add((place.Kind == PdfTrouble.Stops ? Past(place) : "") + PdfEdge.Sides[side] + " from " +
+                        places.Add((place.Kind == PdfTrouble.Stops || place.Kind == PdfTrouble.Short ? Past(place) : "") + PdfSide.Names[side] + " from " +
                                    Number(place.From, 0) + " to " + Number(place.To, 0) + " mm" + (place.Kind == PdfTrouble.Ends ? Off(place) : "") + _called);
                     }
             }
@@ -381,6 +386,7 @@ namespace CorelMcp.Host
             /// <summary>One thing the page paints.</summary>
             private void Take(PdfMark mark)
             {
+                _patterns.Take(mark);
                 foreach (var edge in _edges) edge.Take(mark);
                 if (mark.Clear) _check._clear = true;
                 if (mark.Photo != null) Sound(mark);
@@ -389,7 +395,7 @@ namespace CorelMcp.Host
                 var ink = mark.Ink;
                 // What lies wholly beside the page is there for the printer: marks, a strip of colours, a name. What only
                 // touches the cut line there may be a mark too, or else what is meant to be its bleed.
-                var hair = Same / _page.Mm;
+                var hair = Same / PdfPage.Mm;
                 var by = mark.What == "line" || ink.Named.Contains(PdfInk.Every) ? hair : -hair;
                 var here = mark.Boxes.Where(box => box.X1 > trim.X0 + by && box.X0 < trim.X1 - by && box.Y1 > trim.Y0 + by &&
                                                    box.Y0 < trim.Y1 - by).ToList();
@@ -431,7 +437,7 @@ namespace CorelMcp.Host
                 {
                     _check._pictures++;
                     // Of a crumb of one nobody sees how sharp it is.
-                    if (mark.Dpi > 0 && Math.Min(here[0].Width, here[0].Height) * _page.Mm > 1)
+                    if (mark.Dpi > 0 && Math.Min(here[0].Width, here[0].Height) * PdfPage.Mm > 1)
                     {
                         if (mark.Dpi < _check._plan.Dpi - 0.5)
                             _check._coarse.Add(Number(mark.Dpi, 0) + ", " + What(mark, here[0]), mark.Dpi);
@@ -445,14 +451,14 @@ namespace CorelMcp.Host
                 foreach (var box in here)
                 {
                     Near(mark, box, hair);
-                    if (_fields.Count < 200 && Math.Min(box.Width, box.Height) * _page.Mm > 5) _fields.Add(box);
+                    if (_fields.Count < 200 && Math.Min(box.Width, box.Height) * PdfPage.Mm > 5) _fields.Add(box);
                 }
             }
 
             private void Thin(PdfMark mark, Box box, string colour = "")
             {
                 if (mark.What != "line") return;
-                var width = mark.Width * _page.Mm;
+                var width = mark.Width * PdfPage.Mm;
                 _check._width = Math.Min(_check._width, width);
                 if (width < Thinnest) _check._thin.Add(colour + Number(width, 3) + " mm " + At(box), width);
             }
@@ -489,8 +495,8 @@ namespace CorelMcp.Host
                 var inside = new[] { box.X0 - trim.X0, trim.X1 - box.X1, box.Y0 - trim.Y0, trim.Y1 - box.Y1 };
                 if (mark.What == "text" && inside.Min() <= hair) _check._cut.Add(What(mark, box));
                 for (var side = 0; side < inside.Length; side++)
-                    if (inside[side] > hair && (_check._nearest == null || inside[side] * _page.Mm < _check._nearest.Value.far))
-                        _check._nearest = (inside[side] * _page.Mm, What(mark, box), PdfEdge.Sides[side] + " edge");
+                    if (inside[side] > hair && (_check._nearest == null || inside[side] * PdfPage.Mm < _check._nearest.Value.far))
+                        _check._nearest = (inside[side] * PdfPage.Mm, What(mark, box), PdfSide.Names[side] + " edge");
             }
 
             private string What(PdfMark mark, Box box)
@@ -498,7 +504,7 @@ namespace CorelMcp.Host
                 var size = "";
                 if (mark.What == "picture" || mark.What == "shape")
                 {
-                    double width = box.Width * _page.Mm, height = box.Height * _page.Mm;
+                    double width = box.Width * PdfPage.Mm, height = box.Height * PdfPage.Mm;
                     size = " of " + Of((width, height), Math.Min(width, height) < 10 ? 1 : 0) + " mm";
                 }
                 return mark.What + size + " " + At(box);
@@ -510,7 +516,7 @@ namespace CorelMcp.Host
                 var trim = _page.Trim;
                 double x = (Math.Max(box.X0, trim.X0) + Math.Min(box.X1, trim.X1)) / 2 - trim.X0;
                 double y = (Math.Max(box.Y0, trim.Y0) + Math.Min(box.Y1, trim.Y1)) / 2 - trim.Y0;
-                return "at " + Number(x * _page.Mm, 0) + "," + Number(y * _page.Mm, 0) + _called;
+                return "at " + Number(x * PdfPage.Mm, 0) + "," + Number(y * PdfPage.Mm, 0) + _called;
             }
         }
 

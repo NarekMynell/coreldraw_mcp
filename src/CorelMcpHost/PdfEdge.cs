@@ -19,8 +19,11 @@ namespace CorelMcp.Host
         /// <summary>Something thin lies along the cut line.</summary>
         Line,
 
-        /// <summary>It goes on past the cut line, and ends before the bleed does.</summary>
-        Stops
+        /// <summary>Any of these, where it is the edge of one of many things in a pattern that goes on past the cut line.</summary>
+        Pattern,
+
+        /// <summary>It goes on past the cut line and ends before the bleed does; and that for long, short of what was asked for.</summary>
+        Stops, Short
     }
 
     /// <summary>One place of it, mm along the side from the left or the bottom, and how far past the cut line that is.</summary>
@@ -37,32 +40,123 @@ namespace CorelMcp.Host
     }
 
     /// <summary>
-    /// A side of a page: what is seen along lines beside its cut, from half a mm inside it to the bleed's edge, whatever lies
-    /// over what. A cut is never quite where it should be, so what is seen inside should go on past it. What runs aslant goes
-    /// on a little aside from one line to the next; what ends along the cut doesn't go on at all.
+    /// The things of a page by how large they are from the left to the right, and from below to above. Several of one size, one
+    /// behind the other, are a pattern: where one of them ends is no matter of where the page is cut, as long as the next one follows.
+    /// </summary>
+    internal sealed class PdfPatterns
+    {
+        /// <summary>
+        /// In so many places one behind the other, so many mm apart; or in so many when none of them lies past where the page is
+        /// cut: fewer may be a row of things put there, and what is thinner than so many tenths of a mm the lines of a table. Of
+        /// more than so many no more is known.
+        /// </summary>
+        private const int Several = 3, Many = 5, Thin = 6, MostPlaces = 100, MostKinds = 10000;
+        private const double Apart = 0.5;
+
+        private sealed class Things
+        {
+            /// <summary>Where they begin, mm: one of those that begin in the same half mm. And where the first begins and the last ends.</summary>
+            public readonly Dictionary<int, double> Places = new Dictionary<int, double>();
+            public double First = double.MaxValue, Last = double.MinValue;
+
+            /// <summary>From where one of them begins to where the next one does, mm, and in how many places they do.</summary>
+            public double? Step;
+            public int Count;
+        }
+
+        private readonly Dictionary<int, Things>[] _kinds = { new Dictionary<int, Things>(), new Dictionary<int, Things>() };
+
+        /// <summary>One number for all things that are as large but for a hair: tenths of a mm.</summary>
+        public static int Kind(double size)
+        {
+            return (int)Math.Min(1e9, Math.Round(size * 10));
+        }
+
+        public void Take(PdfMark mark)
+        {
+            if (mark.Photo != null || mark.Outline == null || mark.IsTile || !mark.IsSeen) return;
+            foreach (var box in mark.Whole)
+            {
+                Take(_kinds[0], box.X0 * PdfPage.Mm, box.X1 * PdfPage.Mm);
+                Take(_kinds[1], box.Y0 * PdfPage.Mm, box.Y1 * PdfPage.Mm);
+            }
+        }
+
+        private static void Take(Dictionary<int, Things> kinds, double from, double to)
+        {
+            var kind = Kind(to - from);
+            if (!kinds.TryGetValue(kind, out var things))
+                if (kinds.Count < MostKinds) kinds[kind] = things = new Things();
+                else return;
+            if (things.Places.Count < MostPlaces) things.Places[(int)Math.Floor(from / Apart)] = from;
+            (things.First, things.Last) = (Math.Min(things.First, from), Math.Max(things.Last, to));
+        }
+
+        /// <summary>
+        /// From where one of a kind begins to where the next one does, mm, as it is seen from the left and the right (0) or from
+        /// below and above (1); no number: it is no pattern. To be asked once everything is taken.
+        /// </summary>
+        public double Step(int way, int kind)
+        {
+            if (!_kinds[way].TryGetValue(kind, out var things)) return double.NaN;
+            if (things.Step is double known) return known;
+            double least = double.MaxValue, last = double.NaN;
+            var count = 0;
+            foreach (var at in Alike(way, kind).SelectMany(one => one.Places.Values).OrderBy(at => at))
+            {
+                if (at - last < Apart) continue;
+                if (count++ > 0) least = Math.Min(least, at - last);
+                last = at;
+            }
+            things.Count = count;
+            things.Step = count < Several ? double.NaN : least;
+            return things.Step.Value;
+        }
+
+        /// <summary>Whether that pattern would go on past what it is cut to: it does on either side, or there is much of it.</summary>
+        public bool GoesOn(int way, int kind, double first, double last)
+        {
+            return kind >= Thin && _kinds[way][kind].Count >= Many ||
+                   Alike(way, kind).Any(one => one.First < first - Apart || one.Last > last + Apart);
+        }
+
+        /// <summary>One a hair larger or smaller is of the same kind.</summary>
+        private IEnumerable<Things> Alike(int way, int kind)
+        {
+            return new[] { kind - 1, kind, kind + 1 }.Where(_kinds[way].ContainsKey).Select(one => _kinds[way][one]);
+        }
+    }
+
+    /// <summary>
+    /// A side of a page: what is seen along lines beside its cut, whatever lies over what. A cut is never quite where it should
+    /// be, so what is seen inside should go on past it. What runs aslant goes on a little aside from one line to the next; what
+    /// ends along the cut doesn't go on at all.
     /// </summary>
     internal sealed class PdfEdge
     {
-        public static readonly string[] Sides = { "left", "right", "bottom", "top" };
-
-        /// <summary>The lines by the cut, mm past it, closer together than the thinnest line is thick.</summary>
-        private static readonly double[] Near = Enumerable.Range(-10, 21).Select(step => step / 20.0).ToArray();
-
-        /// <summary>Farther out one so often, but not more than so many; what is this near the bleed's edge is at it, mm.</summary>
-        private const double Step = 0.25, AtEdge = 0.2;
-        private const int MostSteps = 40;
-
         /// <summary>
         /// From one line to the next an edge may shift by so many times what is between them: 3 degrees beside the cut, 10
         /// farther out. One that shifts more runs along it.
         /// </summary>
         private const double Aslant = 19, AslantFar = 5.7;
 
+        /// <summary>From this length on a place is told, and two with less between them are one, mm.</summary>
+        private const double Long = 1, Between = 2;
+
         /// <summary>
-        /// From this length on a place is told, and two with less between them are one, mm; what is no longer than a crack
-        /// between two things that touch isn't seen.
+        /// Where a bend only touches a line, nothing of it ends there: a circle that comes to the cut is a circle by the cut. Only
+        /// what goes along the line for so long, mm, as one of nearly 200 mm to its middle does, is as good as straight.
         /// </summary>
-        private const double Long = 1, Between = 2, Crack = 0.01;
+        private const double LongBend = 20;
+
+        /// <summary>
+        /// What goes past the cut should go out to the bleed's edge: as far as was asked for, or, when the file alone says that it has
+        /// a bleed, as far as print shops ask for as a rule, but for so much. It is wrong when so much of it, mm, ends as far out.
+        /// </summary>
+        private const double Usual = 3, Enough = 0.2, LongShort = 10;
+
+        /// <summary>What ends this near the cut line, mm, was put there; and one farther out than that lies past it.</summary>
+        private const double There = 0.05, Past = 0.5;
 
         /// <summary>
         /// What is in a picture may end anywhere. Only where it does so for long, nearly without a gap and as far from the cut
@@ -82,66 +176,35 @@ namespace CorelMcp.Host
         /// </summary>
         private const double Guide = 1.01;
 
-        /// <summary>What was laid on a line is gone through when there is so much of it, and only what is seen is kept.</summary>
-        private const int MostLaid = 20000;
-
-        private struct Span
-        {
-            public double From, To;
-            public PdfLook Look;
-            public PdfGroup Group;
-        }
-
-        private readonly int _number;
-        private readonly double _long, _bleed, _mm;
+        private readonly PdfSide _side;
+        private readonly PdfLines _lines;
+        private readonly PdfPatterns _patterns;
         private readonly Looking _looking;
 
-        /// <summary>Where on the page all the lines lie.</summary>
-        private readonly Box _here;
-
-        /// <summary>From the page's points to mm along the side and past the cut line.</summary>
-        private readonly Turn _to;
-
-        /// <summary>The lines, how many of them are by the cut, and what is laid on each, in the order it is painted.</summary>
-        private readonly double[] _depths;
-        private readonly int _near;
-        private readonly List<Span>[] _laid;
-        private readonly int[] _most;
-
-        /// <summary>How far past the cut the contours end, all that end here.</summary>
-        private readonly SortedSet<double> _ends = new SortedSet<double>();
+        /// <summary>The bleed that was asked for, mm; how far what goes past the cut has to go, when anything says so.</summary>
+        private readonly double? _asked, _enough;
 
         /// <summary>Where a picture turns white by the cut, how far past it, and what the picture looks like by itself.</summary>
-        private readonly List<(double from, double to, double past, PdfLook look)> _faded = new List<(double, double, double, PdfLook)>();
-        private int _marks;
-
-        public PdfEdge(int number, PdfPage page, Looking looking)
+        private struct Faded
         {
-            _number = number;
+            public double From, To, Past;
+            public PdfLook Look;
+
+            /// <summary>The next line, half a mm past the cut at least, and how dark the picture is there.</summary>
+            public int Next;
+            public double Dark;
+        }
+
+        private readonly List<Faded> _faded = new List<Faded>();
+
+        public PdfEdge(int number, PdfPage page, PdfPatterns patterns, double? asked, Looking looking)
+        {
+            _side = new PdfSide(number, page);
+            _lines = new PdfLines(_side, looking);
+            _patterns = patterns;
             _looking = looking;
-            _mm = page.Mm;
-            Box trim = page.Trim, bleed = page.Bleed;
-            var upright = number < 2;
-            _long = (upright ? trim.Height : trim.Width) * _mm;
-            _bleed = new[] { trim.X0 - bleed.X0, bleed.X1 - trim.X1, trim.Y0 - bleed.Y0, bleed.Y1 - trim.Y1 }[number] * _mm;
-            // Out is to the left and down, or to the right and up.
-            var out_ = number % 2 == 0 ? -_mm : _mm;
-            var cut = new[] { trim.X0, trim.X1, trim.Y0, trim.Y1 }[number];
-            _to = upright ? new Turn { C = _mm, E = -trim.Y0 * _mm, B = out_, F = -cut * out_ }
-                : new Turn { A = _mm, E = -trim.X0 * _mm, D = out_, F = -cut * out_ };
-            var depths = Near.Take(1).ToList();
-            if (_bleed > Near[Near.Length - 1])
-            {
-                depths.AddRange(Near.Skip(1).Where(depth => depth <= _bleed - AtEdge));
-                var rest = _bleed - AtEdge - Near[Near.Length - 1];
-                _near = depths.Count;
-                var steps = rest <= 0 ? 0 : (int)Math.Min(MostSteps, Math.Ceiling(rest / Step));
-                for (var i = 1; i <= steps; i++) depths.Add(Near[Near.Length - 1] + rest * i / steps);
-            }
-            _depths = depths.ToArray();
-            _here = Box.Of(new[] { new Spot(0, _depths[0]), new Spot(_long, _depths[_depths.Length - 1]) }.Select(at => _to.Back(at).Value));
-            _laid = _depths.Select(_ => new List<Span>()).ToArray();
-            _most = _depths.Select(_ => MostLaid).ToArray();
+            _asked = asked;
+            _enough = asked ?? (page.Bled ? Math.Min(Usual, _side.Bleed) : (double?)null);
         }
 
         // ------------------------------------------------------------ what is painted
@@ -151,91 +214,29 @@ namespace CorelMcp.Host
         {
             // Text is no background: nobody expects a letter to go on into the bleed.
             if (mark.Outline == null || mark.IsTile || mark.IsLost || !mark.IsSeen) return;
-            if (mark.What == "line" && mark.Ink.Kind == "spot" && mark.Width * _mm <= Guide) return;
-            if (!IsHere(mark.Frame) || !mark.Boxes.Any(IsHere)) return;
+            if (mark.What == "line" && mark.Ink.Kind == "spot" && mark.Width * PdfPage.Mm <= Guide) return;
+            if (!_side.Has(mark.Frame) || !mark.Boxes.Any(_side.Has)) return;
 
-            var frame = _to.On(mark.Frame);
-            var look = PdfLook.Of(mark, ++_marks);
-            var spans = Through(mark.Outline(), mark.Odd);
-            var let = Let(mark.Clip);
-            End(frame);
-            for (var line = 0; line < _depths.Length; line++)
-            {
-                if (spans[line] == null || _depths[line] < frame.Y0 || _depths[line] >= frame.Y1) continue;
-                foreach (var (from, to) in let == null ? spans[line] : Shared(spans[line], let[line]))
-                {
-                    double a = Math.Max(0, Math.Max(from, frame.X0)), b = Math.Min(_long, Math.Min(to, frame.X1));
-                    if (!(b > a)) continue; // nor when they are no numbers
-                    if (mark.Photo == null) Lay(mark, line, a, b, look);
-                    else Photo(mark, look, line, a, b);
-                    if (line == 0 && _near > 0 && mark.Photo?.Colours != null && mark.Photo.Ink != null) Within(mark, look, a, b);
-                }
-            }
-        }
-
-        private bool IsHere(Box box)
-        {
-            return box.X1 >= _here.X0 && box.X0 <= _here.X1 && box.Y1 >= _here.Y0 && box.Y0 <= _here.Y1;
-        }
-
-        private void Lay(PdfMark mark, int line, double from, double to, PdfLook look)
-        {
-            _looking.GoOn();
-            var laid = _laid[line];
-            _looking.Put(laid, new Span { From = from, To = to, Look = look, Group = mark.Group }, 80);
-            if (laid.Count <= _most[line]) return;
-            _laid[line] = Seen(laid).Where(span => !span.Look.IsPaper).ToList();
-            _most[line] = MostLaid + 2 * _laid[line].Count;
-        }
-
-        /// <summary>A picture is laid square by square, each as it looks there.</summary>
-        private void Photo(PdfMark mark, PdfLook look, int line, double from, double to)
-        {
-            Spot? Place(double along) => _to.Back(new Spot(along, _depths[line])) is Spot page ? mark.At.Back(page) : null;
-            var photo = mark.Photo;
-            if (!(Place(from) is Spot first && Place(to) is Spot last))
-            {
-                look.Unsure = true; // it has no height or no width
-                Lay(mark, line, from, to, look);
-                return;
-            }
-            var ends = new List<double> { 0, 1 };
-            photo.Colours?.Meets(first, last, ends);
-            photo.Mask?.Colours?.Meets(first, last, ends);
-            ends.Sort();
-            for (var i = 1; i < ends.Count; i++)
-            {
-                double middle = (ends[i - 1] + ends[i]) / 2, a = from + (to - from) * ends[i - 1], b = from + (to - from) * ends[i];
-                if (!(b > a)) continue;
-                var place = new Spot(first.X + (last.X - first.X) * middle, first.Y + (last.Y - first.Y) * middle);
-                var piece = look;
-                var covers = photo.Unsure ? double.NaN : photo.Ink == null ? photo.Covers(place) : photo.Mask?.Covers(place) ?? 1;
-                if (double.IsNaN(covers)) piece.Unsure = true;
-                else if (covers < 0.03) continue;
-                else if (covers < 0.97) (piece.Part, piece.Rough) = ((float)covers, true);
-                if (photo.Ink != null && photo.Colours != null)
-                {
-                    var at = photo.Colours.At(place);
-                    var means = photo.Colours.Means;
-                    (piece.R, piece.G, piece.B, piece.Rough) = (means[at] / 255f, means[at + 1] / 255f, means[at + 2] / 255f, true);
-                }
-                Lay(mark, line, a, b, piece);
-            }
+            var (look, on) = _lines.Take(mark);
+            if (_side.Near > 0 && mark.Photo?.Colours != null && mark.Photo.Ink != null)
+                foreach (var (from, to) in on[0]) Within(mark, look, on, from, to);
         }
 
         /// <summary>
         /// Looks in a picture for where its ground turns white by the cut. Only the means of its squares are known, but the one
         /// it ends in is as light as much of it is white.
         /// </summary>
-        private void Within(PdfMark mark, PdfLook look, double from, double to)
+        private void Within(PdfMark mark, PdfLook look, List<(double from, double to)>[] on, double from, double to)
         {
             var photo = mark.Photo.Colours;
-            double square = photo.Reach(mark.At.A * _to.B + mark.At.B * _to.D, mark.At.C * _to.B + mark.At.D * _to.D), step = Math.Max(square / 16, 0.01);
+            var aside = _side.To;
+            double square = photo.Reach(mark.At.A * aside.B + mark.At.B * aside.D, mark.At.C * aside.B + mark.At.D * aside.D);
+            double step = Math.Max(square / 16, 0.01), nearest = _side.Depths[0];
             // How dark it is there, 0 to 1; no number: the picture doesn't reach so far.
             double Dark(double along, double past)
             {
                 _looking.GoOn();
-                if (!(_to.Back(new Spot(along, past)) is Spot page && mark.At.Back(page) is Spot place) ||
+                if (!(aside.Back(new Spot(along, past)) is Spot page && mark.At.Back(page) is Spot place) ||
                     place.X < 0 || place.X > 1 || place.Y < 0 || place.Y > 1) return double.NaN;
                 var at = photo.At(place);
                 return 1 - (0.299 * photo.Means[at] + 0.587 * photo.Means[at + 1] + 0.114 * photo.Means[at + 2]) / 255;
@@ -243,199 +244,27 @@ namespace CorelMcp.Host
             var count = (int)Math.Ceiling((to - from) / Often);
             for (var i = 0; i < count; i++)
             {
-                double a = from + (to - from) * i / count, b = from + (to - from) * (i + 1) / count, along = (a + b) / 2, past = _bleed;
-                while (past > Near[0] && double.IsNaN(Dark(along, past))) past -= step;
+                double a = from + (to - from) * i / count, b = from + (to - from) * (i + 1) / count, along = (a + b) / 2, past = _side.Bleed;
+                while (past > nearest && double.IsNaN(Dark(along, past))) past -= step;
                 if (!(Dark(along, past) <= White)) continue; // it isn't its own white that lies there
-                while (past > Near[0] && Dark(along, past) <= White) past -= step;
+                while (past > nearest && Dark(along, past) <= White) past -= step;
                 for (var part = step / 2; part > step / 100; part /= 2) // to where the square begins, a hair before it
                     if (Dark(along, past + part) > White) past += part;
                 double last = Dark(along, past - square / 2), full = Dark(along, past - 1.5 * square), before = Dark(along, past - 2.5 * square);
                 past -= square * Math.Max(0, 1 - last / full);
-                if (last > White && full >= Ground && full >= Fades * before && past >= Near[0]) _faded.Add((a, b, past, look));
+                if (!(last > White && full >= Ground && full >= Fades * before && past >= nearest)) continue;
+                // Unless a frame cuts it off there: then its own white isn't seen.
+                var white = Array.FindLastIndex(_side.Depths, depth => depth > past && depth <= Math.Max(past + square, past + Often));
+                if (white < 0 || !on[white].Any(one => one.from <= along && one.to >= along)) continue;
+                var next = Math.Max(Array.FindIndex(_side.Depths, depth => depth > past), _side.Near - 1);
+                _faded.Add(new Faded { From = a, To = b, Past = past, Look = look, Next = next, Dark = Dark(along, _side.Depths[next]) });
             }
         }
 
-        /// <summary>Which stretches of each line lie in those contours; null: none.</summary>
-        private List<(double from, double to)>[] Through(List<Spot[]> contours, bool odd)
-        {
-            List<double>[] out_ = new List<double>[_depths.Length], in_ = new List<double>[_depths.Length];
-            foreach (var contour in contours)
-            {
-                var before = _to.On(contour[contour.Length - 1].X, contour[contour.Length - 1].Y);
-                double least = before.Y, most = before.Y;
-                foreach (var spot in contour)
-                {
-                    _looking.GoOn();
-                    var here = _to.On(spot.X, spot.Y);
-                    double low = Math.Min(before.Y, here.Y), high = Math.Max(before.Y, here.Y);
-                    (least, most) = (Math.Min(least, low), Math.Max(most, high));
-                    var crossed = here.Y > before.Y ? out_ : in_;
-                    if (high > _depths[0] && low <= _depths[_depths.Length - 1])
-                        for (var line = 0; line < _depths.Length && _depths[line] < high; line++)
-                        {
-                            if (_depths[line] < low) continue;
-                            var at = before.X + (here.X - before.X) * (_depths[line] - before.Y) / (here.Y - before.Y);
-                            _looking.Put(crossed[line] ?? (crossed[line] = new List<double>()), at, 8);
-                        }
-                    before = here;
-                }
-                End(least);
-                End(most);
-            }
-            return _depths.Select((_, line) => out_[line] == null || in_[line] == null ? null : Inside(out_[line], in_[line], odd)).ToArray();
-        }
-
-        private void End(Box box)
-        {
-            End(box.Y0);
-            End(box.Y1);
-        }
-
-        private void End(double depth)
-        {
-            if (depth > _depths[0] && depth <= _bleed) _ends.Add(Math.Round(depth, 3));
-        }
-
-        /// <summary>The stretches of a line that lie in contours, which cross it there on their way out and there on their way in.</summary>
-        private static List<(double from, double to)> Inside(List<double> out_, List<double> in_, bool odd)
-        {
-            var spans = new List<(double from, double to)>();
-            out_.Sort();
-            in_.Sort();
-            int i = 0, j = 0;
-            double from = 0;
-            bool IsIn() => odd ? (i + j) % 2 != 0 : i != j;
-            while (i < out_.Count || j < in_.Count)
-            {
-                var before = IsIn();
-                var at = j == in_.Count || i < out_.Count && out_[i] <= in_[j] ? out_[i++] : in_[j++];
-                if (IsIn() == before) continue;
-                if (!before) from = at;
-                else if (at > from) spans.Add((from, at));
-            }
-            return spans;
-        }
-
-        /// <summary>What a clip lets through on each line, and those it is in; null: all.</summary>
-        private List<(double from, double to)>[] Let(PdfClip clip)
-        {
-            var ahead = new Stack<PdfClip>();
-            for (; clip != null && clip.Known[_number] == null; clip = clip.Outer) ahead.Push(clip);
-            var let = clip?.Known[_number];
-            while (ahead.Count > 0)
-            {
-                clip = ahead.Pop();
-                var own = Through(clip.Path.Contours(), clip.Odd);
-                for (var line = 0; line < own.Length; line++)
-                {
-                    own[line] = own[line] ?? new List<(double, double)>();
-                    if (let != null) own[line] = Shared(own[line], let[line]);
-                }
-                let = clip.Known[_number] = own;
-            }
-            return let;
-        }
-
-        /// <summary>What lies in both of two rows of stretches.</summary>
-        private static List<(double from, double to)> Shared(List<(double from, double to)> one, List<(double from, double to)> other)
-        {
-            var shared = new List<(double from, double to)>();
-            for (int i = 0, j = 0; i < one.Count && j < other.Count;)
-            {
-                double from = Math.Max(one[i].from, other[j].from), to = Math.Min(one[i].to, other[j].to);
-                if (to > from) shared.Add((from, to));
-                if (one[i].to < other[j].to) i++;
-                else j++;
-            }
-            return shared;
-        }
-
-        // ------------------------------------------------------------ what is seen
-
-        /// <summary>What is seen along a line where one thing was laid over the other: stretch after stretch, the paper too.</summary>
-        private List<Span> Seen(List<Span> laid)
-        {
-            // Where each begins and ends, and which it is: numbers of one kind, which are sorted quickly side by side.
-            double[] ends = new double[2 * laid.Count], whose = new double[2 * laid.Count];
-            for (var i = 0; i < laid.Count; i++)
-            {
-                (ends[2 * i], ends[2 * i + 1]) = (laid[i].From, laid[i].To);
-                (whose[2 * i], whose[2 * i + 1]) = (i, ~i);
-            }
-            Array.Sort(ends, whose);
-            var seen = new List<Span>();
-            var here = new SortedSet<int>();
-            double from = 0;
-            void Until(double to)
-            {
-                if (to <= from) return;
-                var last = seen.Count - 1;
-                var look = last >= 0 && to - from < Crack ? seen[last].Look : Top(laid, here);
-                if (last >= 0 && seen[last].Look.Is(look)) seen[last] = new Span { From = seen[last].From, To = to, Look = look };
-                else seen.Add(new Span { From = from, To = to, Look = look });
-                from = to;
-            }
-            for (var i = 0; i < ends.Length; i++)
-            {
-                _looking.GoOn();
-                Until(ends[i]);
-                var which = (int)whose[i];
-                if (which >= 0) here.Add(which);
-                else here.Remove(~which);
-            }
-            Until(_long);
-            return seen;
-        }
-
-        private PdfLook Top(List<Span> laid, SortedSet<int> here)
-        {
-            bool Hides(Span span) => span.Look.Hides && (span.Group == null || span.Group.IsPlain);
-            if (here.Count == 0) return PdfLook.Paper;
-            if (Hides(laid[here.Max])) return laid[here.Max].Look;
-            var over = new Stack<Span>();
-            foreach (var which in here.Reverse())
-            {
-                _looking.GoOn();
-                over.Push(laid[which]);
-                if (Hides(laid[which])) break;
-            }
-            // From the bottom up; what is a part of something is laid on the rest of that, and all of it as one on the page.
-            var open = new Stack<(PdfGroup group, PdfLook look)>();
-            open.Push((null, PdfLook.Paper));
-            void Add(PdfLook look)
-            {
-                var (group, under) = open.Pop();
-                open.Push((group, group != null && group.Knocks ? look : look.On(under)));
-            }
-            void Leave()
-            {
-                var (group, look) = open.Pop();
-                Add(look.As(group));
-            }
-            void Enter(PdfGroup group)
-            {
-                bool IsIn(PdfGroup outer)
-                {
-                    var one = group;
-                    while (one != outer && one != null) one = one.Outer;
-                    return one == outer;
-                }
-                while (!IsIn(open.Peek().group)) Leave();
-                if (open.Peek().group == group) return;
-                Enter(group.Outer);
-                open.Push((group, PdfLook.Nothing));
-            }
-            foreach (var span in over)
-            {
-                Enter(span.Group);
-                Add(span.Look);
-            }
-            while (open.Count > 1) Leave();
-            return open.Peek().look;
-        }
+        // ------------------------------------------------------------ what doesn't go on
 
         /// <summary>Where what is seen on one line doesn't go on on the next, straight on or aslant.</summary>
-        private IEnumerable<(double from, double to, PdfLook here, PdfLook next)> Breaks(List<Span> line, List<Span> next, double aside)
+        private IEnumerable<(double from, double to, PdfLook here, PdfLook next)> Breaks(List<PdfSpan> line, List<PdfSpan> next, double aside)
         {
             for (int i = 0, j = 0; i < line.Count && j < next.Count;)
             {
@@ -449,7 +278,7 @@ namespace CorelMcp.Host
         }
 
         /// <summary>Whether the same is seen on both sides of a stretch, or on one, so near that it is an edge that runs aslant.</summary>
-        private bool GoesOn(PdfLook look, List<Span> next, int at, double from, double to, double aside)
+        private bool GoesOn(PdfLook look, List<PdfSpan> next, int at, double from, double to, double aside)
         {
             for (var i = at - 1; i >= 0 && next[i].To > from - aside; i--)
             {
@@ -466,6 +295,103 @@ namespace CorelMcp.Host
                 break;
             }
             return from >= to;
+        }
+
+        /// <summary>
+        /// Something that breaks off between two lines: where, how far past the cut, whether paper follows; and how sure it is that
+        /// this is a pattern's edge (<see cref="Follows"/>).
+        /// </summary>
+        private struct Break
+        {
+            public double From, To, Past;
+            public bool IsEnd;
+            public int Pattern;
+        }
+
+        /// <summary>
+        /// The stretches where something breaks off between two lines: there where paper follows, the farthest out of these, and
+        /// where no pattern does. Or only where paper follows.
+        /// </summary>
+        private IEnumerable<Break> Broken(List<PdfSpan>[] seen, int first, int last, double aslant, bool ends = false)
+        {
+            List<Break> breaks = new List<Break>(), touched = new List<Break>();
+            for (var line = first; line < last; line++)
+            {
+                List<(double from, double to)> bends = null, sure = null, perhaps = null;
+                double past = 0;
+                foreach (var (from, to, here, next) in Breaks(seen[line], seen[line + 1], aslant * (_side.Depths[line + 1] - _side.Depths[line])))
+                {
+                    var isEnd = next.IsPaper && !here.IsPaper && !here.Unsure;
+                    if (!isEnd && ends) continue;
+                    if (bends == null)
+                    {
+                        past = _lines.Exactly(line);
+                        bends = _lines.Bends(line);
+                        sure = _lines.Straight(line, (kind, begins) => Follows(kind, begins, past) == 2);
+                        perhaps = _lines.Straight(line, (kind, begins) => Follows(kind, begins, past) == 1);
+                    }
+                    foreach (var (a, b, isBent) in Parted(from, to, bends))
+                        foreach (var (c, d, isSure) in Parted(a, b, sure))
+                            foreach (var (e, f, isOne) in Parted(c, d, perhaps))
+                                (isBent ? touched : breaks).Add(new Break { From = e, To = f, Past = past, IsEnd = isEnd, Pattern = isSure ? 2 : isOne ? 1 : 0 });
+                }
+            }
+            breaks.AddRange(Lasting(touched));
+            breaks = breaks.OrderBy(one => one.Pattern == 0).ThenBy(one => one.IsEnd).ToList();
+            // Each in a colour that says which it is; none of them is the paper's.
+            var laid = breaks.Select((one, i) => new PdfSpan { From = one.From, To = one.To, Look = new PdfLook { R = i, Cover = 1, Part = 1 } }).ToList();
+            foreach (var span in _lines.Seen(laid))
+            {
+                if (span.Look.IsPaper) continue;
+                var one = breaks[(int)span.Look.R];
+                (one.From, one.To) = (span.From, span.To);
+                yield return one;
+            }
+        }
+
+        /// <summary>
+        /// Whether a thing of a pattern that begins and ends so far past the cut is followed by the next one: 2 yes, one like it
+        /// lies farther out; 1 perhaps, for as they lie the next one would begin only past the bleed; 0 no, or it is no pattern.
+        /// </summary>
+        private int Follows(int kind, double begins, double past)
+        {
+            var way = _side.Number / 2;
+            double step = _patterns.Step(way, kind), last = _side.Depths[_side.Depths.Length - 1];
+            if (double.IsNaN(step)) return 0;
+            if (_lines.Farthest(kind) > Math.Min(past + Past, last)) return 2;
+            return Math.Abs(past) > There && begins + step > last && _patterns.GoesOn(way, kind, _side.First, _side.Last) ? 1 : 0;
+        }
+
+        /// <summary>A stretch in parts: those that lie in some others, and those that don't.</summary>
+        private static IEnumerable<(double from, double to, bool isIn)> Parted(double from, double to, List<(double from, double to)> others)
+        {
+            foreach (var other in others)
+            {
+                if (other.to <= from) continue;
+                if (other.from >= to) break;
+                if (other.from - from > PdfLines.Crack) yield return (from, other.from, false);
+                yield return (Math.Max(from, other.from), Math.Min(to, other.to), true);
+                from = other.to;
+            }
+            if (to - from > PdfLines.Crack) yield return (from, to, false);
+        }
+
+        /// <summary>Of the places where bends touch a line those that go along it for long, one with the others beside it.</summary>
+        private static IEnumerable<Break> Lasting(List<Break> touched)
+        {
+            touched = touched.OrderBy(one => one.From).ToList();
+            for (var i = 0; i < touched.Count;)
+            {
+                var first = i;
+                double to = touched[i].From, real = 0;
+                for (; i < touched.Count && touched[i].From - to <= Between; i++)
+                {
+                    real += Math.Max(0, touched[i].To - Math.Max(to, touched[i].From));
+                    to = Math.Max(to, touched[i].To);
+                }
+                if (real <= LongBend) continue;
+                foreach (var one in touched.GetRange(first, i - first)) yield return one;
+            }
         }
 
         // ------------------------------------------------------------ what is told
@@ -493,69 +419,53 @@ namespace CorelMcp.Host
         /// <summary>All that a print shop would call about here, once everything is painted.</summary>
         public List<PdfPlace> Places()
         {
-            var lines = _laid.Select(Seen).ToArray();
+            var seen = _lines.Seen();
             Joined told = new Joined(), within = new Joined();
-            if (_near == 0)
+            if (_side.Near == 0)
             {
-                foreach (var span in lines[0])
+                foreach (var span in seen[0])
                     if (!span.Look.IsPaper && !span.Look.Unsure) told.Add(PdfTrouble.Bare, span.From, span.To, 0);
                 return told.Places.Where(place => place.Real > Long).ToList();
             }
 
             // By the cut: what is seen half a mm inside it, and half a mm past it.
-            List<Span> inside = lines[0], past = lines[_near - 1], last = lines[lines.Length - 1];
-            foreach (var (from, to, at) in Broken(lines, 0, _near - 1, Aslant))
-                foreach (var (a, b, one) in Along(inside, from, to))
+            var depths = _side.Depths;
+            List<PdfSpan> inside = seen[0], past = seen[_side.Near - 1], last = seen[seen.Length - 1];
+            foreach (var broken in Broken(seen, 0, _side.Near - 1, Aslant))
+                foreach (var (a, b, one) in Along(inside, broken.From, broken.To))
                     foreach (var (c, d, other) in Along(past, a, b))
                     {
                         var alike = PdfLook.Alike(one, other);
-                        told.Add(alike == 1 ? PdfTrouble.Line : alike == 0 ? PdfTrouble.MayChange : other.IsPaper ? PdfTrouble.Ends : PdfTrouble.Changes, c, d, at);
+                        told.Add(broken.Pattern > 0 ? PdfTrouble.Pattern : alike == 1 ? PdfTrouble.Line : alike == 0 ? PdfTrouble.MayChange
+                            : other.IsPaper ? PdfTrouble.Ends : PdfTrouble.Changes, c, d, broken.Past);
                     }
-            // Farther out: what ends of all that went on past the cut. A mark for the press begins there. What ends aslant ends a
-            // line farther each time, or two when a contour does.
-            var farther = 1.5 * (_depths[_depths.Length - 1] - _depths[_depths.Length - 2]);
-            foreach (var (from, to, at) in Broken(lines, _near - 1, lines.Length - 1, AslantFar, true))
-                foreach (var (a, b, look) in Along(past, from, to))
-                    if (!look.IsPaper) told.Add(PdfTrouble.Stops, a, b, at, farther);
-            // In a picture, where it is seen.
-            foreach (var (from, to, at, look) in _faded.OrderBy(one => one.from))
-                foreach (var (a, b, seen) in Along(inside, from, to))
-                    if (PdfLook.AreOne(seen, look) && Along(last, a, b).All(one => one.look.IsPaper))
-                        within.Add(at < -Near[0] ? PdfTrouble.Ends : PdfTrouble.Stops, a, b, at, Even);
-            return told.Places.Where(place => place.Real > Long)
-                .Concat(within.Places.Where(place => place.Real > Math.Max(LongInPicture, Whole * (place.To - place.From))))
-                .OrderBy(place => place.From).ToList();
-        }
-
-        /// <summary>
-        /// The stretches where something breaks off between two lines, and how far past the cut: there where paper follows, the
-        /// farthest out of these. Or only these.
-        /// </summary>
-        private IEnumerable<(double from, double to, double past)> Broken(List<Span>[] lines, int first, int last, double aslant, bool ends = false)
-        {
-            var breaks = new List<(Span span, double past, bool ends)>();
-            for (var line = first; line < last; line++)
-                foreach (var (from, to, here, next) in Breaks(lines[line], lines[line + 1], aslant * (_depths[line + 1] - _depths[line])))
-                {
-                    var isEnd = next.IsPaper && !here.IsPaper && !here.Unsure;
-                    if (isEnd || !ends) breaks.Add((new Span { From = from, To = to }, Exactly(line), isEnd));
-                }
-            breaks = breaks.OrderBy(one => one.ends).ToList();
-            // Each in a colour that says which it is; none of them is the paper's.
-            var laid = breaks.Select((one, i) => new Span { From = one.span.From, To = one.span.To, Look = new PdfLook { R = i, Cover = 1, Part = 1 } }).ToList();
-            foreach (var span in Seen(laid))
-                if (!span.Look.IsPaper) yield return (span.From, span.To, breaks[(int)span.Look.R].past);
-        }
-
-        /// <summary>How far past the cut what ends between a line and the next ends: where a contour does.</summary>
-        private double Exactly(int line)
-        {
-            var here = _ends.GetViewBetween(_depths[line] + 0.0005, _depths[line + 1] + 0.0005);
-            return here.Count > 0 ? here.Max : (_depths[line] + _depths[line + 1]) / 2;
+            // Farther out: what ends of all that went on past the cut, with nothing after it. A mark for the press begins there. What
+            // ends aslant ends a line farther each time, or two when a contour does.
+            var farther = 1.5 * (depths[depths.Length - 1] - depths[depths.Length - 2]);
+            foreach (var broken in Broken(seen, _side.Near - 1, seen.Length - 1, AslantFar, true).Where(one => one.Pattern < 2))
+                foreach (var (a, b, look) in Along(past, broken.From, broken.To))
+                    if (!look.IsPaper)
+                        foreach (var (c, d, after) in Along(last, a, b))
+                            if (after.IsPaper) told.Add(broken.Pattern == 0 ? PdfTrouble.Short : PdfTrouble.Stops, c, d, broken.Past, farther);
+            // In a picture, where it is seen, and its white past it: nothing darker lies over that or shows through.
+            foreach (var one in _faded.OrderBy(one => one.From))
+                foreach (var (a, b, look) in Along(inside, one.From, one.To))
+                    if (PdfLook.AreOne(look, one.Look) && Along(last, a, b).All(other => other.look.IsPaper) &&
+                        Along(seen[one.Next], a, b).Sum(other => (other.to - other.from) * other.look.Dark) <= (b - a) * (one.Dark + Ground))
+                        within.Add(one.Past < -depths[0] ? PdfTrouble.Ends : PdfTrouble.Short, a, b, one.Past, Even);
+            var places = told.Places.Where(place => place.Real > Long)
+                .Concat(within.Places.Where(place => place.Real > Math.Max(LongInPicture, Whole * (place.To - place.From)))).ToList();
+            // What falls short of the bleed is wrong only where enough of it does, all as far out; what falls short of nothing isn't told.
+            bool IsStop(PdfPlace place) => place.Kind == PdfTrouble.Short || place.Kind == PdfTrouble.Stops;
+            places.RemoveAll(place => IsStop(place) && place.Past >= _asked - Enough);
+            var shorts = places.Where(place => place.Kind == PdfTrouble.Short).ToList();
+            foreach (var place in shorts.Where(one => !(one.Past < _enough - Enough) || shorts.Where(other => Math.Abs(other.Past - one.Past) <= Enough)
+                         .Sum(other => other.Real) < LongShort - PdfLines.Crack).ToList()) place.Kind = PdfTrouble.Stops;
+            return places.OrderBy(place => place.From).ToList();
         }
 
         /// <summary>The parts of a stretch, each with what is seen there.</summary>
-        private static IEnumerable<(double from, double to, PdfLook look)> Along(List<Span> line, double from, double to)
+        private static IEnumerable<(double from, double to, PdfLook look)> Along(List<PdfSpan> line, double from, double to)
         {
             int low = 0, high = line.Count - 1;
             while (low < high)

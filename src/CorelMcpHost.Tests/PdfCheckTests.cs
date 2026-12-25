@@ -52,6 +52,14 @@ namespace CorelMcpHost.Tests
             var large = Look(Card(Blue, boxes: "/UserUnit 10 /TrimBox [" + Points(3, 3, 93, 53) + "] /BleedBox [" + Points(0, 0, 96, 56) + "]"));
             Assert.Equal("900 x 500", large["sizeMm"].AsString());
             Assert.Equal(30, large["bleedMm"].Value<double>());
+            // So are its lines, its pictures, and how far off the cut something ends: 0.1 mm of it is 1 mm.
+            var made = Card("0 0 0 1 K 0.05 w 10 10 m 40 10 l S q 50.8 0 0 25.4 0.1 15 cm /Photo Do Q", "/XObject << /Photo 5 0 R >>",
+                boxes: "/UserUnit 10 /TrimBox [" + Points(3, 3, 93, 53) + "] /BleedBox [" + Points(0, 0, 96, 56) + "]");
+            made.Stream("/Type /XObject /Subtype /Image /Width 600 /Height 400 /BitsPerComponent 8 /ColorSpace /DeviceGray /Filter /FlateDecode",
+                PdfMade.Deflated(new byte[600 * 400]));
+            var said = Look(made);
+            Assert.Equal((0.5, 30.0, 1.0), (said["thinnestLineMm"].Value<double>(), said["lowestDpi"].Value<double>(), said["nearestToCutMm"].Value<double>()));
+            Assert.Equal("", All(said)); // and not at the cut line
         }
 
         [Theory]
