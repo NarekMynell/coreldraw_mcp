@@ -91,6 +91,10 @@ namespace CorelMcp.Host
         private readonly PdfSide _side;
         private readonly Looking _looking;
 
+        /// <summary>The mask whose drawing is looked at; null: the page. And what all of it lies on.</summary>
+        private readonly PdfMask _mask;
+        private readonly PdfLook _ground;
+
         /// <summary>What is laid on each line, in the order it is painted.</summary>
         private readonly List<PdfSpan>[] _laid;
         private readonly int[] _most;
@@ -105,17 +109,21 @@ namespace CorelMcp.Host
         private readonly List<(double from, double to)>[] _bends;
         private readonly List<(double from, double to, int kind, double begins)>[] _straight;
 
-        /// <summary>What the clips let through, whose bends count too.</summary>
+        /// <summary>What the clips let through, and the masks, whose bends count too.</summary>
         private readonly List<PdfLet> _lets = new List<PdfLet>();
+        private readonly HashSet<PdfMask> _masks = new HashSet<PdfMask>();
 
         /// <summary>How far past the cut the farthest thing of each kind reaches.</summary>
         private readonly Dictionary<int, double> _farthest = new Dictionary<int, double>();
         private int _marks;
 
-        public PdfLines(PdfSide side, Looking looking)
+        public PdfLines(PdfSide side, Looking looking, PdfMask mask = null)
         {
             _side = side;
             _looking = looking;
+            _mask = mask;
+            _ground = mask == null ? PdfLook.Paper : mask.Ground;
+            _marks = mask == null ? 0 : unchecked(mask.Number * 16777619);
             _laid = side.Depths.Select(_ => new List<PdfSpan>()).ToArray();
             _most = side.Depths.Select(_ => MostLaid).ToArray();
             _bends = Gaps();
@@ -130,6 +138,15 @@ namespace CorelMcp.Host
 
         // ------------------------------------------------------------ what is painted
 
+        /// <summary>
+        /// Whether something may be seen here. Text is no background: nobody expects a letter to go on into the bleed. Nor do things
+        /// that are seen only through letters.
+        /// </summary>
+        public bool Has(PdfMark mark)
+        {
+            return mark.Outline != null && !mark.IsTile && mark.IsSeen && _side.Has(mark.Frame) && mark.Boxes.Any(_side.Has);
+        }
+
         /// <summary>One thing, over all that came before it. Returns what it looks like by itself, and where a picture lies on each line.</summary>
         public (PdfLook look, List<(double from, double to)>[] on) Take(PdfMark mark)
         {
@@ -137,9 +154,9 @@ namespace CorelMcp.Host
             var depths = _side.Depths;
             var on = mark.Photo == null ? null : depths.Select(_ => new List<(double, double)>()).ToArray();
             var frame = _side.To.On(mark.Frame);
-            var spans = Through(mark.Outline(), mark.Odd, _bends, mark.Photo == null ? frame.Y1 : double.NaN);
+            var spans = Through(mark.Outline(), mark.Odd, _bends, mark.Photo == null ? frame.Y1 : double.NaN, frame);
             var let = Let(mark.Clip)?.On;
-            double first = double.MaxValue, last = double.MinValue;
+            var shown = depths.Select(_ => PdfLet.None).ToArray();
             End(frame.Y0);
             End(frame.Y1);
             for (var line = 0; line < depths.Length; line++)
@@ -149,15 +166,17 @@ namespace CorelMcp.Host
                 {
                     double a = Math.Max(0, Math.Max(from, frame.X0)), b = Math.Min(_side.Long, Math.Min(to, frame.X1));
                     if (!(b > a)) continue; // nor when they are no numbers
-                    (first, last) = (Math.Min(first, a), Math.Max(last, b));
+                    shown[line] = (Math.Min(shown[line].from, a), Math.Max(shown[line].to, b));
                     on?[line].Add((a, b));
                     if (mark.Photo != null) Photo(mark, look, line, a, b);
                     else if (mark.Shade != null) Shade(mark, look, line, a, b);
                     else Lay(mark, line, a, b, look);
                 }
             }
-            // What is seen through a clip is seen through those that this is in.
-            for (var clip = mark.Clip; clip != null && first < last && clip.Known[_side.Number].Show(first, last);) clip = clip.Outer;
+            // What is seen through a clip is seen through those that this is in; and through each mask that is put on it.
+            for (var clip = mark.Clip; clip != null && clip.Known[_side.Number].Show(shown);) clip = clip.Outer;
+            for (var group = mark.Group; group != null && !group.IsPlain; group = group.Outer)
+                if (group.Mask != null) Let(group.Mask).Show(shown);
             return (look, on);
         }
 
@@ -167,7 +186,7 @@ namespace CorelMcp.Host
             var laid = _laid[line];
             _looking.Put(laid, new PdfSpan { From = from, To = to, Look = look, Group = mark.Group }, 80);
             if (laid.Count <= _most[line]) return;
-            _laid[line] = Seen(laid).Where(span => !span.Look.IsPaper).ToList();
+            _laid[line] = Seen(laid, line, false).Where(span => span.Look.Cover > 0).ToList();
             _most[line] = MostLaid + 2 * _laid[line].Count;
         }
 
@@ -223,7 +242,7 @@ namespace CorelMcp.Host
                 var piece = look;
                 var covers = photo.Unsure ? double.NaN : photo.Ink == null ? photo.Covers(place) : photo.Mask?.Covers(place) ?? 1;
                 if (double.IsNaN(covers)) piece.Unsure = true;
-                else if (covers < 0.03) continue;
+                else if (covers < PdfPicture.Least) continue;
                 else if (covers < 0.97) (piece.Part, piece.Rough) = ((float)covers, true);
                 if (photo.Ink != null && photo.Colours != null)
                 {
@@ -239,10 +258,12 @@ namespace CorelMcp.Host
 
         /// <summary>
         /// Which stretches of each line lie in those contours; null: none. Where they run along the lines is kept when they are
-        /// those of things, that are seen no farther out than so much; and where bends pass always.
+        /// those of things, that are seen no farther out than so much; and where bends pass always, there where a frame leaves them.
         /// </summary>
-        private List<(double from, double to)>[] Through(List<PdfContour> contours, bool odd, List<(double from, double to)>[] bends, double seen = double.NaN)
+        private List<(double from, double to)>[] Through(List<PdfContour> contours, bool odd, List<(double from, double to)>[] bends,
+            double seen = double.NaN, Box? frame = null)
         {
+            var left = frame ?? new Box { X0 = double.MinValue, Y0 = double.MinValue, X1 = double.MaxValue, Y1 = double.MaxValue };
             var depths = _side.Depths;
             List<double>[] out_ = new List<double>[depths.Length], in_ = new List<double>[depths.Length];
             var along = new List<(int line, double from, double to)>();
@@ -269,8 +290,9 @@ namespace CorelMcp.Host
                         var isBent = contour.Bent != null && contour.Bent[i];
                         if (isBent || !double.IsNaN(seen) && Math.Abs(here.X - before.X) > Flat * (high - low))
                             foreach (var (line, from, to) in Between(before, here))
-                                if (isBent) Bend(bends[line], from, to);
-                                else along.Add((line, from, to));
+                                if (!isBent) along.Add((line, from, to));
+                                else if (depths[line] < left.Y1 && depths[line + 1] > left.Y0 && from < left.X1 && to > left.X0)
+                                    Bend(bends[line], Math.Max(from, left.X0), Math.Min(to, left.X1));
                     }
                     before = here;
                 }
@@ -359,6 +381,47 @@ namespace CorelMcp.Host
             return let;
         }
 
+        /// <summary>How much a mask lets through on each line.</summary>
+        private PdfLet Let(PdfMask mask)
+        {
+            var let = mask.Known[_side.Number];
+            if (let == null)
+            {
+                // Until that is known it is all: a thing in it may be seen through the same one.
+                PdfSpan All(PdfLook look) => new PdfSpan { To = _side.Long, Look = look };
+                mask.Known[_side.Number] = new PdfLet
+                {
+                    Bends = Gaps(), Ends = new SortedSet<double>(), Through = _laid.Select(_ => new List<PdfSpan> { All(PdfLook.Paper) }).ToArray()
+                };
+                var lines = new PdfLines(_side, _looking, mask);
+                foreach (var mark in mask.Marks)
+                    if (lines.Has(mark)) lines.Take(mark);
+                List<PdfSpan> Through(List<PdfSpan> seen)
+                {
+                    var through = new List<PdfSpan>();
+                    foreach (var span in seen)
+                    {
+                        _looking.GoOn();
+                        var one = new PdfSpan { From = span.From, To = span.To, Look = span.Look.Let(mask) };
+                        var last = through.Count - 1;
+                        if (last >= 0 && through[last].Look.Is(one.Look)) through[last] = new PdfSpan { From = through[last].From, To = one.To, Look = one.Look };
+                        else _looking.Put(through, one, 80);
+                    }
+                    return through;
+                }
+                let = mask.Known[_side.Number] = new PdfLet
+                {
+                    Bends = lines._bends.Select((_, line) => lines.Bends(line)).ToArray(), Ends = lines._ends, Through = lines.Seen().Select(Through).ToArray()
+                };
+            }
+            if (_masks.Add(mask))
+            {
+                _lets.Add(let);
+                _ends.UnionWith(let.Ends);
+            }
+            return let;
+        }
+
         /// <summary>What lies in both of two rows of stretches.</summary>
         private static List<(double from, double to)> Shared(List<(double from, double to)> one, List<(double from, double to)> other)
         {
@@ -417,19 +480,21 @@ namespace CorelMcp.Host
         /// <summary>What is seen along each line in the end: stretch after stretch, the paper too.</summary>
         public List<PdfSpan>[] Seen()
         {
-            return _laid.Select(Seen).ToArray();
+            return _laid.Select((laid, line) => Seen(laid, line)).ToArray();
         }
 
-        /// <summary>What is seen along a line where one thing was laid over the other.</summary>
-        public List<PdfSpan> Seen(List<PdfSpan> laid)
+        /// <summary>The same where one thing was laid over the other on one of them, or on none; all of it on the paper, or on nothing.</summary>
+        public List<PdfSpan> Seen(List<PdfSpan> laid, int line = -1, bool isOnGround = true)
         {
             // Where each begins and ends, and which it is: numbers of one kind, which are sorted quickly side by side.
-            double[] ends = new double[2 * laid.Count], whose = new double[2 * laid.Count];
+            var turns = Turns(laid, line);
+            double[] ends = new double[2 * laid.Count + turns.Count], whose = new double[ends.Length];
             for (var i = 0; i < laid.Count; i++)
             {
                 (ends[2 * i], ends[2 * i + 1]) = (laid[i].From, laid[i].To);
                 (whose[2 * i], whose[2 * i + 1]) = (i, ~i);
             }
+            for (var i = 0; i < turns.Count; i++) (ends[2 * laid.Count + i], whose[2 * laid.Count + i]) = (turns[i], double.NaN);
             Array.Sort(ends, whose);
             var seen = new List<PdfSpan>();
             var here = new SortedSet<int>();
@@ -438,7 +503,8 @@ namespace CorelMcp.Host
             {
                 if (to <= from) return;
                 var last = seen.Count - 1;
-                var look = last >= 0 && to - from < Crack ? seen[last].Look : Top(laid, here);
+                var look = last >= 0 && to - from < Crack ? seen[last].Look : Top(laid, here, line, (from + to) / 2);
+                if (isOnGround) look = look.On(_ground);
                 if (last >= 0 && seen[last].Look.Is(look)) seen[last] = new PdfSpan { From = seen[last].From, To = to, Look = look };
                 else seen.Add(new PdfSpan { From = from, To = to, Look = look });
                 from = to;
@@ -447,6 +513,7 @@ namespace CorelMcp.Host
             {
                 _looking.GoOn();
                 Until(ends[i]);
+                if (double.IsNaN(whose[i])) continue;
                 var which = (int)whose[i];
                 if (which >= 0) here.Add(which);
                 else here.Remove(~which);
@@ -455,10 +522,38 @@ namespace CorelMcp.Host
             return seen;
         }
 
-        private PdfLook Top(List<PdfSpan> laid, SortedSet<int> here)
+        /// <summary>Where on a line the masks let more or less through than before, as far as something is seen through them.</summary>
+        private List<double> Turns(List<PdfSpan> laid, int line)
+        {
+            var masks = new Dictionary<PdfMask, (double from, double to)>();
+            foreach (var span in laid)
+                for (var group = span.Group; group != null && !group.IsPlain; group = group.Outer)
+                    if (group.Mask != null)
+                    {
+                        var (from, to) = masks.TryGetValue(group.Mask, out var known) ? known : (span.From, span.To);
+                        masks[group.Mask] = (Math.Min(from, span.From), Math.Max(to, span.To));
+                    }
+            return masks.SelectMany(one => Let(one.Key).Through[line].Select(let => let.From).Where(at => at > one.Value.from && at < one.Value.to)).ToList();
+        }
+
+        /// <summary>Which of a row of stretches, one after another, is the first that ends past there.</summary>
+        public static int First(List<PdfSpan> line, double from)
+        {
+            int low = 0, high = line.Count - 1;
+            while (low < high)
+            {
+                var middle = (low + high) / 2;
+                if (line[middle].To <= from) low = middle + 1;
+                else high = middle;
+            }
+            return low;
+        }
+
+        /// <summary>What is seen in one place of a line, where these are of all that was laid there, as if they lay on nothing.</summary>
+        private PdfLook Top(List<PdfSpan> laid, SortedSet<int> here, int line, double along)
         {
             bool Hides(PdfSpan span) => span.Look.Hides && (span.Group == null || span.Group.IsPlain);
-            if (here.Count == 0) return PdfLook.Paper;
+            if (here.Count == 0) return PdfLook.Nothing;
             if (Hides(laid[here.Max])) return laid[here.Max].Look;
             var over = new Stack<PdfSpan>();
             foreach (var which in here.Reverse())
@@ -467,18 +562,28 @@ namespace CorelMcp.Host
                 over.Push(laid[which]);
                 if (Hides(laid[which])) break;
             }
-            // From the bottom up; what is a part of something is laid on the rest of that, and all of it as one on the page.
-            var open = new Stack<(PdfGroup group, PdfLook look)>();
-            open.Push((null, PdfLook.Paper));
+            // From the bottom up; what is a part of something is laid on the rest of that, and all of it as one on the page. Its
+            // colour may mix with those of all that lies under it: what lies beneath that something too.
+            var open = new Stack<(PdfGroup group, PdfLook look, PdfLook beneath)>();
+            open.Push((null, PdfLook.Nothing, PdfLook.Nothing));
             void Add(PdfLook look)
             {
-                var (group, under) = open.Pop();
-                open.Push((group, group != null && group.Knocks ? look : look.On(under)));
+                if (_mask != null && _mask.IsLight && look.Unsure) (look.Unsure, look.R) = (false, float.NaN); // then nobody can tell how light it is
+                var (group, under, beneath) = open.Pop();
+                var isAlone = group != null && group.Knocks;
+                look = look.Mixed(look.Blend == PdfBlend.Normal || isAlone ? beneath : under.On(beneath));
+                open.Push((group, isAlone ? look : look.On(under), beneath));
             }
             void Leave()
             {
-                var (group, look) = open.Pop();
-                Add(look.As(group));
+                var (group, look, _) = open.Pop();
+                var let = PdfLook.Paper;
+                if (group.Mask != null)
+                {
+                    var through = Let(group.Mask).Through[line];
+                    let = through[First(through, along)].Look;
+                }
+                Add(look.As(group, let));
             }
             void Enter(PdfGroup group)
             {
@@ -491,7 +596,8 @@ namespace CorelMcp.Host
                 while (!IsIn(open.Peek().group)) Leave();
                 if (open.Peek().group == group) return;
                 Enter(group.Outer);
-                open.Push((group, PdfLook.Nothing));
+                var (_, look, beneath) = open.Peek();
+                open.Push((group, PdfLook.Nothing, group.IsApart ? PdfLook.Nothing : look.On(beneath)));
             }
             foreach (var span in over)
             {

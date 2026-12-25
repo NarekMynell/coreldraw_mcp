@@ -32,22 +32,22 @@ It adds what the add-on can't do from inside:
   that is only noted. **`check_dxf`** does it to any DXF, with no CorelDRAW.
 - **`export_pdf` for a print shop**: every PDF is read back as a shop does before it takes a job (`check` in the answer).
   Its pages' size and bleed are held to the drawing's and the call's. Along each side of a page it looks at what is seen
-  there, whatever lies over what: what reaches the cut line has to go on into the bleed, the same as it is inside, and out
-  to its edge (where 10 mm of it stop short that is a problem, less is noted); and nothing thin may lie along the line. A
-  curve that only touches the line doesn't end there. Nor do the things of a pattern, of one size one behind the other:
-  where one of them ends at the line that is noted, for the page is good as long as the next one follows. It tells how near
-  the rest comes, the colours by kind and named inks by name, fonts
-  that aren't in the file, the coarsest picture and the thinnest line as they are printed, the most ink, white that prints
-  nothing, what is damaged or missing (a picture's data, a drawing, a font, pages, the table of contents), and the PDF/X
-  standard the file says it keeps, to which it is held, asked or not. **`check_pdf`** does it to any PDF, with no
-  CorelDRAW, against the `size`, `bleed`, `colors`, `dpi` and `textAsCurves` the call says.
+  there, whatever lies over what, through masks and in every way PDF mixes colours (CorelDRAW's transparencies and shadows
+  are such): what reaches the cut line has to go on into the bleed, the same as it is inside, and out to its edge (where
+  10 mm of it stop short that is a problem, less is noted); and nothing thin may lie along the line. A curve that only
+  touches the line doesn't end there. Nor do the things of a pattern, of one size one behind the other: where one of them
+  ends at the line that is noted, for the page is good as long as the next one follows. It tells how near the rest comes,
+  the colours by kind and named inks by name, fonts that aren't in the file, the coarsest picture and the thinnest line as
+  they are printed, the most ink, white that prints nothing, what is damaged or missing (a picture's data, a drawing, a
+  font, pages, the table of contents), and the PDF/X standard the file says it keeps, to which it is held, asked or not.
+  **`check_pdf`** does it to any PDF, with no CorelDRAW, against the `size`, `bleed`, `colors`, `dpi` and `textAsCurves`
+  the call says.
 - **What that check doesn't see.** Pictures packed as fax, JBIG2 or JPEG 2000 aren't opened, and the answer says so, as it
   does where nobody can tell whether the bleed looks like what is inside. A page that is one picture is looked at in
   squares of 8 dots: where its ground ends at the cut is told from 10 mm on, and in a very coarse one it may go untold.
   Nothing is said of a bit that changed in a JPEG (the format has no sum of its own to tell by), nor of a step from one
-  colour to another inside one gradient. Of a gradient that is a mesh, or whose colours a small program in the file works
-  out, it knows where it ends, not what it looks like. A straight end shorter than 20 mm goes untold where a curve passes
-  within a hair of it. How near text comes is told by the box round it.
+  colour to another inside one gradient or one mask. What is seen only through letters isn't looked at. A straight end
+  shorter than 20 mm goes untold where a curve passes within a hair of it. How near text comes is told by the box round it.
 - **A look through a file holds nothing up**, whatever is in the file. It ends with the call it is for, after 120 s (or
   sooner, when a call may take less) and once it needs more than 1 GB of memory; one that doesn't end by itself is ended
   from outside. With what the last clearing left over, the server held 1.5 GB at most, and a second later 0.3 GB.

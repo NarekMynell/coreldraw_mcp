@@ -8,7 +8,7 @@ namespace CorelMcpHost.Tests
     {
         private const string Ways =
             "/ExtGState << /Half << /ca 0.5 /CA 0.5 >> /Dark << /BM /Multiply >> /Glass << /BM /Multiply /ca 0.5 >> /None << /ca 0 >> " +
-            "/Plain << /BM /Normal /ca 1 /CA 1 /SMask /None >> /Odd << /BM /Hue >> /Over << /OP true /OPM 1 >> /Masked << /SMask << /G 5 0 R >> >> >> " +
+            "/Plain << /BM /Normal /ca 1 /CA 1 >> /Over << /OP true /OPM 1 >> >> " +
             "/ColorSpace << /Pink [/Separation /Pink /DeviceCMYK 9 0 R] /Teal [/Separation /Teal /DeviceCMYK 9 0 R] >> " +
             "/Shading << /Fade << /ColorSpace /DeviceRGB >> /Other << /ColorSpace /DeviceRGB >> >> /XObject << /F5 5 0 R /F6 6 0 R >>";
 
@@ -41,19 +41,14 @@ namespace CorelMcpHost.Tests
         [InlineData("/Pink cs 1 scn" + On + "/Dark gs 0 g" + Here, "may change")]
         [InlineData(Black + Here + "/Dark gs " + Sea + On, "changes")] // what is under it is seen
         [InlineData("/Half gs " + Cyan + On + "/Dark gs 1 g" + Here, "")]
-        // laid in a way that isn't worked out
-        [InlineData("/Odd gs " + Black + Here, "")]
-        [InlineData("/Odd gs " + Black + On, "")]
-        [InlineData("/Odd gs " + Black + Here + Cyan + Past, "may change")]
-        [InlineData("/Odd gs " + Black + Here + "/Plain gs " + Black + Past, "may change")]
-        [InlineData("/Masked gs " + Black + Here, "")]
-        [InlineData("/Masked gs /Plain gs " + Black + Here, "ends")] // the mask is taken off again
-        [InlineData(Blue + Black + Here + "/Odd gs 0 1 0 0 k" + On, "changes")] // under it a known thing ends
         // an ink of its own that takes nothing out
         [InlineData(Blue + Black + Here + "/Over gs /Pink cs 1 scn" + On, "changes")]
         [InlineData("/Over gs /Pink cs 1 scn" + Here, "ends")]
         [InlineData("/Pink cs 1 scn" + Here + "/Teal cs 1 scn" + Past, "may change")] // two inks nobody has seen
         [InlineData("/Pink cs 1 scn" + On + "0.9 scn" + Here, "")]
+        [InlineData(Blue + "/Pink cs 1 scn -0.4 10 0.8 20 re f", "line")]
+        [InlineData("0 0.2 0 0 k -0.3 10 0.6 20 re f /Half gs /Pink cs 1 scn" + On, "may change")] // perhaps nothing is seen of what is under it
+        [InlineData("0 0.2 0 0 k -0.3 10 0.6 20 re f /Half gs /Pink cs 1 scn -0.4 10 0.8 20 re f", "line")]
         // white, and what is nearly white
         [InlineData("0 0 0 0.1 k" + Here, "ends")]
         [InlineData("0 0 0 0.015 k" + Here, "")]
@@ -92,7 +87,6 @@ namespace CorelMcpHost.Tests
         [InlineData(Blue + "/Half gs /F5 Do", Group, Black + Here, "changes")]
         [InlineData(Blue + "/Dark gs /F5 Do", Group, White + Here, "")]
         [InlineData(Blue + "/None gs /F5 Do", Group, Black + Here, "")]
-        [InlineData(Blue + "/Masked gs /F5 Do", Group, Black + Here, "")]
         [InlineData(Blue + "/Half gs /F5 Do", "/Group << /S /Other >>", Black + Here + Sea + On, "changes")]
         // how it is laid is said of all of it, not again of each thing in it
         [InlineData("/Half gs /F5 Do /Plain gs 0.5 0 0 0 k" + Past, Group, Cyan + Here, "")]

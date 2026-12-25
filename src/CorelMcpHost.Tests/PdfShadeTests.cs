@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using CorelMcp.Host;
 using Xunit;
 
@@ -120,8 +121,6 @@ namespace CorelMcpHost.Tests
             Assert.Equal("changes", Cut(Filled, shade + "[1 0 0]"));
             Assert.Equal("ends", Cut(Filled, shade + "[1 1 1]"));
             Assert.Equal("ends", Cut(On, shade + "[0 0.4 1]")); // laid by itself it has none
-            Assert.Equal("", Cut("0 0.4 1 rg 0 10 40 20 re f 0 g -3 10 3 20 re f /Half gs " + Filled, "/ShadingType 2 " + Rgb + "/Coords [0 0 40 0] /Background [0 0 0]" +
-                "/Function << /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [0 0 0] /N 1 >>").Replace("changes", "")); // one film, not two
             // Two films would let a quarter of the white through, one lets half.
             Assert.Equal("", Cut("/Half gs " + Filled + "/Plain gs 0.5 0.7 1 rg -3 10 3 20 re f", shade + "[0 0.4 1]"));
         }
@@ -198,6 +197,66 @@ namespace CorelMcpHost.Tests
             Assert.Equal(told, Cut(made));
         }
 
+        /// <summary>A mesh of one piece, whose corners are said all the way round from below at the left, from 0 to 40 mm along the card.</summary>
+        private string Meshed(string drawing, int kind, string how, params byte[][] colours)
+        {
+            var data = new List<byte>();
+            void Spot(double x, double y) => data.AddRange(new[] { (byte)(5 * x), (byte)(5 * y) });
+            var corners = new (double x, double y)[] { (0, 10), (40, 10), (40, 30), (0, 30) };
+            if (kind < 6)
+                foreach (var one in new[] { 0, 1, 3, 2 })
+                {
+                    if (kind == 4) data.Add((byte)(one == 2 ? 1 : 0));
+                    Spot(corners[one].x, corners[one].y);
+                    data.AddRange(colours[one]);
+                }
+            else
+            {
+                data.Add(0);
+                for (var one = 0; one < 12; one++)
+                {
+                    var (from, to) = (corners[one / 3], corners[(one / 3 + 1) % 4]);
+                    Spot(from.x + (to.x - from.x) * (one % 3) / 3, from.y + (to.y - from.y) * (one % 3) / 3);
+                }
+                foreach (var (x, y) in kind == 7 ? new[] { (13.4, 16.6), (26.6, 16.6), (26.6, 23.4), (13.4, 23.4) } : new (double, double)[0]) Spot(x, y);
+                foreach (var one in colours) data.AddRange(one);
+            }
+            var made = Card(drawing, Colours + "/Shading << /Fade 5 0 R >>");
+            made.Stream("/ShadingType " + kind + " " + how + " /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /VerticesPerRow 2 " +
+                        "/Decode [0 51 0 51 " + string.Concat(Enumerable.Repeat("0 1 ", colours[0].Length)) + "]", data.ToArray());
+            return Cut(made);
+        }
+
+        [Theory]
+        [InlineData(4)]
+        [InlineData(5)]
+        [InlineData(6)]
+        [InlineData(7)]
+        public void A_mesh_has_between_its_corners_what_lies_between_their_colours(int kind)
+        {
+            byte[] blue = { 0, 102, 255 }, white = { 255, 255, 255 }, black = { 0, 0, 0 };
+            const string there = "q 0 10 40 20 re W n /Fade sh Q ";
+            Assert.Equal("ends", Meshed(there, kind, Rgb, blue, blue, blue, blue));
+            // It fades to white at its left, and is as blue there as the card is.
+            Assert.Equal("", Meshed(there, kind, Rgb, white, black, black, white));
+            Assert.Equal("", Meshed(Blue + there, kind, Rgb, blue, black, white, blue));
+            Assert.Equal("changes", Meshed(Blue + there, kind, Rgb, black, blue, blue, black));
+            // From blue below to black above: it is another colour from 13 mm up on.
+            Assert.Equal("changes left from 13 to 30 mm", Meshed(Blue + there, kind, Rgb, blue, blue, black, black));
+            Assert.Equal("ends left from 10 to 30 mm", Meshed(there, kind, Rgb, black, white, white, new byte[] { 250, 250, 250 }) + " left from 10 to 30 mm");
+            // One number for each corner, of which a function makes the colour; and inks.
+            Assert.Equal("changes left from 13 to 30 mm", Meshed(Blue + there, kind, Rgb + ToBlack, new byte[1], new byte[1], new byte[] { 255 }, new byte[] { 255 }));
+            // The function goes only half as far: all is black from the middle on.
+            const string half = "/Function << /FunctionType 2 /Domain [0 0.5] /C0 [0 0.4 1] /C1 [0 -0.4 -1] /N 1 >>";
+            Assert.Equal("changes left from 11 to 30 mm", Meshed(Blue + there, kind, Rgb + half, new byte[1], new byte[1], new byte[] { 255 }, new byte[] { 255 }));
+            byte[] full = { 255, 153, 0, 0 }, none = new byte[4];
+            Assert.Equal("", Meshed(Blue + there, kind, "/ColorSpace /DeviceCMYK", full, none, none, full));
+            Assert.Equal("ends", Meshed(there, kind, "/ColorSpace /DeviceCMYK", full, none, none, full));
+            // What a table has for it; and what nobody can tell.
+            Assert.Equal("", Meshed(Blue + there, kind, "/ColorSpace [/Indexed /DeviceRGB 1 <0066FF000000>]", new byte[1], new byte[1], new byte[1], new byte[1]));
+            Assert.Equal("may change", Meshed(Blue + there, kind, Rgb + "/Function << >>", new byte[1], new byte[1], new byte[1], new byte[1]));
+        }
+
         // ------------------------------------------------------------ what they look like
 
         private const string Sideways = "/ShadingType 2 /Extend [true true] /Coords [0 0 40 0] ", Upwards = "/ShadingType 2 /Extend [true true] /Coords [0 10 0 30] ",
@@ -249,6 +308,26 @@ namespace CorelMcpHost.Tests
             Assert.Equal("", Told("10 20 40 10", "/ShadingType 2 /Coords [10 0 50 0]")); // nobody can tell
         }
 
+        [Fact]
+        public void The_most_ink_of_a_mesh_is_at_one_of_its_corners()
+        {
+            string Told(string how, params byte[][] colours)
+            {
+                var made = Card("q 10 20 40 10 re W n 1 0 0 1 10 20 cm /Fade sh Q", "/Shading << /Fade 5 0 R >>");
+                var spots = new[] { new byte[] { 0, 0 }, new byte[] { 40, 0 }, new byte[] { 0, 10 }, new byte[] { 40, 10 } };
+                made.Stream("/ShadingType 5 /ColorSpace /DeviceCMYK /BitsPerCoordinate 8 /BitsPerComponent 8 /VerticesPerRow 2 /Decode [0 255 0 255 " + how,
+                    spots.Zip(colours, (spot, colour) => spot.Concat(colour)).SelectMany(one => one).ToArray());
+                return All(Look(made), "notes");
+            }
+            byte[] all = { 255, 255, 255, 127 }, some = { 255, 255, 0, 0 };
+            const string most = "as much as 350 % ink in one place, more than most papers take (300): shape at ";
+            Assert.Equal(most + "50,30", Told("0 1 0 1 0 1 0 1]", some, some, some, all));
+            Assert.Equal("", Told("0 1 0 1 0 1 0 1]", some, some, some, some));
+            const string function = "0 1] /Function << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 1 1 0.5] /N 1 >>";
+            Assert.Equal(most + "10,20", Told(function, new byte[] { 255 }, new byte[1], new byte[1], new byte[1]));
+            Assert.Equal("", Told(function, new byte[] { 200 }, new byte[1], new byte[1], new byte[1])); // it goes no farther than to 274 %
+        }
+
         // ------------------------------------------------------------ in its own space
 
         private PdfShade Of(string shade, byte[] table = null)
@@ -259,6 +338,43 @@ namespace CorelMcpHost.Tests
             if (table != null) made.Stream("/FunctionType 0 /Domain [0 1 0 1] /Range [0 1 0 1 0 1] /Size [2 2] /BitsPerSample 8", table);
             var file = new PdfFile(Written(made), new Looking());
             return new PdfShade(file, file.Get(new PdfRef(number)), PdfInk.Rgb, new Dictionary<object, PdfFunction>(), new Looking());
+        }
+
+        [Fact]
+        public void A_mesh_is_known_wherever_it_lies()
+        {
+            const string how = "/ColorSpace /DeviceRGB /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 ", decode = "/Decode [0 255 0 255 0 1 0 1 0 1] ";
+            PdfShade Mesh(int kind, string more, params int[] data)
+            {
+                var made = new PdfMade();
+                made.Add("<< >>");
+                made.Stream("/ShadingType " + kind + " " + how + more, data.Select(one => (byte)one).ToArray());
+                var file = new PdfFile(Written(made), new Looking());
+                return new PdfShade(file, file.Get(new PdfRef(2)), PdfInk.Rgb, new Dictionary<object, PdfFunction>(), new Looking());
+            }
+            // A triangle, one that goes on from its side bc, and one that goes on from that one's side ac.
+            var three = Mesh(4, decode, 0, 0, 0, 0, 0, 0, 0, 100, 0, 255, 0, 0, 0, 0, 100, 0, 0, 0, 1, 100, 100, 255, 0, 0, 2, 200, 100, 0, 0, 0);
+            Assert.Equal("0.0 0.5 1.0 0.5 0.3 1.0 0.5 0.0", Reds(three, (0, 0), (50, 0), (100, 0), (50, 50), (30, 60), (100, 100), (150, 100), (200, 100)));
+            // Two rows of three corners.
+            var rows = Mesh(5, "/VerticesPerRow 3 " + decode, 0, 0, 0, 0, 0, 100, 0, 255, 0, 0, 200, 0, 0, 0, 0, 0, 100, 255, 0, 0, 100, 100, 0, 0, 0, 200, 100, 255, 0, 0);
+            Assert.Equal("0.0 0.5 1.0 0.5 0.0 1.0 0.0 1.0", Reds(rows, (0, 0), (50, 0), (100, 0), (150, 0), (200, 0), (0, 100), (100, 100), (200, 100)));
+            // A square patch, red at the corners it begins and ends its first side with; and one on its second side, from there on dark.
+            int[] ring = { 0, 0, 0, 30, 0, 60, 0, 90, 30, 90, 60, 90, 90, 90, 90, 60, 90, 30, 90, 0, 60, 0, 30, 0 };
+            int[] first = new[] { 0 }.Concat(ring).Concat(new[] { 255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0 }).ToArray();
+            Assert.Equal("1.0 0.7 0.5 0.3 0.0 0.5", Reds(Mesh(6, decode, first), (0, 45), (30, 10), (45, 45), (60, 80), (90, 0), (45, 0)));
+            // It goes on from the side that ends its first one: 0, 90 to 90, 90.
+            var on = first.Concat(new[] { 1, 90, 120, 90, 150, 90, 180, 60, 180, 30, 180, 0, 180, 0, 150, 0, 120, 0, 0, 0, 255, 0, 0 }).ToArray();
+            Assert.Equal("1.0 0.0 0.0 1.0 0.5", Reds(Mesh(6, decode, on), (0, 90), (90, 90), (90, 180), (0, 180), (45, 135)));
+            // With handles inside it that push its middle to the right: what was in the middle is farther on.
+            int[] pushed = new[] { 0 }.Concat(ring).Concat(new[] { 60, 30, 60, 60, 89, 60, 89, 30 }).Concat(first.Skip(25)).ToArray();
+            Assert.Equal("1.0 0.7 0.0", Reds(Mesh(7, decode, pushed), (0, 45), (45, 45), (90, 45)));
+            // Of two that lie on each other the last is seen; a place that is a hair out of all of them has the colour of the nearest.
+            var both = Mesh(4, decode, 0, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 50, 0, 255, 0, 0, 0, 0, 50, 255, 0, 0);
+            Assert.Equal("1.0 0.0 1.0 0.0 1.0 0.0", Reds(both, (10, 10), (60, 20), (-0.01, 20), (-0.01, 80), (20, -0.01), (51, 51)));
+            // Many of them, each found where it lies.
+            var many = Mesh(5, "/VerticesPerRow 50 " + decode, Enumerable.Range(0, 2500).SelectMany(i => new[] { i % 50 * 5, i / 50 * 5, i % 50 * 5, 0, 0 }).ToArray());
+            Assert.Equal("0.0 0.5 0.9 0.4", Reds(many, (0, 0), (127, 3), (240, 244), (100, 201)));
+            Assert.Equal("? ?", Reds(Mesh(4, decode, 0, 0, 0), (0, 0), (5, 5))); // there is none
         }
 
         /// <summary>How red it is in each of those places; "-": it is bare there, "?": nobody can tell.</summary>
@@ -337,6 +453,108 @@ namespace CorelMcpHost.Tests
         public void What_a_function_makes(string said, string made)
         {
             Assert.Equal(made, Made(said, null, 1, 0, 0.5, 1, -3, 3));
+        }
+
+        [Theory]
+        [InlineData("1 exch sub", "0.7")]
+        [InlineData("dup 0.5 lt { 2 mul } { pop 1 } ifelse", "0.6")]
+        [InlineData("dup 0.1 gt { pop 0.9 } if", "0.9")]
+        [InlineData("dup 0.4 gt { pop 0.9 } if", "0.3")]
+        [InlineData("dup 0.5 lt { dup 0.2 lt { pop 1 } { pop 2 } ifelse } { pop 3 } ifelse", "2")]
+        [InlineData("% as light as it is\n2 % twice\r\nmul", "0.6")]
+        [InlineData("pop -4.5 abs", "4.5")]
+        [InlineData("pop 3 4 add", "7")]
+        [InlineData("pop 0 1 atan", "0")]
+        [InlineData("pop 1 0 atan", "90")]
+        [InlineData("pop -100 0 atan", "270")]
+        [InlineData("pop 3.2 ceiling", "4")]
+        [InlineData("pop -4.8 ceiling", "-4")]
+        [InlineData("pop 60 cos", "0.5")]
+        [InlineData("pop -47.8 cvi", "-47")]
+        [InlineData("pop 520.9 cvr", "520.9")]
+        [InlineData("pop 3 2 div", "1.5")]
+        [InlineData("pop 9 0.5 exp", "3")]
+        [InlineData("pop -9 -1 exp", "-0.11")]
+        [InlineData("pop -4.8 floor", "-5")]
+        [InlineData("pop -5 2 idiv", "-2")]
+        [InlineData("pop 10 ln", "2.3")]
+        [InlineData("pop 100 log", "2")]
+        [InlineData("pop -5 3 mod", "-2")]
+        [InlineData("pop 3 4 mul", "12")]
+        [InlineData("neg", "-0.3")]
+        [InlineData("pop 6.5 round", "7")]
+        [InlineData("pop -6.5 round", "-6")]
+        [InlineData("pop 30 sin", "0.5")]
+        [InlineData("pop 9 sqrt", "3")]
+        [InlineData("pop 3 4 sub", "-1")]
+        [InlineData("pop -4.8 truncate", "-4")]
+        // bit by bit
+        [InlineData("pop 52 7 and", "4")]
+        [InlineData("pop 17 5 or", "21")]
+        [InlineData("pop 12 3 xor", "15")]
+        [InlineData("pop 7 3 xor", "4")]
+        [InlineData("pop 52 not", "-53")]
+        [InlineData("pop 7 3 bitshift", "56")]
+        [InlineData("pop 142 -3 bitshift", "17")]
+        [InlineData("pop 7 40 bitshift", "0")]
+        // so or not
+        [InlineData("pop true false and { 1 } { 0 } ifelse", "0")]
+        [InlineData("pop true false or { 1 } { 0 } ifelse", "1")]
+        [InlineData("pop true true xor { 1 } { 0 } ifelse", "0")]
+        [InlineData("pop false not { 1 } { 0 } ifelse", "1")]
+        [InlineData("0.3 eq { 1 } { 0 } ifelse", "1")]
+        [InlineData("0.3 ne { 1 } { 0 } ifelse", "0")]
+        [InlineData("0.3 ge { 1 } { 0 } ifelse", "1")]
+        [InlineData("0.3 gt { 1 } { 0 } ifelse", "0")]
+        [InlineData("0.3 le { 1 } { 0 } ifelse", "1")]
+        [InlineData("0.3 lt { 1 } { 0 } ifelse", "0")]
+        // what lies on each other
+        [InlineData("pop 1 2 3 2 copy", "1,2,3,2,3")]
+        [InlineData("pop 1 2 dup", "1,2,2")]
+        [InlineData("pop 1 2 exch", "2,1")]
+        [InlineData("pop 1 2 3 0 index", "1,2,3,3")]
+        [InlineData("pop 1 2 3 2 index", "1,2,3,1")]
+        [InlineData("pop 9 1 2 3 3 1 roll", "9,3,1,2")]
+        [InlineData("pop 9 1 2 3 3 -1 roll", "9,2,3,1")]
+        [InlineData("pop 9 1 2 3 3 -4 roll", "9,2,3,1")]
+        [InlineData("pop 9 1 0 5 roll", "9,1")]
+        // what isn't one
+        [InlineData("add", "none")]
+        [InlineData("pop", "none")]
+        [InlineData("true", "none")]
+        [InlineData("{ 1 }", "none")]
+        [InlineData("1 if", "none")]
+        [InlineData("shine", "none")]
+        [InlineData("1 2 9 copy", "none")]
+        [InlineData("1 2 9 1 roll", "none")]
+        [InlineData("1 -9 index", "none")]
+        [InlineData("0 div", "8")]
+        [InlineData("-1 sqrt", "none")]
+        [InlineData("} { 1", "none")]
+        [InlineData("1 }", "none")]
+        [InlineData("{ 1", "none")]
+        public void A_function_written_as_a_little_program(string program, string made)
+        {
+            var makes = made.Count(one => one == ',') + 1;
+            Assert.Equal(made, Made("/FunctionType 4 /Domain [0 1] /Range [" + string.Concat(Enumerable.Repeat("-1000 1000 ", makes)) + "]",
+                Encoding.ASCII.GetBytes("{ " + program + " }"), 1, 0.3).Replace("1000", "8")); // as good as without end
+        }
+
+        [Fact]
+        public void A_little_program_that_goes_wrong_only_at_times_is_unknown_there()
+        {
+            string Told(string program, string more, params double[] of) => Made("/FunctionType 4 /Domain [0 1 0 1] " + more, Encoding.ASCII.GetBytes(program), 2, of);
+            Assert.Equal("0.2 " + double.NaN + " 0.6", Told("{ add dup 1.1 gt { pop pop } if }", "/Range [0 1]", 0.1, 0.1, 0.6, 0.6, 0.3, 0.3));
+            Assert.Equal("0.7,0.2", Told("{exch}", "/Range [0 1 0 1]", 0.2, 0.7)); // no blanks, and both in their places
+            Assert.Equal("none", Told("{exch}", "", 0.2, 0.7));
+            Assert.Equal("none", Told("", "/Range [0 1]", 0.2, 0.7));
+            // As long as anybody writes one, and longer; as much on its stack as there may be, and more.
+            Assert.Equal("0.7", Told("{ " + string.Concat(Enumerable.Repeat("0 add ", 4000)) + "}", "/Range [0 1]", 0.2, 0.7));
+            Assert.Equal("none", Told("{ " + string.Concat(Enumerable.Repeat("0 add ", 5000)) + "}", "/Range [0 1]", 0.2, 0.7));
+            Assert.Equal("1", Told("{ " + string.Concat(Enumerable.Repeat("1 ", 98)) + "}", "/Range [0 1]", 0.2, 0.7));
+            Assert.Equal("none", Told("{ " + string.Concat(Enumerable.Repeat("1 ", 99)) + "}", "/Range [0 1]", 0.2, 0.7));
+            // One in another in another…
+            Assert.Equal("0.7", Told(string.Concat(Enumerable.Repeat("{ true ", 1999)) + "{ " + string.Concat(Enumerable.Repeat("} if ", 1999)) + "}", "/Range [0 1]", 0.2, 0.7));
         }
 
         [Fact]

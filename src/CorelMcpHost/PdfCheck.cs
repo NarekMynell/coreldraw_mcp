@@ -386,10 +386,15 @@ namespace CorelMcp.Host
             /// <summary>One thing the page paints.</summary>
             private void Take(PdfMark mark)
             {
+                if (mark.Photo != null) Sound(mark);
+                if (mark.IsMask) // it says how much of other things is seen, and is seen nowhere itself
+                {
+                    if (mark.Font != null) (mark.Font.Inside ? _check._inside : _check._outside).Add(mark.Font.Name);
+                    return;
+                }
                 _patterns.Take(mark);
                 foreach (var edge in _edges) edge.Take(mark);
                 if (mark.Clear) _check._clear = true;
-                if (mark.Photo != null) Sound(mark);
                 if (mark.What == "pattern" || !mark.IsSeen) return; // what a pattern is made of comes by itself
                 var trim = _page.Trim;
                 var ink = mark.Ink;

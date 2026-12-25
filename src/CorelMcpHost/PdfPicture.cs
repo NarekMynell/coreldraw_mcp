@@ -86,6 +86,9 @@ namespace CorelMcp.Host
         /// <summary>Something else says where it covers, which isn't looked at.</summary>
         public bool Unsure;
 
+        /// <summary>What covers less than this of what lies under it isn't seen: a mask's black is seldom quite black.</summary>
+        public const double Least = 0.03;
+
         /// <summary>How much it covers at a place, 0 to 1, as a stencil or as another's mask; not a number: nobody can tell.</summary>
         public double Covers(Spot place)
         {

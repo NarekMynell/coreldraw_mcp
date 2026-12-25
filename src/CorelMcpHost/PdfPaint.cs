@@ -58,8 +58,8 @@ namespace CorelMcp.Host
         public bool Clear;
         public double Cover = 1;
 
-        /// <summary>It darkens what lies under it; it is laid over it in a way whose look isn't told here.</summary>
-        public bool Darkens, Unsure;
+        /// <summary>In what way it is laid over what lies under it.</summary>
+        public PdfBlend Blend;
 
         /// <summary>What it is a part of; null: only of the page.</summary>
         public PdfGroup Group;
@@ -69,32 +69,40 @@ namespace CorelMcp.Host
         /// <summary>A part of what a shape is filled with: it is somewhere in the shape, all of which is told as its place.</summary>
         public bool IsTile;
 
-        public bool IsBare => Ink.IsBare(Parts);
+        /// <summary>A part of a mask: it isn't seen itself.</summary>
+        public bool IsMask;
+
+        /// <summary>It is as white as the paper, and laid as white: in two ways that turns what it lies on into its opposite.</summary>
+        public bool IsBare => Ink.IsBare(Parts) && Blend != PdfBlend.Difference && Blend != PdfBlend.Exclusion;
 
         /// <summary>It is set to print over what lies under it, and has nothing to print.</summary>
         public bool IsLost => Over && Ink.IsLost(Parts, OverMode);
     }
 
-    /// <summary>Things that are put together by themselves, as if nothing lay under them, and then laid over the rest as one.</summary>
+    /// <summary>Things that are put together by themselves and then laid over the rest as one.</summary>
     internal sealed class PdfGroup
     {
         /// <summary>What it is a part of itself; null: only of the page.</summary>
         public readonly PdfGroup Outer;
 
-        /// <summary>How it is laid, as with any one thing (<see cref="PdfMark"/>).</summary>
+        /// <summary>How it is laid, as with any one thing (<see cref="PdfMark"/>); and what says where how much of it is seen, or null.</summary>
         public readonly double Cover;
-        public readonly bool Darkens, Unsure;
+        public readonly PdfBlend Blend;
+        public readonly PdfMask Mask;
 
-        /// <summary>Each thing in it takes the place of those that lie under it there.</summary>
-        public readonly bool Knocks;
+        /// <summary>
+        /// Each thing in it takes the place of those that lie under it there. And whatever the ways are in which its things are laid,
+        /// they mix only with one another, as if nothing lay under all of it.
+        /// </summary>
+        public readonly bool Knocks, IsApart;
 
         /// <summary>It is laid as it is, its things one over the other, and so is all it is a part of; something of it is seen.</summary>
         public readonly bool IsPlain, IsSeen;
 
-        public PdfGroup(PdfGroup outer, double cover, bool darkens = false, bool unsure = false, bool knocks = false)
+        public PdfGroup(PdfGroup outer, double cover, PdfBlend blend, PdfMask mask, bool knocks, bool isApart)
         {
-            (Outer, Cover, Darkens, Unsure, Knocks) = (outer, cover, darkens, unsure, knocks);
-            IsPlain = cover >= 1 && !darkens && !unsure && !knocks && (outer == null || outer.IsPlain);
+            (Outer, Cover, Blend, Mask, Knocks, IsApart) = (outer, cover, blend, mask, knocks, isApart);
+            IsPlain = cover >= 1 && blend == PdfBlend.Normal && mask == null && !knocks && (outer == null || outer.IsPlain);
             IsSeen = cover > 0 && (outer == null || outer.IsSeen);
         }
     }
@@ -143,6 +151,7 @@ namespace CorelMcp.Host
         private readonly PdfPictures _pictures;
         private readonly Dictionary<object, PdfShade> _shades = new Dictionary<object, PdfShade>();
         private readonly Dictionary<object, PdfFunction> _functions = new Dictionary<object, PdfFunction>();
+        private readonly Dictionary<(PdfDict, Turn), PdfMask> _masks = new Dictionary<(PdfDict, Turn), PdfMask>();
         private readonly Looking _looking;
         private readonly Dictionary<PdfStream, byte[]> _forms = new Dictionary<PdfStream, byte[]>();
         private Action<PdfMark> _each;
@@ -153,6 +162,10 @@ namespace CorelMcp.Host
 
         /// <summary>The pattern's shape while its tile is looked at: that is where all of it is.</summary>
         private List<Box> _tiled;
+
+        /// <summary>The mask whose drawing is looked at, and where on the page anything is.</summary>
+        private PdfMask _mask;
+        private Box _media;
 
         /// <summary>What a program that shows the pages stumbles over, and how often: the file is broken.</summary>
         public readonly Dictionary<string, int> Faults = new Dictionary<string, int>();
@@ -191,11 +204,9 @@ namespace CorelMcp.Host
             /// <summary>How much of it covers: shapes and pictures, and lines.</summary>
             public double FillCover = 1, LineCover = 1;
 
-            /// <summary>How it is laid over what lies under it: darkening it, or in some other way than as a rule.</summary>
-            public bool Darkens, Otherwise;
-
-            /// <summary>Something else says where it covers.</summary>
-            public bool Masked;
+            /// <summary>In what way it is laid over what lies under it; and what says where how much of it is seen, or null.</summary>
+            public PdfBlend Blend;
+            public PdfMask Mask;
 
             public PdfGroup Group;
 
@@ -213,8 +224,7 @@ namespace CorelMcp.Host
             {
                 var state = Copy();
                 state.Group = group;
-                (state.FillCover, state.LineCover) = (1, 1);
-                state.Masked = state.Darkens = state.Otherwise = false;
+                (state.FillCover, state.LineCover, state.Blend, state.Mask) = (1, 1, PdfBlend.Normal, null);
                 return state;
             }
 
@@ -230,8 +240,10 @@ namespace CorelMcp.Host
         public void Page(PdfPage page, Action<PdfMark> each)
         {
             _each = each;
+            _media = page.Media;
             _steps = 0;
             _off.Clear();
+            _masks.Clear();
             _pictures.Turn();
             if (page.Dict["Contents"] != null)
                 using (var parts = Parts(page).GetEnumerator())
@@ -331,9 +343,10 @@ namespace CorelMcp.Host
             {
                 path.End();
                 var drawn = path; // it is looked at later, if at all
-                var (group, darkens) = (state.Group, state.Darkens);
+                var (group, blend, mask) = (state.Group, state.Blend, state.Mask);
                 // Where a line is seen through, what its shape is filled with isn't under it.
-                if (fill && stroke && (state.LineCover < 1 || darkens)) (state.Group, state.Darkens) = (new PdfGroup(group, 1, darkens, knocks: true), false);
+                if (fill && stroke && (state.LineCover < 1 || blend != PdfBlend.Normal || mask != null))
+                    (state.Group, state.Blend, state.Mask) = (AsOne(state, 1, true), PdfBlend.Normal, null);
                 if (fill) Mark("shape", drawn.Boxes, state, true, depth, resources, drawn.Contours, apart);
                 if (stroke)
                 {
@@ -344,7 +357,7 @@ namespace CorelMcp.Host
                     var strips = width < Thick ? null : drawn.Strips(pen, boxes);
                     Mark("line", boxes, state, false, depth, resources, () => strips ?? (strips = drawn.Strips(pen)), false, width);
                 }
-                (state.Group, state.Darkens) = (group, darkens);
+                (state.Group, state.Blend, state.Mask) = (group, blend, mask);
                 Leave();
             }
 
@@ -435,7 +448,7 @@ namespace CorelMcp.Host
                         if ((n = Numbers(1)) != null) state.Pen.Limit = n[0];
                         break;
                     case "gs":
-                        if (Resource("ExtGState", "setting", Named()) is PdfDict how) Setting(state, how);
+                        if (Resource("ExtGState", "setting", Named()) is PdfDict how) Setting(state, how, resources, depth);
                         break;
 
                     // on which layer
@@ -663,7 +676,7 @@ namespace CorelMcp.Host
             if (shade?.Under != null)
             {
                 // What it leaves bare has a colour, and both are laid as one.
-                state = state.In(new PdfGroup(state.Group, fill ? state.FillCover : state.LineCover, state.Darkens, state.Masked || state.Otherwise));
+                state = state.In(AsOne(state, fill ? state.FillCover : state.LineCover));
                 Emit(In(shade.Ink, shade.Under), boxes, state, fill);
             }
             var mark = In(fill ? state.Fill : state.Line, fill ? state.FillParts : state.LineParts);
@@ -674,7 +687,7 @@ namespace CorelMcp.Host
                 return;
             }
             // What it is filled with: the tile's own colours, pictures and lines, wherever the shape is.
-            var with = new State { Frame = Everywhere, Group = new PdfGroup(state.Group, fill ? state.FillCover : state.LineCover, false, state.Masked) };
+            var with = new State { Frame = Everywhere, Group = AsOne(state, fill ? state.FillCover : state.LineCover) };
             if (_file.Number(tile.Dict, "PaintType", 1) == 2) // it has no colours of its own: the one it was given
                 (with.Fill, with.Line, with.FillParts, with.LineParts) = (mark.Ink, mark.Ink, mark.Parts, mark.Parts);
             mark.Parts = null;
@@ -699,13 +712,63 @@ namespace CorelMcp.Host
                 Within(state.Frame);
             }
             if (mark.Boxes.Count == 0) return;
+            if (state.Mask != null) state = state.In(AsOne(state, fill ? state.FillCover : state.LineCover)); // a mask is put on what is whole
             (mark.Ink, mark.Parts) = mark.Ink.Plain(mark.Parts);
             (mark.Frame, mark.Clip) = (state.Frame, state.Clip);
             (mark.Over, mark.OverMode) = (fill ? state.FillOver : state.LineOver, state.OverMode);
             (mark.Cover, mark.Group) = (fill ? state.FillCover : state.LineCover, state.Group);
-            (mark.Darkens, mark.Unsure) = (state.Darkens, state.Otherwise || state.Masked);
-            mark.Clear |= mark.Cover < 1 || mark.Darkens || mark.Unsure || mark.Group != null && !mark.Group.IsPlain;
+            mark.Blend = state.Blend;
+            mark.Clear |= mark.Cover < 1 || mark.Blend != PdfBlend.Normal || mark.Group != null && !mark.Group.IsPlain;
+            mark.IsMask = _mask != null;
+            if (mark.IsMask && !mark.IsTile && mark.Outline != null) _looking.Put(_mask.Marks, mark, 400);
             _each(mark);
+        }
+
+        /// <summary>All that comes now, put together and then laid as one thing would be.</summary>
+        private PdfGroup AsOne(State state, double cover, bool knocks = false, bool isApart = true)
+        {
+            if (state.Mask != null) Open(state.Mask);
+            return new PdfGroup(state.Group, cover, state.Blend, state.Mask, knocks, isApart);
+        }
+
+        /// <summary>Goes through what a mask is drawn with, once.</summary>
+        private void Open(PdfMask mask)
+        {
+            if (mask.Marks != null) return;
+            mask.Marks = new List<PdfMark>();
+            var before = (_mask, _tiled);
+            (_mask, _tiled) = (mask, null);
+            Inner(mask.Drawing, new State { At = mask.At, Frame = _media }, mask.Resources, mask.Depth);
+            (_mask, _tiled) = before;
+        }
+
+        /// <summary>A mask by what the file has of it, as it lies where it is set; null: none.</summary>
+        private PdfMask Mask(object said, State state, PdfDict resources, int depth)
+        {
+            if (!(_file.Get(said) is PdfDict dict)) return null; // a word that says so
+            if (_masks.TryGetValue((dict, state.At), out var mask)) return mask;
+            if (!(_file.Get(dict, "G") is PdfStream drawing))
+            {
+                Fault("a mask that isn't in the file");
+                return null;
+            }
+            mask = new PdfMask
+            {
+                Drawing = drawing, At = state.At, Resources = resources, Depth = depth + 1, Number = _masks.Count + 1, IsLight = _file.Name(dict, "S") != "Alpha"
+            };
+            if (mask.IsLight)
+            {
+                var space = _file.Part(drawing.Dict, "Group")?["CS"];
+                var ink = space == null ? PdfInk.Gray : _inks.Of(space, resources);
+                mask.Ground = ink.Parts == 0 && dict["BC"] == null ? PdfLook.Of(PdfInk.Gray, new double[1])
+                    : PdfLook.Of(ink, dict["BC"] == null ? ink.First : _file.Numbers(dict["BC"], ink.Parts));
+            }
+            if (dict["TR"] != null && !(_file.Get(dict, "TR") is PdfName))
+            {
+                mask.Turned = PdfFunction.Of(_file, dict["TR"], 1, _functions);
+                mask.IsLost = mask.Turned == null;
+            }
+            return _masks[(dict, state.At)] = mask;
         }
 
         private void Picture(PdfStream picture, State state, PdfDict resources)
@@ -715,6 +778,11 @@ namespace CorelMcp.Host
             if (_tiled == null && Cut(at.On(all), state.Frame) == null || IsHidden()) return;
             var photo = _pictures.Of(picture, resources);
             if (photo.Wide < 1 || photo.High < 1) return;
+            if (photo.Mask != null || photo.Unsure)
+            {
+                state = state.Copy();
+                state.Mask = null; // one of its own stands for any other
+            }
             double wide = new Spot(0, 0).To(new Spot(at.A, at.B)) / 72, high = new Spot(0, 0).To(new Spot(at.C, at.D)) / 72;
             Emit(new PdfMark
             {
@@ -744,10 +812,10 @@ namespace CorelMcp.Host
             if (_file.Name(how, "S") == "Transparency")
             {
                 bool Is(string what) => _file.Get(how, what) is bool said && said;
-                var group = new PdfGroup(state.Group, state.FillCover, state.Darkens, state.Masked || state.Otherwise, Is("K"));
+                var group = AsOne(state, state.FillCover, Is("K"), Is("I"));
                 // One that is laid as it is, and mixes with what lies under it, is no more than its parts.
-                var apart = Is("I") || group.Knocks || group.Cover < 1 || group.Darkens || group.Unsure;
-                inner = inner.In(apart ? group : state.Group);
+                var isMore = group.IsApart || group.Knocks || group.Cover < 1 || group.Blend != PdfBlend.Normal || group.Mask != null;
+                inner = inner.In(isMore ? group : state.Group);
             }
             Step(Another);
             if (!_forms.TryGetValue(drawing, out var data))
@@ -819,7 +887,7 @@ namespace CorelMcp.Host
             return -1;
         }
 
-        private void Setting(State state, PdfDict how)
+        private void Setting(State state, PdfDict how, PdfDict resources, int depth)
         {
             state.Pen.Width = _file.Number(how, "LW", state.Pen.Width);
             state.Pen.Cap = (int)_file.Number(how, "LC", state.Pen.Cap);
@@ -830,17 +898,17 @@ namespace CorelMcp.Host
             state.OverMode = (int)_file.Number(how, "OPM", state.OverMode);
             state.FillCover = _file.Number(how, "ca", state.FillCover);
             state.LineCover = _file.Number(how, "CA", state.LineCover);
-            if (how["SMask"] != null) state.Masked = _file.Part(how, "SMask") != null;
+            if (how["SMask"] != null) state.Mask = Mask(how["SMask"], state, resources, depth);
             if (_file.Get(how, "Font") is List<object> font && font.Count > 1)
             {
                 state.Font = _fonts.Of(PdfFile.Dict(_file.Get(font[0])));
                 state.Size = _file.Get(font[1]) as double? ?? state.Size;
             }
-            var mode = _file.Get(how, "BM");
-            if (mode is List<object> several) mode = several.Select(_file.Get).FirstOrDefault();
-            if (!(mode is PdfName way)) return;
-            state.Darkens = way.Text == "Multiply" || way.Text == "Darken";
-            state.Otherwise = !state.Darkens && way.Text != "Normal" && way.Text != "Compatible";
+            var way = _file.Get(how, "BM");
+            if (way == null) return;
+            // Of several the first that is known; and one that isn't is as if there were none.
+            state.Blend = (way is List<object> several ? several.Select(_file.Get) : new[] { way })
+                .Select(one => PdfBlends.Of((one as PdfName)?.Text)).FirstOrDefault(one => one != null) ?? PdfBlend.Normal;
         }
 
         // ------------------------------------------------------------ where

@@ -5,8 +5,7 @@ using System.Linq;
 namespace CorelMcp.Host
 {
     /// <summary>
-    /// How a file has numbers made of others: the colours of a gradient of how far along it they are. One that is written as a
-    /// little program (type 4) isn't run.
+    /// How a file has numbers made of others: the colours of a gradient of how far along it they are.
     /// </summary>
     internal abstract class PdfFunction
     {
@@ -17,7 +16,7 @@ namespace CorelMcp.Host
         private double[] _domain, _range;
 
         /// <summary>How many numbers it makes.</summary>
-        public int Makes { get; private set; }
+        public int Makes { get; protected set; }
 
         /// <param name="file">Where it is.</param>
         /// <param name="said">One, or a list of them, each of which makes some of the numbers.</param>
@@ -54,6 +53,9 @@ namespace CorelMcp.Host
                     if (takes != 1 || parts == null || parts.Length == 0 || parts.Contains(null)) break;
                     double[] ends = file.Numbers(dict["Bounds"], parts.Length - 1), encode = file.Numbers(dict["Encode"], 2 * parts.Length);
                     if (ends != null && encode != null) made = new After { Each = parts, Ends = ends, Encode = encode, Makes = parts.Min(one => one.Makes) };
+                    break;
+                case 4:
+                    made = PdfProgram.Of(file, said as PdfStream, domain);
                     break;
             }
             if (made == null) return null;

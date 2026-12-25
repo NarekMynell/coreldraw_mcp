@@ -201,6 +201,14 @@ namespace CorelMcpHost.Tests
             return Look(made.Bytes(), plan);
         }
 
+        /// <summary>A circle of that size round 0, 0.</summary>
+        protected static string Round(double by)
+        {
+            var bow = by * 0.5523;
+            return FormattableString.Invariant($"{by} 0 m {by} {bow} {bow} {by} 0 {by} c {-bow} {by} {-by} {bow} {-by} 0 c ") +
+                   FormattableString.Invariant($"{-by} {-bow} {-bow} {-by} 0 {-by} c {bow} {-by} {by} {-bow} {by} 0 c h ");
+        }
+
         protected static string All(JsonObject said, string key = "problems")
         {
             return said[key] == null ? "" : string.Join(" | ", ((JsonArray)said[key]).Select(one => one.AsString()));

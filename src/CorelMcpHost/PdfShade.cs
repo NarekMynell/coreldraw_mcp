@@ -5,8 +5,8 @@ using System.Linq;
 namespace CorelMcp.Host
 {
     /// <summary>
-    /// A gradient: along a way, round a middle, by a rule for each place, or a mesh of small ones, whose colours aren't told here.
-    /// It says what it looks like in a place of its own space, and what it leaves bare.
+    /// A gradient: along a way, round a middle, by a rule for each place, or a mesh of small ones. It says what it looks like in a
+    /// place of its own space, and what it leaves bare.
     /// </summary>
     internal sealed class PdfShade
     {
@@ -20,12 +20,12 @@ namespace CorelMcp.Host
         private readonly Looking _looking;
         private readonly int _kind;
         private readonly double[] _coords, _domain, _box;
-        private readonly bool _before, _after, _isNested;
+        private readonly bool _before, _after, _isNested, _isWritten;
         private readonly PdfFunction _function;
         private readonly Turn _from = Turn.None;
         private readonly PdfLook[] _looks;
         private readonly double[] _inks;
-        private readonly List<Spot[]> _mesh;
+        private readonly PdfMesh _mesh;
 
         public readonly PdfInk Ink;
 
@@ -41,12 +41,13 @@ namespace CorelMcp.Host
         {
             _looking = looking;
             var dict = PdfFile.Dict(said);
-            Ink = ink;
-            Under = file.Numbers(dict["Background"], Math.Max(1, ink.Parts));
+            Ink = ink.Table == null ? ink : ink.Of;
+            Under = ink.Plain(file.Numbers(dict["Background"], Math.Max(1, ink.Parts))).parts;
             _kind = (int)file.Number(dict, "ShadingType", 0);
             _box = file.Numbers(dict["BBox"], 4);
             _coords = file.Numbers(dict["Coords"], _kind == 3 ? 6 : 4);
-            _function = file.Get(dict, "Function") == null ? null : PdfFunction.Of(file, dict["Function"], _kind == 1 ? 2 : 1, known);
+            _isWritten = file.Get(dict, "Function") == null;
+            _function = _isWritten ? null : PdfFunction.Of(file, dict["Function"], _kind == 1 ? 2 : 1, known);
             if (_kind == 1)
             {
                 _domain = file.Numbers(dict["Domain"], 4) ?? new double[] { 0, 1, 0, 1 };
@@ -55,9 +56,15 @@ namespace CorelMcp.Host
             else _domain = file.Numbers(dict["Domain"], 2) ?? new double[] { 0, 1 };
             var goes = (file.Get(dict, "Extend") as List<object>)?.Select(one => file.Get(one) is bool on && on).ToArray() ?? new bool[0];
             (_before, _after) = (goes.ElementAtOrDefault(0), goes.ElementAtOrDefault(1));
-            if (_kind >= 4 && _kind <= 7) _mesh = PdfMesh.Of(file, said as PdfStream, _kind, dict["Function"] != null ? 1 : ink.Parts, looking);
+            if (_kind >= 4 && _kind <= 7)
+            {
+                _mesh = new PdfMesh(file, said as PdfStream, _kind, _isWritten ? ink : null, looking);
+                _domain = file.Numbers(dict["Decode"], 6)?.Skip(4).ToArray() ?? _domain;
+            }
             if (_kind == 3 && _coords != null) _isNested = Math.Abs(_coords[5] - _coords[2]) > 1.0001 * Middle(0).To(Middle(3));
-            if (_function == null || _kind < 1 || _kind > 3 || _kind > 1 && _coords == null) return;
+            var corners = _mesh?.Pieces.SelectMany(piece => piece.Colours);
+            if (_isWritten && _mesh != null) MostInk = corners.Select(Inks).DefaultIfEmpty(0).Max();
+            if (_function == null || _kind < 1 || _mesh == null && (_kind > 3 || _kind > 1 && _coords == null)) return;
 
             if (_kind == 1)
             {
@@ -72,7 +79,22 @@ namespace CorelMcp.Host
                 var parts = _function.At(_domain[0] + (_domain[1] - _domain[0]) * i / Steps);
                 (_looks[i], _inks[i]) = (Look(parts), Inks(parts));
             }
-            MostInk = _inks.Max();
+            MostInk = _mesh == null ? _inks.Max() : Most(corners.Select(one => Step(one[0])).DefaultIfEmpty(0).ToList()).ink;
+        }
+
+        /// <summary>At which of the steps a number is that is given to its function.</summary>
+        private int Step(double of)
+        {
+            var far = (of - _domain[0]) / (_domain[1] - _domain[0]);
+            return far > 0 ? (int)Math.Round(Math.Min(1, far) * Steps) : 0; // nor when it is no number
+        }
+
+        /// <summary>The most ink there is between the least far and the farthest of these steps, and at which of them.</summary>
+        private (double ink, int step) Most(List<int> steps)
+        {
+            int first = steps.Min(), last = steps.Max();
+            var most = _inks.Skip(first).Take(last - first + 1).Max();
+            return (most, Array.IndexOf(_inks, most, first));
         }
 
         private double Inks(double[] parts)
@@ -98,18 +120,14 @@ namespace CorelMcp.Host
             foreach (var place in Places(box))
                 if (at.Back(place) is Spot own)
                 {
-                    var of = _kind != 1 ? Far(own) : _from.Back(own) is Spot from ? Inks(_function.At(from.X, from.Y)) : double.NaN;
+                    var of = _inks != null ? Far(own) : _mesh != null ? Inks(_mesh.At(own) ?? new double[0])
+                        : _from.Back(own) is Spot from ? Inks(_function.At(from.X, from.Y)) : double.NaN;
                     if (!double.IsNaN(of)) found.Add((of, place));
                 }
             if (found.Count == 0) return default;
             double most = found.Max(one => one.of), which = most;
-            if (_kind != 1)
-            {
-                // All that lies along it between the least far and the farthest of these is there too.
-                var first = (int)found.Min(one => one.of);
-                most = _inks.Skip(first).Take((int)most - first + 1).Max();
-                which = Array.IndexOf(_inks, most, first);
-            }
+            // All that lies along it between the least far and the farthest of these is there too.
+            if (_inks != null) (most, which) = Most(found.Select(one => (int)one.of).ToList());
             return (most, found.OrderBy(one => Math.Abs(one.of - which)).ThenBy(one => one.at.To(box.Middle)).First().at);
         }
 
@@ -131,14 +149,17 @@ namespace CorelMcp.Host
                 if (_function == null || !(_from.Back(at) is Spot place)) return PdfLook.Unknown;
                 return Look(_function.At(place.X, place.Y));
             }
-            if (_kind != 2 && _kind != 3 || _coords == null) return PdfLook.Unknown;
+            if (_mesh != null && _isWritten) return _mesh.At(at) is double[] parts ? Look(parts) : PdfLook.Unknown;
+            if (_mesh == null && (_kind != 2 && _kind != 3 || _coords == null)) return PdfLook.Unknown;
             var far = Far(at);
-            return double.IsNaN(far) ? (PdfLook?)null : _looks == null ? PdfLook.Unknown : _looks[(int)far];
+            if (double.IsNaN(far) && _mesh == null) return null;
+            return double.IsNaN(far) || _looks == null ? PdfLook.Unknown : _looks[(int)far];
         }
 
         /// <summary>At which of its steps a place is; no number: it is bare there.</summary>
         private double Far(Spot at)
         {
+            if (_mesh != null) return _mesh.At(at) is double[] parts ? Step(parts[0]) : double.NaN;
             var far = _kind == 2 ? Along(at).X : Round(at);
             return double.IsNaN(far) ? far : Math.Round(Math.Max(0, Math.Min(1, far)) * Steps);
         }
@@ -190,7 +211,7 @@ namespace CorelMcp.Host
             if (_mesh != null)
                 In(false, path =>
                 {
-                    foreach (var spots in _mesh.Select(piece => piece.Select(spot => at.On(spot.X, spot.Y)).ToArray()))
+                    foreach (var spots in _mesh.Pieces.Select(piece => piece.Turned().Select(spot => at.On(spot.X, spot.Y)).ToArray()))
                     {
                         if (spots.Length == 3)
                         {

@@ -532,27 +532,46 @@ namespace CorelMcp.Host
         }
     }
 
-    /// <summary>What a clip, and all it is in, lets through along the lines beside a side of the page.</summary>
+    /// <summary>What a clip, and all it is in, lets through along the lines beside a side of the page; or a mask.</summary>
     internal sealed class PdfLet
     {
         /// <summary>The stretches of each line; and where the clip's own bends pass between that and the next one.</summary>
         public List<(double from, double to)>[] On, Bends;
 
-        /// <summary>From where to where along the side there is anything that is seen through it.</summary>
-        private double _from = double.MaxValue, _to = double.MinValue;
+        /// <summary>Of a mask: how much it lets through all along each line; and how far past the cut its contours end, all that end here.</summary>
+        public List<PdfSpan>[] Through;
+        public SortedSet<double> Ends;
+
+        /// <summary>From where to where on each line there is anything that is seen through it; null: nowhere yet.</summary>
+        private (double from, double to)[] _shown;
+
+        /// <summary>Nothing: from beyond its end to before its beginning.</summary>
+        public static readonly (double from, double to) None = (double.MaxValue, double.MinValue);
 
         /// <summary>Something more is seen through it. Returns whether nothing was, or not so far.</summary>
-        public bool Show(double from, double to)
+        public bool Show((double from, double to)[] shown)
         {
-            if (from >= _from && to <= _to) return false;
-            (_from, _to) = (Math.Min(_from, from), Math.Max(_to, to));
-            return true;
+            _shown = _shown ?? shown.Select(_ => None).ToArray();
+            var isMore = false;
+            for (var line = 0; line < shown.Length; line++)
+            {
+                if (shown[line].from >= _shown[line].from && shown[line].to <= _shown[line].to) continue;
+                _shown[line] = Both(_shown[line], shown[line]);
+                isMore = true;
+            }
+            return isMore;
+        }
+
+        private static (double from, double to) Both((double from, double to) one, (double from, double to) other)
+        {
+            return (Math.Min(one.from, other.from), Math.Max(one.to, other.to));
         }
 
         /// <summary>Where a bend of it passes between a line and the next, and there is something to be cut off.</summary>
         public IEnumerable<(double from, double to)> Passing(int line)
         {
-            return Bends[line].Where(one => one.to > _from && one.from < _to).Select(one => (Math.Max(one.from, _from), Math.Min(one.to, _to)));
+            var (from, to) = _shown == null ? None : Both(_shown[line], _shown[line + 1]);
+            return Bends[line].Where(one => one.to > from && one.from < to).Select(one => (Math.Max(one.from, from), Math.Min(one.to, to)));
         }
     }
 }

@@ -24,8 +24,10 @@ from common import WORK, Server, pdf, receipt, side_by_side
 M = 1000000
 SECONDS = 20
 OVER = 3  # so long after its time, or after it was taken back, a look may still take to end, s
-MOST_MB = 1500  # a look may hold 1 GB and is stopped from outside at a quarter more; the server itself takes some 100 MB
-LEFT_MB = 300
+# A look may hold 1 GB, and an eighth more of what isn't cleared yet; the server itself takes some 100 MB, and as Windows counts
+# it .NET gives back what it no longer needs a while later.
+MOST_MB = 1600
+LEFT_MB = 400
 
 # What one page draws, unpacked.
 DRAWINGS = {
@@ -190,7 +192,7 @@ def one(name):
         for _ in range(20):  # the memory goes back to the PC a moment later
             time.sleep(0.25)
             left = process.memory_info().private
-            if left >> 20 < LEFT_MB / 2:
+            if left >> 20 < LEFT_MB / 3:
                 break
         # The same again, taken back: nobody waits for its answer, and the next call is answered.
         back = 0

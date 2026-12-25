@@ -50,7 +50,7 @@ namespace CorelMcpHost.Tests
 
         private static PdfMade Pictured(string drawing, string picture, byte[] dots)
         {
-            var made = Card(drawing, "/XObject << /Photo 5 0 R /Form 6 0 R >>");
+            var made = Card(drawing, "/XObject << /Photo 5 0 R /Form 6 0 R >> /ExtGState << /Dark << /BM /Multiply >> >>");
             made.Stream("/Type /XObject /Subtype /Image " + picture, dots);
             made.Stream("/Type /XObject /Subtype /Form /Matrix [2 0 0 2 5 5] /BBox [0 0 10 10] /Resources << /XObject << /Own 5 0 R >> >>",
                 "q 10 0 0 10 0 0 cm /Own Do Q 1 0 0 rg 8 8 100 100 re f");
@@ -346,7 +346,7 @@ namespace CorelMcpHost.Tests
         /// A page made one picture with its bleed, 8 dots a mm, each as light as that place of it is, or only its left part, so
         /// many mm of it; perhaps stored lying on its side and turned back by the page.
         /// </summary>
-        private static PdfMade Flat(Func<double, double, int> light, string over = "", bool turned = false, int part = 16, int from = -3, string frame = "")
+        private static PdfMade Flat(Func<double, double, int> light, string over = "", bool turned = false, int part = 16, int from = -3, string frame = "", string more = "")
         {
             const int each = 8;
             int wide = (turned ? 56 : part) * each, high = (turned ? part : 56) * each;
@@ -357,7 +357,7 @@ namespace CorelMcpHost.Tests
                 dots[i] = (byte)(turned ? light(down, across) : light(across, 50 - down));
             }
             var place = turned ? "0 56 -" + part + " 0 " + (part + from) + " -3" : part + " 0 0 56 " + from + " -3";
-            return Pictured("q " + frame + place + " cm /Photo Do Q " + over, Dots(wide, high, "/ColorSpace /DeviceGray"), dots);
+            return Pictured("q " + frame + place + " cm /Photo Do Q " + over, Dots(wide, high, "/ColorSpace /DeviceGray" + more), dots);
         }
 
         [Fact]
@@ -417,11 +417,36 @@ namespace CorelMcpHost.Tests
             Assert.Equal("", Cut(Flat(ground, "0 0 0 0 k -3 9 40 22 re f")));
             Assert.Equal("ends left from 20 to 30 mm", Cut(Flat(Shown(y => y < 18 ? 90 : 0), "1 0 0 0 k -3 9 40 11 re f")));
             Assert.Equal("changes left from 9 to 31 mm", Cut(Flat(ground, "1 0 0 0 k -3 9 3 22 re f")));
+            // Something as dark that ends there too, over it or under what only darkens, is one with it; what is lighter covers it.
+            Assert.Equal("ends", Cut(Flat(ground, "0 g 0 15 5 5 re f")));
+            Assert.Equal("ends", Cut(Flat((x, y) => x > 0 && y > 10 && y < 30 ? 0 : 255, frame: "1 0 0 0 k 0 20 40 10 re f /Dark gs ")));
+            Assert.Equal("ends left from 5 to 16 mm", Cut(Flat((x, y) => x > 0 && y > 10 && y < 16 ? 0 : 255, frame: "1 0 0 0 k 0 5 40 11 re f /Dark gs ")));
+            Assert.Equal("ends left from 10 to 22 mm", Cut(Flat(ground, "0.95 g -3 22 50 10 re f")));
             // It does so too where that ends in the bleed itself.
             Assert.Equal("ends left from 10 to 22 mm, changes left from 22 to 30 mm, stops 2 mm left from 22 to 30 mm",
                          Cut(Flat(ground, "1 0 0 0 k -2 22 2 8 re f")));
             Assert.Equal("changes left from 22 to 32 mm, short 1 mm left from 10 to 22 mm; 2.5 mm left from 22 to 32 mm",
                          Cut(Flat(Shown(y => -1), "1 0 0 0 k -2.5 22 2.6 10 re f")));
+            // Where its own mask hides it nothing of it ends, whatever else is seen there.
+            var hidden = Flat(Shown(y => -1.5), frame: "0 g 0.3 25 20 10 re f ", more: " /SMask 7 0 R");
+            hidden.Stream("/Subtype /Image /ColorSpace /DeviceGray " + Dots(8, 16, ""), Enumerable.Range(0, 128).Select(i => (byte)(i < 64 ? 0 : 255)).ToArray());
+            Assert.Equal("ends left from 25 to 35 mm, 0.3 mm before it, short 1.5 mm left from 10 to 25 mm", Cut(hidden));
+        }
+
+        [Fact]
+        public void What_ends_in_the_dark_just_before_a_photo_turns_white_ends_with_it()
+        {
+            // 8 mm of a photo, too little to be told of by itself, that only darkens what lies under it.
+            string Under(string field, double from) => Cut(Flat((x, y) => x > from && y > 20 && y < 28 ? 0 : 255, frame: "1 0 0 0 k " + field + " f /Dark gs "));
+            string Circle(double from) => "q " + FormattableString.Invariant($"1 0 0 1 {from + 40} 24 cm ") + Round(40) + "Q";
+            Assert.Equal("", Under("9 9 1 1 re", 0));
+            Assert.Equal("ends left from 22 to 27 mm", Under("0.02 22 20 5 re", 0));
+            Assert.Equal("", Under("0.2 22 20 5 re", 0)); // that is gone well before it
+            Assert.Equal("stops 2 mm left from 22 to 27 mm", Under("-1.75 22 20 5 re", -2));
+            Assert.Equal("", Under("-1.5 22 20 5 re", -2));
+            // Nor where it is a bend that comes so near.
+            Assert.Equal("", Under(Circle(0.02), 0));
+            Assert.Equal("", Under(Circle(-0.02), 0));
         }
 
         /// <summary>32 by 16 dots, the first 8 of each row white, the others red, the colour written for two dots each way together.</summary>
@@ -483,7 +508,8 @@ namespace CorelMcpHost.Tests
         // put together by itself, where nothing is under it, it isn't darkened by anything
         [InlineData(255, Blue + "/Dark gs /Photo", "changes", "/I true")]
         [InlineData(255, Blue + "/Dark gs /Photo", "", "/I false")]
-        [InlineData(255, Blue + "/Dark gs /Photo", "changes", "/K true")]
+        [InlineData(255, Blue + "/Dark gs /Photo", "", "/K true")]
+        [InlineData(255, Blue + "/Dark gs /Photo", "changes", "/K true /I true")]
         [InlineData(0, Blue + "0 g -3 10 3 20 re f /Dark gs /Photo", "", "/I true")]
         // dots that are pressed in the colour at hand, all of them or every other one
         [InlineData(255, "1 0 0 0 k /Full", "ends")]
@@ -548,12 +574,12 @@ namespace CorelMcpHost.Tests
         [Fact]
         public void Where_it_covers_may_be_said_in_a_way_that_is_not_followed()
         {
-            // Some of its colours left out: it may be that nothing of it lies at the cut line, and where a colour goes on from
-            // there nobody can tell.
+            // Some of its colours left out: whether anything of it lies at the cut line nobody can tell.
             const string drawn = "q 40 0 0 20 0 10 cm /Photo Do Q", how = "/ColorSpace /DeviceGray ", beside = " 0 g -3 10 3 20 re f";
             Assert.Equal("ends", Cut(Pictured(drawn, Dots(8, 8, how), new byte[64])));
             Assert.Equal("", Cut(Pictured(drawn + beside, Dots(8, 8, how), new byte[64])));
-            Assert.Equal("", Cut(Pictured(drawn, Dots(8, 8, how + "/Mask [0 0]"), new byte[64])));
+            Assert.Equal("may change", Cut(Pictured(drawn, Dots(8, 8, how + "/Mask [0 0]"), new byte[64])));
+            Assert.Equal("", Cut(Pictured("q 43 0 0 20 -3 10 cm /Photo Do Q", Dots(8, 8, how + "/Mask [0 0]"), new byte[64])));
             Assert.Equal("may change", Cut(Pictured(drawn + beside, Dots(8, 8, how + "/Mask [0 0]"), new byte[64])));
             // Half of the ground shows through a mask of half light; one packed in a way that isn't opened may let all of it.
             PdfMade Masked(string filter, byte light, string ground = "0 g 0 10 40 20 re f ", byte own = 255)

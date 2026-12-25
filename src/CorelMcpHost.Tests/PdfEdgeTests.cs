@@ -12,14 +12,6 @@ namespace CorelMcpHost.Tests
     {
         private const string AllRound = "left from 0 to 50 mm; right from 0 to 50 mm; bottom from 0 to 90 mm; top from 0 to 90 mm";
 
-        /// <summary>A circle of that size round 0, 0.</summary>
-        private static string Round(double by)
-        {
-            var bow = by * 0.5523;
-            return FormattableString.Invariant($"{by} 0 m {by} {bow} {bow} {by} 0 {by} c {-bow} {by} {-by} {bow} {-by} 0 c ") +
-                   FormattableString.Invariant($"{-by} {-bow} {-bow} {-by} 0 {-by} c {bow} {-by} {by} {-bow} {by} 0 c h ");
-        }
-
         /// <summary>The same in so many drawn lines, one of which lies along the foot of it.</summary>
         private static string Sided(double by, int sides)
         {
@@ -101,7 +93,7 @@ namespace CorelMcpHost.Tests
         {
             // Under the blue all kinds of things end; under what lets it through they are seen.
             Assert.Equal("", All(Look(Card("0 0 0 1 k 20 0 10 50 re f 0 20 90 5 re f " + Blue))));
-            const string half = "/ExtGState << /Half << /ca 0.5 >> /Full << /ca 1 >> /None << /ca 0 >> /Dark << /BM /Multiply >> /Odd << /BM /Hue >> >>";
+            const string half = "/ExtGState << /Half << /ca 0.5 >> /Full << /ca 1 >> /None << /ca 0 >> /Dark << /BM /Multiply >> >>";
             Assert.Equal(Changes + "bottom from 20 to 30 mm; top from 20 to 30 mm",
                 All(Look(Card("0 0 0 1 k -3 -3 96 56 re f 1 0 0 rg 20 0 10 50 re f /Half gs 0 0 1 rg -3 -3 96 56 re f", half))));
             // A shadow that ends at the line, one that goes on, and one nobody sees.
@@ -111,8 +103,6 @@ namespace CorelMcpHost.Tests
             // What only darkens: black does, white doesn't.
             Assert.Equal(Changes + "bottom from 20 to 30 mm; top from 20 to 30 mm", All(Look(Card(Blue + "/Dark gs 0 g 20 0 10 50 re f", half))));
             Assert.Equal("", All(Look(Card(Blue + "/Dark gs 1 g 20 0 10 50 re f", half))));
-            // Laid over the blue in a way that isn't worked out here: it is left at that.
-            Assert.Equal("", All(Look(Card(Blue + "/Odd gs 0 g 20 0 10 50 re f", half))));
         }
 
         [Fact]
@@ -328,6 +318,8 @@ namespace CorelMcpHost.Tests
             const string odd = "0 10 11 20 re f ";
             Assert.Equal("ends", Cut(Card("0 0 0 1 k " + Many(11.4, 4, 24, 40, 24, 2) + odd)));
             Assert.DoesNotContain("ends", Cut(Card("0 0 0 1 k " + Many(11, 4, 12, 40, -12, 2) + odd))); // but this is one
+            // Three as wide as the page, each some mm aside.
+            Assert.Equal("ends right from 10 to 30 mm", Cut(Card("0 0 0 1 k 2 40 93 5 re f -3 10 93 20 re f -6 2 93 3 re f")));
         }
 
         [Fact]
@@ -338,8 +330,8 @@ namespace CorelMcpHost.Tests
             Assert.Equal(("", ""), (All(Look(card, new PdfPlan { Bleed = 0 })), All(Look(card, new PdfPlan { Bleed = 0 }), "notes")));
             Assert.Equal(Bare + "left from 10 to 30 mm", All(Look(Card("1 0 0 0 k 0 10 20 20 re f 0 0 0 0 k 0 0 90 5 re f", bleed: 0)), "notes"));
             Assert.Null(Look(Card("1 0 0 0 k 1 1 88 48 re f", bleed: 0))["notes"]);
-            // It may be that nothing of it is there.
-            Assert.Equal("", Cut(Card("/Odd gs 1 0 0 0 k 0 10 20 20 re f", "/ExtGState << /Odd << /BM /Hue >> >>", bleed: 0)));
+            // On white nothing is seen of what only gives its hue to it.
+            Assert.Equal("", Cut(Card("1 g 0 0 90 50 re f /Odd gs 1 0 0 0 k 0 10 20 20 re f", "/ExtGState << /Odd << /BM /Hue >> >>", bleed: 0)));
             // Some of a page's shapes: they are as large as they are.
             Assert.Equal("only some of the page's shapes went out, so what it measures was held to nothing",
                 All(Look(card, new PdfPlan { Part = true }), "notes"));
@@ -459,9 +451,23 @@ namespace CorelMcpHost.Tests
             Assert.Equal("ends left from 18 to 22 mm", Cut(Card("1 0 0 0 k " + In(20) + In(8) + "0 -28 90 22 re f Q Q")));
             Assert.Equal("ends left from 5 to 38 mm", Cut(Card("1 0 0 0 k " + In(28) + "0 -28 90 50 re f Q 0 5 20 14 re f"))); // out of it again
             // Where nothing lies in it its bends are nobody's: what ends there isn't one of them.
-            string Beside(double low) => Cut(Card("1 0 0 0 k 0 10 20 20 re f q 1 0 0 1 20 20 cm " + Round(20) + "W n -20 " + low + " 40 3 re f Q"));
+            string Beside(double low, double from = 0) => Cut(Card(FormattableString.Invariant(
+                $"1 0 0 0 k 0 10 20 20 re f q 1 0 0 1 20 20 cm {Round(20)}W n {from - 20} {low} 40 3 re f Q")));
             Assert.Equal("ends", Beside(-20));
             Assert.Equal("ends left from 10 to 19 mm; left from 21 to 30 mm", Beside(-1.5));
+            // Nor by the cut, where something is seen through it only farther in.
+            Assert.Equal("ends", Beside(-1.5, 0.3));
+        }
+
+        [Fact]
+        public void Where_a_frame_cuts_a_bend_off_it_is_nobodys()
+        {
+            // A field that ends at the cut line, and a circle that comes to it at 20 mm.
+            string With(string frame) => Cut(Card("1 0 0 0 k 0 10 20 20 re f q " + frame + " re W n 1 0 0 1 160 20 cm " + Round(160) + "f Q"));
+            Assert.Equal("ends left from 10 to 17 mm; left from 23 to 30 mm", With("-9 -9 200 90"));
+            Assert.Equal("ends left from 10 to 20 mm; left from 23 to 30 mm", With("-9 20 200 60"));
+            Assert.Equal("ends left from 10 to 17 mm; left from 20 to 30 mm", With("-9 -40 200 60"));
+            Assert.Equal("ends", With("0.6 -9 200 90"));
         }
 
         [Fact]
