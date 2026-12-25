@@ -103,6 +103,9 @@ namespace CorelMcp.Host
     /// <summary>Things that are put together by themselves and then laid over the rest as one.</summary>
     internal sealed class PdfGroup
     {
+        /// <summary>Which of the page's it is, in the order they come: the same whenever that is gone through again.</summary>
+        public readonly int Number;
+
         /// <summary>What it is a part of itself; null: only of the page.</summary>
         public readonly PdfGroup Outer;
 
@@ -120,9 +123,9 @@ namespace CorelMcp.Host
         /// <summary>It is laid as it is, its things one over the other, and so is all it is a part of; something of it is seen.</summary>
         public readonly bool IsPlain, IsSeen;
 
-        public PdfGroup(PdfGroup outer, double cover, PdfBlend blend, PdfMask mask, bool knocks, bool isApart)
+        public PdfGroup(int number, PdfGroup outer, double cover, PdfBlend blend, PdfMask mask, bool knocks, bool isApart)
         {
-            (Outer, Cover, Blend, Mask, Knocks, IsApart) = (outer, cover, blend, mask, knocks, isApart);
+            (Number, Outer, Cover, Blend, Mask, Knocks, IsApart) = (number, outer, cover, blend, mask, knocks, isApart);
             IsPlain = cover >= 1 && blend == PdfBlend.Normal && mask == null && !knocks && (outer == null || outer.IsPlain);
             IsSeen = cover > 0 && (outer == null || outer.IsSeen);
         }
@@ -178,6 +181,7 @@ namespace CorelMcp.Host
         private Action<PdfMark> _each;
         private bool _isAgain;
         private long _steps, _kept;
+        private int _groups;
 
         /// <summary>Those of the layers it is in that are switched off: nothing of it is printed while there is one.</summary>
         private readonly Stack<object> _off = new Stack<object>();
@@ -269,6 +273,7 @@ namespace CorelMcp.Host
             _isAgain = isAgain;
             _media = page.Media;
             _steps = 0;
+            _groups = 0;
             _off.Clear();
             _masks.Clear();
             if (!isAgain) _pictures.Turn();
@@ -778,7 +783,7 @@ namespace CorelMcp.Host
         private PdfGroup AsOne(State state, double cover, bool knocks = false, bool isApart = true)
         {
             if (state.Mask != null) Open(state.Mask);
-            return new PdfGroup(state.Group, cover, state.Blend, state.Mask, knocks, isApart);
+            return new PdfGroup(++_groups, state.Group, cover, state.Blend, state.Mask, knocks, isApart);
         }
 
         /// <summary>Goes through what a mask is drawn with, once.</summary>

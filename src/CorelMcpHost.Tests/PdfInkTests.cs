@@ -12,7 +12,7 @@ namespace CorelMcpHost.Tests
             "/Two [/DeviceN [/None /Pink] /DeviceCMYK 9 0 R] /Both [/DeviceN [/Pink /Teal] /DeviceCMYK 9 0 R] /Sky [/DeviceN [/None /Cyan] /DeviceCMYK 9 0 R] " +
             "/Sun [/DeviceN [/Yellow /Cyan] /DeviceCMYK 9 0 R] /Table [/Indexed /DeviceCMYK 1 <00000000 FF000000>] /Lights [/Indexed /DeviceRGB 2 <FFFFFF FF0000 00>] " +
             "/Tint [/Indexed /Pink 1 <00FF>] /Shades [/Indexed /DeviceGray 1 6 0 R] /Lab [/Lab << >>] /Named /DeviceCMYK /Again /Named /Old [/CalRGB << >>] /Gray [/CalGray << >>] " +
-            "/Tiles [/Pattern /Pink] >> /ExtGState << /Over << /OP true >> /One << /OP true /OPM 1 >> /Half << /ca 0.5 >> /Whole << /ca 1 >> >>";
+            "/Tiles [/Pattern /Pink] /Four [/DeviceN [/Cyan /Magenta /Yellow /Black] /DeviceCMYK 9 0 R] >> /ExtGState << /Over << /OP true >> /One << /OP true /OPM 1 >> /Half << /ca 0.5 >> /Whole << /ca 1 >> >>";
 
         /// <summary>A field at the left that ends at the cut line, 10 to 30 mm up, and the part that would lie in the bleed.</summary>
         private const string Here = " 0 10 40 20 re f ", Past = " -3 10 3 20 re f ";
@@ -109,6 +109,7 @@ namespace CorelMcpHost.Tests
         [InlineData("/Over gs /Table cs 0 scn", "changes")]
         [InlineData("/One gs /Table cs 0 scn", Lost)]
         [InlineData("/Over gs /Pink cs 1 scn", "")]
+        [InlineData("/One gs /Four cs 0 0 0 0 scn", "changes")] // all four called by their names, so that they are taken out
         [InlineData("/Pink cs 0 scn", "changes")] // without that it takes it out
         public void What_is_set_to_overprint_takes_nothing_out(string colour, string told)
         {

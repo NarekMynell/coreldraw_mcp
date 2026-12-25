@@ -57,8 +57,11 @@ namespace CorelMcp.Host
         }
 
         /// <summary>The colour a page begins with in it: black, or inks called by their names full.</summary>
-        public double[] First => this == Cmyk || this == OwnCmyk ? new double[] { 0, 0, 0, 1 } :
+        public double[] First => IsFour ? new double[] { 0, 0, 0, 1 } :
             Table != null ? new double[1] : Enumerable.Repeat(IsInks ? 1.0 : 0, Parts).ToArray();
+
+        /// <summary>Whether it is written as the four inks, not by their names.</summary>
+        private bool IsFour => this == Cmyk || this == OwnCmyk;
 
         /// <summary>Whether it is written in inks: the more, the darker.</summary>
         public bool IsInks => Kind == "cmyk" || Kind == "spot";
@@ -89,7 +92,20 @@ namespace CorelMcp.Host
         /// </summary>
         public bool IsLost(double[] parts, int mode)
         {
-            return IsInks && IsBare(parts) && (Parts != 4 || Kind == "spot" || mode == 1);
+            return IsInks && IsBare(parts) && (IsFour ? mode == 1 : Kind == "spot" || Parts < 4);
+        }
+
+        /// <summary>
+        /// The inks a colour speaks of, each with how much of it there is (no number: nobody can tell). One it has none of is taken out
+        /// where it is printed over that; those it leaves as they are (<see cref="IsLost"/>) aren't told. What isn't written in inks is
+        /// made of the four.
+        /// </summary>
+        public IEnumerable<(string ink, double much)> Speaks(double[] parts, bool isOver, int mode)
+        {
+            if (Kind == "gray") return Four.Select((one, i) => (one, i < 3 ? 0 : parts == null ? double.NaN : 1 - parts[0]));
+            if (!IsInks) return Four.Select(one => (one, IsBare(parts) ? 0 : double.NaN));
+            var inks = _names.Select((one, i) => (one, much: parts == null || parts.Length <= i ? double.NaN : parts[i])).Where(one => one.Item1 != None);
+            return isOver && mode == 1 && IsFour ? inks.Where(one => !(one.much <= 0)) : inks;
         }
 
         /// <summary>A colour in red, green and blue, roughly; null for one whose look isn't told here.</summary>

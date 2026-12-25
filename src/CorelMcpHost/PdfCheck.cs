@@ -437,6 +437,7 @@ namespace CorelMcp.Host
             private readonly PdfPatterns _patterns = new PdfPatterns();
             private readonly PdfHairs _hairs;
             private readonly PdfOver _over;
+            private readonly PdfWhites _whites;
             private readonly List<Box> _fields = new List<Box>();
             private int _marks;
 
@@ -449,6 +450,7 @@ namespace CorelMcp.Host
                 _edges = PdfSide.Names.Select((_, side) => new PdfEdge(side, page, _patterns, check._plan.Bleed, check._looking)).ToArray();
                 _hairs = new PdfHairs(Thinnest / PdfPage.Mm, Long / PdfPage.Mm, check._looking, Thin);
                 _over = new PdfOver(page, MostInk);
+                _whites = new PdfWhites(check._looking);
             }
 
             public void Look()
@@ -456,6 +458,8 @@ namespace CorelMcp.Host
                 _check._paint.Page(_page, Take);
                 _hairs.End();
                 if (_over.Is(_check._ink)) Together(_over.Room.Value);
+                if (_whites.IsAny) _check._paint.Page(_page, _whites.Take, true);
+                foreach (var what in _whites.Lost) _check._lost.Add(what);
                 var plan = _check._plan;
                 if (_marks == 0)
                     (plan.Filled?.ElementAtOrDefault(_number) == true ? _check._empty : _check._blank).Add(_called.Length == 0 ? "on it" : _called.Substring(1));
@@ -508,6 +512,8 @@ namespace CorelMcp.Host
             /// <summary>One thing the page paints.</summary>
             private void Take(PdfMark mark)
             {
+                var isWhite = mark.Over && mark.IsBare && mark.IsSeen && mark.Boxes.Any(box => IsHere(mark, box));
+                _whites.Find(mark, isWhite ? What(mark, mark.Boxes.First(box => IsHere(mark, box))) : null);
                 if (mark.Photo != null) Sound(mark);
                 if (mark.IsMask) // it says how much of other things is seen, and is seen nowhere itself
                 {
@@ -519,16 +525,11 @@ namespace CorelMcp.Host
                 foreach (var edge in _edges) edge.Take(mark);
                 if (mark.Clear) _check._clear = true;
                 if (!mark.IsSeen) return;
-                var trim = _page.Trim;
                 var ink = mark.Ink;
-                // What lies wholly beside the page is there for the printer: marks, a strip of colours, a name. What only
-                // touches the cut line there may be a mark too, or else what is meant to be its bleed.
-                var hair = Same / PdfPage.Mm;
-                var by = mark.What == "line" || ink.Named.Contains(PdfInk.Every) ? hair : -hair;
-                bool IsHere(Box box) => box.X1 > trim.X0 + by && box.X0 < trim.X1 - by && box.Y1 > trim.Y0 + by && box.Y0 < trim.Y1 - by;
+                const double hair = Same / PdfPage.Mm;
                 // What is seen of a contour; what a pattern is made of is somewhere in the shape.
-                Box? Seen(Box box) => mark.IsTile ? mark.Boxes[0] : PdfPaint.Cut(box, mark.Frame) is Box seen && IsHere(seen) ? seen : (Box?)null;
-                var here = mark.Boxes.Where(IsHere).ToList();
+                Box? Seen(Box box) => mark.IsTile ? mark.Boxes[0] : PdfPaint.Cut(box, mark.Frame) is Box seen && IsHere(mark, seen) ? seen : (Box?)null;
+                var here = mark.Boxes.Where(box => IsHere(mark, box)).ToList();
                 if (here.Count == 0)
                 {
                     if (mark.What == "line") _check._marks = true;
@@ -536,7 +537,6 @@ namespace CorelMcp.Host
                 }
                 if (mark.Font != null) (mark.Font.Inside ? _check._inside : _check._outside).Add(mark.Font.Name);
                 if (mark.What == "pattern") return; // what a pattern is made of comes by itself
-                if (mark.IsLost) _check._lost.Add(What(mark, here[0]));
                 if (mark.IsBare)
                 {
                     // White on a colour is seen, and cut into, as any other; on nothing it is the paper itself.
@@ -582,6 +582,18 @@ namespace CorelMcp.Host
                     Near(mark, box, hair);
                     if (_fields.Count < 200 && Math.Min(box.Width, box.Height) * PdfPage.Mm > 5) _fields.Add(box);
                 }
+            }
+
+            /// <summary>
+            /// Whether something is on the page. What lies wholly beside it is there for the printer: marks, a strip of colours, a name. What
+            /// only touches the cut line there may be a mark too, or else what is meant to be its bleed.
+            /// </summary>
+            private bool IsHere(PdfMark mark, Box box)
+            {
+                var trim = _page.Trim;
+                const double hair = Same / PdfPage.Mm;
+                var by = mark.What == "line" || mark.Ink.Named.Contains(PdfInk.Every) ? hair : -hair;
+                return box.X1 > trim.X0 + by && box.X0 < trim.X1 - by && box.Y1 > trim.Y0 + by && box.Y0 < trim.Y1 - by;
             }
 
             /// <summary>What kind of colour it has, and whether that is one that was asked for.</summary>
